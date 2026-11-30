@@ -1,0 +1,2 @@
+PASS: 17 master dimension styles match after save/reopen; 12 Cycle Places styles present; all sheet text/geometry snapshots preserved (textbox sizes compared to 1e-12 metre).
+Additional styles retained because Solid Edge reports them in use: Z1, 1 fraction
