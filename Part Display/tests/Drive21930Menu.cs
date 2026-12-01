@@ -44,10 +44,18 @@ public static class Drive21930Menu
                         (string)key.Rows[4].Cells[1].Value != "Trial description" ||
                         !((string)key.Rows[1].Cells[1].Value).Contains("Dotted"))) throw new Exception("The menu did not reload workbook settings.");
                     string[] labels = { "Isometric", "Principal", "A-A", "B-B" };
-                    if (grid.Rows.Count != labels.Length + 1 || (string)grid.Rows[0].Cells[0].Value != "Sheet1")
+                    int sheet = grid.Rows.Count - labels.Length - 1;
+                    if (sheet < 2 || (string)grid.Rows[sheet].Cells[0].Value != "Sheet1" ||
+                        (string)grid.Rows[0].Cells[0].Value != "Referenced part" || (string)grid.Rows[1].Cells[0].Value != "Instances")
                         throw new Exception("Expected a sheet heading above four views.");
+                    if (Mode != "Workbook" && (string)grid.Rows[0].Cells["%UC"].Value != "Screw_ANSI_B18_3_A_3I8x1_1I2_v6.50.par:4")
+                        throw new Exception("The menu did not identify the linked screw and its instance number.");
+                    if (grid.Columns["%UC"].Width < TextRenderer.MeasureText((string)grid.Rows[0].Cells["%UC"].Value, grid.Font).Width)
+                        throw new Exception("The fastener name or instance number is clipped.");
+                    var scope = (DataGridViewComboBoxCell)grid.Rows[1].Cells["%UC"];
+                    if ((string)scope.Value != "Leader instance") throw new Exception("Incorrect default instance scope.");
                     for (int i = 0; i < labels.Length; i++)
-                        if (!((string)grid.Rows[i+1].Cells[0].Value).Contains(labels[i])) throw new Exception("Unexpected view " + i);
+                        if (!((string)grid.Rows[sheet+i+1].Cells[0].Value).Contains(labels[i])) throw new Exception("Unexpected view " + i);
                     if (CheckCells(grid, false) == 0) throw new Exception("Expected checkboxes for other views.");
                     ((Button)menu.Controls.Find("SelectAll", true)[0]).PerformClick();
                     CheckCells(grid, true);
@@ -57,11 +65,24 @@ public static class Drive21930Menu
                     {
                         // Different destinations receive different tags. The
                         // last click goes directly into Apply without visiting another cell.
-                        Toggle(grid, grid.Rows[1].Cells["%UC"]);
-                        Toggle(grid, grid.Rows[4].Cells["%REF"]);
+                        Toggle(grid, grid.Rows[sheet+1].Cells["%UC"]);
+                        Toggle(grid, grid.Rows[sheet+4].Cells["%REF"]);
+                    }
+                    else if (Mode == "Instances")
+                    {
+                        Toggle(grid, grid.Rows[sheet+4].Cells["%UC"]);
+                        grid.CurrentCell = scope;
+                        if (!grid.BeginEdit(true)) throw new Exception("The instance dropdown could not be opened.");
+                        ((ComboBox)grid.EditingControl).SelectedItem = "All instances";
+                        grid.NotifyCurrentCellDirty(true);
+                        grid.EndEdit();
+                        if ((string)scope.Value != "All instances") throw new Exception("The instance dropdown did not commit.");
+                        if (!Object.Equals(grid.Rows[sheet+4].Cells["%UC"].Value, true))
+                            throw new Exception("Changing instance scope lost a checked destination.");
                     }
                     else if (Mode != "Default" && Mode != "Workbook") ((Button)menu.Controls.Find("SelectAll", true)[0]).PerformClick();
-                    if (Preview != null && Mode == "Subset")
+                    if (Mode == "Cancel" || Mode == "Close") scope.Value = "All instances";
+                    if (Preview != null && Mode == "Instances")
                         using (var picture = new Bitmap(menu.Width, menu.Height))
                         {
                             menu.DrawToBitmap(picture, new Rectangle(Point.Empty, menu.Size));

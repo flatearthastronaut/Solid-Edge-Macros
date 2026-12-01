@@ -20,6 +20,7 @@ internal sealed class Member
     public string RoadMap { get; set; }
     public string ComponentName { get; set; }
     public string FileName { get; set; }
+    public Member ModelNode { get { return this; } }
     public bool IsAlternatePosition { get; set; }
     public bool IsPrimaryAlternatePosition { get; set; }
     public bool DisplayPart { get; set; }
@@ -133,6 +134,7 @@ internal static class Tests
         Reference = rules.Match("%REF");
         Phantom = rules.Match("%UC");
         TestTagGrid(rules);
+        TestInstances();
         Check(Reference != null && rules.Match(null, "", "NOTE (%ref)", null) == Reference, "Read prefix");
         Check(Phantom != null && rules.Match("%REF", "PART\r\n%UC.") == Phantom, "Combined markers");
         Check(rules.Match("", "", "", "%uc") == Phantom, "Read suffix");
@@ -194,9 +196,10 @@ internal static class Tests
         var detail = new Engine.ViewPlan { Sheet = "Details", Index = 1, Description = "Detail" };
         var section = new Engine.ViewPlan { Sheet = "Assembly", Index = 2, Description = "Section" };
         var other = new Engine.ViewPlan { Sheet = "Details", Index = 2, Description = "Different assembly" };
-        var local = new Engine.Target { Source = home, Key = "body:1", Rule = Reference };
-        var samePart = new Engine.Target { Source = detail, Key = "body:1", Rule = Phantom };
-        var otherPart = new Engine.Target { Source = detail, Key = "body:2", Rule = Phantom };
+        home.AssemblyKey = detail.AssemblyKey = section.AssemblyKey = "Assembly";
+        var local = new Engine.Target { Source = home, Key = "body:1", PartName = "body.par:1", ModelFile = @"C:\job\body.par", Rule = Reference };
+        var samePart = new Engine.Target { Source = detail, Key = "body:1", PartName = "body.par:1", ModelFile = local.ModelFile, Rule = Phantom };
+        var otherPart = new Engine.Target { Source = detail, Key = "body:2", PartName = "body.par:2", ModelFile = local.ModelFile, Rule = Phantom };
         home.Targets.Add(local);
         detail.Targets.AddRange(new [] { samePart, otherPart });
         var sources = new [] { local, samePart, otherPart };
@@ -217,11 +220,19 @@ internal static class Tests
         {
             var grid = (DataGridView)form.Controls.Find("DrawingViews", true)[0];
             var key = (DataGridView)form.Controls.Find("TagKey", true)[0];
-            Check(grid.Rows.Count == 6 && (string)grid.Rows[0].Cells[0].Value == "Assembly" &&
-                grid.Rows[1].Tag == home && grid.Rows[2].Tag == section && (string)grid.Rows[3].Cells[0].Value == "Details" &&
-                grid.Rows[4].Tag == detail && grid.Rows[5].Tag == other, "Views grouped by sheet even with repeated view indices");
-            Check((string)grid.Rows[1].Cells["%REF"].Value == "Local" && grid.Rows[1].Cells["%UC"] is DataGridViewCheckBoxCell &&
-                !(grid.Rows[5].Cells["%UC"] is DataGridViewCheckBoxCell), "Local, eligible and unavailable tag cells");
+            Check(grid.Rows.Count == 10 && (string)grid.Rows[4].Cells[0].Value == "Assembly" &&
+                grid.Rows[5].Tag == home && grid.Rows[6].Tag == section && (string)grid.Rows[7].Cells[0].Value == "Details" &&
+                grid.Rows[8].Tag == detail && grid.Rows[9].Tag == other, "Views grouped by sheet even with repeated view indices");
+            Check((string)grid.Rows[5].Cells["%REF"].Value == "Local" && grid.Rows[5].Cells["%UC"] is DataGridViewCheckBoxCell &&
+                !(grid.Rows[9].Cells["%UC"] is DataGridViewCheckBoxCell), "Local, eligible and unavailable tag cells");
+            Check((string)grid.Rows[0].Cells["%UC"].Value == samePart.PartName && (string)grid.Rows[2].Cells["%UC"].Value == otherPart.PartName &&
+                (string)grid.Rows[1].Cells["%UC"].Value == ViewPicker.LeaderOnly, "Each linked occurrence under a reused tag has its own scope");
+            grid.Rows[3].Cells["%UC"].Value = ViewPicker.AllInstances;
+            Check(otherPart.AllInstances && !samePart.AllInstances && !local.AllInstances, "Scope control is independent for each part");
+            grid.Rows[1].Cells["%REF"].Value = ViewPicker.AllInstances;
+            Check(grid.Rows[8].Cells["%REF"] is DataGridViewCheckBoxCell, "Broader scope permits copying to locally overridden views");
+            grid.Rows[1].Cells["%REF"].Value = ViewPicker.LeaderOnly;
+            Check(!(grid.Rows[8].Cells["%REF"] is DataGridViewCheckBoxCell), "Leader-only restores the original view eligibility");
             Check(grid.Columns.Cast<DataGridViewColumn>().Skip(1).Select(c => c.HeaderText).SequenceEqual(ordered.Select(r => r.Tag)) &&
                 key.Rows.Cast<DataGridViewRow>().Select(r => (string)r.Cells[1].Value).SequenceEqual(ordered.Select(r => r.KeyText)),
                 "Every configured tag has an ordered column and a key entry even when absent from the drawing");
@@ -229,6 +240,43 @@ internal static class Tests
         Check(Reference.KeyText.Contains("VisibleReference") && Phantom.KeyText.Contains("Phantom") &&
             workbook.Match("%HID").KeyText.Contains("behind other parts") && workbook.Match("%NORM").KeyText.Contains("visible edges only"),
             "Key describes the four supplied workbook configurations");
+    }
+
+    private static void TestInstances()
+    {
+        Member first, second, alternate;
+        var root = Root(out first);
+        var secondRoot = Root(out second);
+        var alternateRoot = Root(out alternate);
+        alternateRoot.IsAlternatePosition = true;
+        string file = @"C:\Hardware\body.par";
+        foreach (Member r in new [] { root, secondRoot, alternateRoot })
+        {
+            foreach (Member sub in r.ModelMembers)
+                foreach (Member m in sub.ModelMembers) m.FileName = file;
+            // A different file with the same display name in another directory.
+            r.ModelMembers[1].ModelMembers.Add(new Member(1, true, false, "Visible") {
+                ImmediateParent = r.ModelMembers[1], FileName = @"C:\Other\body.par", ComponentName = "body.par:3", RoadMap = "/2/10/" });
+        }
+        var plan = new Engine.ViewPlan { View = new View { DrawingViewType = 8,
+            ModelMembers = new Members { root, secondRoot, alternateRoot } } };
+        using (var scope = new ComScope())
+        {
+            string position;
+            string key = SectionMembers.OccurrenceKey(first, scope, out position);
+            var leader = new Engine.Target { Member = first, Source = plan, Rule = Phantom, Key = key, Position = position, ModelFile = file };
+            var direct = new List<Engine.Target> { leader };
+            Check(SectionMembers.WithInstances(plan, direct, scope, new Report()).Count == 1, "Default uses only the leader");
+            leader.AllInstances = true;
+            var all = SectionMembers.WithInstances(plan, direct, scope, new Report());
+            Check(all.Count == 3 && all.Count(t => t.Expanded) == 2 && all.All(t => ((Member)t.Member).FileName == file),
+                "All instances spans nested placements, excludes other files and positions, and counts cut roots once");
+            var sibling = all.First(t => t.Expanded);
+            var attached = new Engine.Target { Source = plan, Rule = Reference, Key = sibling.Key };
+            Check(Engine.Winner(plan, new [] { sibling, attached }) == attached, "An explicit leader wins over an expanded instance");
+            first.FileName = "body.par";
+            Check(SectionMembers.ModelFile(first) == null, "A basename alone cannot identify repeated parts");
+        }
     }
 
     private static Member Root(out Member part)

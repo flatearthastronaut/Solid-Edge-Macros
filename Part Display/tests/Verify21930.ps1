@@ -19,7 +19,7 @@ foreach ($file in (Get-ChildItem -LiteralPath $source -Recurse -File)) {
 # Load a portable copy so the reload test can edit its workbook without
 # interfering with the user's settings or with another running macro.
 $toolFolder = [IO.Directory]::CreateDirectory((Join-Path $trial 'tool')).FullName
-$exe = 'Part Display v1.6.exe'
+$exe = 'Part Display v1.7.exe'
 Copy-Item -LiteralPath (Join-Path $project "Compiled Executables\$exe") -Destination $toolFolder
 $settings = Join-Path $toolFolder 'settings.xlsx'
 Copy-Item -LiteralPath (Join-Path $project 'settings.xlsx') -Destination $settings
@@ -74,7 +74,7 @@ function Get-Display($document) {
     return $snapshot
 }
 
-function Assert-CopiedDisplay($baseline, $actual, [int[]]$selected, [hashtable]$selectedTags = @{}) {
+function Assert-CopiedDisplay($baseline, $actual, [int[]]$selected, [hashtable]$selectedTags = @{}, [switch]$allScrews) {
     if ($actual.Count -ne $baseline.Count) { throw 'The number of display entries changed.' }
     $partTags = @{}
     $partTags[$screw] = '%UC'
@@ -97,6 +97,7 @@ function Assert-CopiedDisplay($baseline, $actual, [int[]]$selected, [hashtable]$
         $fields = $key.Split('|')
         $wanted = $baseline[$key].Clone()
         $tag = $partTags[$fields[3]]
+        if ($allScrews -and $fields[3] -match $screwPattern) { $tag = '%UC' }
         $viewNumber = [int]$fields[1]
         if ($tag -and ($selected -contains $viewNumber -or $selectedTags[$viewNumber] -contains $tag)) {
             $group = ($fields[0..3] -join '|')
@@ -292,6 +293,19 @@ try {
     Assert-CopiedDisplay $after (Get-Display $doc) @(1,2,3,4)
     Test-Run $doc 0 (4 * $baseTags) $baseTags 'All'
     Write-Output "Verified Select all after reopening, all $($after.Count) display entries, and a repeat run with zero edits."
+    $onePerView = Get-Display $doc
+    $screwPattern = '^' + [regex]::Escape(($screw -replace ':\d+$','')) + ':\d+$'
+    $screwNames = @($onePerView.Keys | ForEach-Object { $_.Split('|')[3] } | Where-Object { $_ -match $screwPattern } | Sort-Object -Unique)
+    if ($screwNames.Count -ne 6) { throw "Expected all six numbered screw instances, got $screwNames." }
+    $instancePairs = $baseTags + 1 + 2 * ($screwNames.Count - 1)
+    Test-Run $doc -1 -1 $baseTags 'Instances' $instancePairs
+    $doc.Save()
+    $doc.Close($false)
+    $doc = $null
+    $doc = $app.Documents.Open($path)
+    Assert-CopiedDisplay $onePerView (Get-Display $doc) @() @{ 2='%UC'; 4='%UC' } -allScrews
+    Test-Run $doc 0 $instancePairs $baseTags 'Instances'
+    Write-Output "Verified all six screws only in the leader view and both B-B cut segments, save/reopen and a no-edit rerun."
     Write-Output $path
 } finally {
     if ($doc) { $doc.Close($false) }

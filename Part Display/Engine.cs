@@ -42,7 +42,8 @@ namespace PartDisplay
         internal sealed class Target
         {
             internal object Member;
-            internal string Label, Key, PartName;
+            internal string Label, Key, PartName, ModelFile, Position;
+            internal bool AllInstances, Expanded;
             internal ViewPlan Source;
             internal DisplayRule Rule;
         }
@@ -65,7 +66,8 @@ namespace PartDisplay
                 // A local leader already decides this occurrence's display. A
                 // checkbox is useful only if another occurrence can receive the tag.
                 var localParts = new HashSet<string>(Targets.Select(t => t.Key), StringComparer.OrdinalIgnoreCase);
-                Available.UnionWith(sources.Where(t => t.Source != this && !localParts.Contains(t.Key)).Select(t => t.Rule));
+                Available.Clear();
+                Available.UnionWith(sources.Where(t => t.Source != this && (t.AllInstances || !localParts.Contains(t.Key))).Select(t => t.Rule));
             }
 
             internal IEnumerable<Target> Candidates(IEnumerable<Target> sources)
@@ -134,8 +136,7 @@ namespace PartDisplay
                     catch (Exception error) { report.Issues.Add(label + " - " + error.Message); }
                 }
 
-                var sources = views.Where(v => v.AssemblyKey != null).SelectMany(v => v.Targets)
-                    .ToLookup(t => t.Source.AssemblyKey, StringComparer.OrdinalIgnoreCase);
+                var sources = Sources(views);
                 foreach (ViewPlan plan in views)
                     plan.FindAvailable(sources[plan.AssemblyKey]);
 
@@ -155,6 +156,12 @@ namespace PartDisplay
                 }
             }
             return report;
+        }
+
+        internal static ILookup<string,Target> Sources(List<ViewPlan> views)
+        {
+            return views.Where(v => v.AssemblyKey != null).SelectMany(v => v.Targets)
+                .ToLookup(t => t.Source.AssemblyKey, StringComparer.OrdinalIgnoreCase);
         }
 
         private static void ReadView(ViewPlan plan, ComScope scope)
@@ -193,35 +200,46 @@ namespace PartDisplay
         {
             // A callout drawn specifically in the destination view keeps its
             // local intent. Within either tier the workbook's rightmost tag wins.
-            return candidates.OrderByDescending(t => t.Source == plan).ThenByDescending(t => t.Rule.Column).First();
+            return candidates.OrderBy(t => t.Expanded).ThenByDescending(t => t.Source == plan).ThenByDescending(t => t.Rule.Column).First();
         }
 
         private static void ApplyView(object draft, ViewPlan plan, IEnumerable<Target> candidates,
             Dictionary<string,bool> knownStyles, Report report)
         {
-            foreach (var group in candidates.GroupBy(t => t.Key, StringComparer.OrdinalIgnoreCase))
+            using (var instances = new ComScope())
             {
-                Target target = Winner(plan, group);
-                bool fromOther = target.Source != plan;
-                string label = fromOther ? plan.Label + ", " + target.PartName + " (from " + target.Label + ")" : target.Label;
-                try
+                var direct = candidates.ToList();
+                List<Target> targets;
+                try { targets = SectionMembers.WithInstances(plan, direct, instances, report); }
+                catch (Exception error)
                 {
-                    CheckStyle(draft, target.Rule.VisibleStyle, knownStyles);
-                    CheckStyle(draft, target.Rule.HiddenStyle, knownStyles);
-
-                    bool changed;
-                    using (var segments = new ComScope())
-                    {
-                        var members = SectionMembers.ForOccurrence(plan.View, target.Member, segments, fromOther);
-                        changed = DisplaySettings.Apply(members, target.Rule);
-                    }
-                    if (changed) { plan.Changed = true; report.Changed++; }
-                    else report.Already++;
-                    string others = String.Join(", ", group.Where(t => t.Rule != target.Rule).Select(t => t.Rule.Tag).Distinct());
-                    report.Details.Add(label + "  " + target.Rule.Tag + (changed ? "  (updated)" : "  (already set)") +
-                        (others.Length == 0 ? "" : " takes precedence over " + others));
+                    report.Issues.Add(plan.Label + " - could not enumerate all instances. " + error.Message);
+                    targets = direct;
                 }
-                catch (Exception error) { report.Issues.Add(label + " - " + error.Message); }
+                foreach (var group in targets.GroupBy(t => t.Key, StringComparer.OrdinalIgnoreCase))
+                {
+                    Target target = Winner(plan, group);
+                    bool fromOther = !target.Expanded && target.Source != plan;
+                    string label = fromOther ? plan.Label + ", " + target.PartName + " (from " + target.Label + ")" : target.Label;
+                    try
+                    {
+                        CheckStyle(draft, target.Rule.VisibleStyle, knownStyles);
+                        CheckStyle(draft, target.Rule.HiddenStyle, knownStyles);
+
+                        bool changed;
+                        using (var segments = new ComScope())
+                        {
+                            var members = SectionMembers.ForOccurrence(plan.View, target.Member, segments, fromOther);
+                            changed = DisplaySettings.Apply(members, target.Rule);
+                        }
+                        if (changed) { plan.Changed = true; report.Changed++; }
+                        else report.Already++;
+                        string others = String.Join(", ", group.Where(t => t.Rule != target.Rule).Select(t => t.Rule.Tag).Distinct());
+                        report.Details.Add(label + "  " + target.Rule.Tag + (changed ? "  (updated)" : "  (already set)") +
+                            (others.Length == 0 ? "" : " takes precedence over " + others));
+                    }
+                    catch (Exception error) { report.Issues.Add(label + " - " + error.Message); }
+                }
             }
         }
 
@@ -269,8 +287,11 @@ namespace PartDisplay
             if (!views.TryGetValue((int)view.Index, out plan))
                 throw new InvalidOperationException("The leader's drawing view is unavailable.");
             string name = member.ComponentName;
+            string position;
+            string key = SectionMembers.OccurrenceKey(member, owned, out position);
             plan.Targets.Add(new Target { Member = member, Source = plan, PartName = name, Rule = rule,
-                Key = SectionMembers.OccurrenceKey(member, owned), Label = plan.Label + ", callout " + noteIndex + " - " + name });
+                Key = key, Position = position, ModelFile = SectionMembers.ModelFile(member),
+                Label = plan.Label + ", callout " + noteIndex + " - " + name });
         }
 
         internal static object OwningPart(object first, ComScope owned)

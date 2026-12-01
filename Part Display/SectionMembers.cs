@@ -1,17 +1,27 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
 using Hammill.Automation;
 
 namespace PartDisplay
 {
     internal static class SectionMembers
     {
-        internal static string OccurrenceKey(dynamic part, ComScope scope)
+        private static string Position(dynamic root)
+        {
+            return (string)root.FileName + "\t" + (bool)root.IsAlternatePosition + "\t" +
+                (bool)root.IsPrimaryAlternatePosition + "\t" + (string)root.AlternatePositionMemberName;
+        }
+
+        internal static string OccurrenceKey(dynamic part, ComScope scope, out string position)
         {
             // Road maps identify individual placements, including repeated part
             // files. Section roots share this path; alternate positions also
             // require the native position identity from their root.
             var path = new Stack<string>();
+            position = null;
             dynamic item = part;
             while (item != null)
             {
@@ -19,11 +29,109 @@ namespace PartDisplay
                 path.Push((string)item.RoadMap + "\t" + (string)item.ComponentName);
                 dynamic parent = scope.Own(item.ImmediateParent);
                 if (parent == null)
-                    path.Push((string)item.FileName + "\t" + (bool)item.IsAlternatePosition + "\t" +
-                        (bool)item.IsPrimaryAlternatePosition + "\t" + (string)item.AlternatePositionMemberName);
+                {
+                    position = Position(item);
+                    path.Push(position);
+                }
                 item = parent;
             }
             return String.Join("\n", path);
+        }
+
+        internal static string ModelFile(dynamic part)
+        {
+            // ModelMember.FileName can be just a basename. ModelNode gives the
+            // referenced model path even for library fasteners on a UNC share.
+            using (var scope = new ComScope())
+            {
+                string file = null;
+                try
+                {
+                    dynamic node = scope.Own(part.ModelNode);
+                    if (node != null) file = node.FileName;
+                }
+                catch (COMException) { } // An unresolved model can still have a usable member path.
+                if (!FullPath(file))
+                {
+                    try { file = part.FileName; }
+                    catch (COMException) { return null; }
+                }
+                if (!FullPath(file)) return null;
+                // A container .asm does not uniquely identify an internal part.
+                if (String.Equals(Path.GetExtension(file), ".asm", StringComparison.OrdinalIgnoreCase)) return null;
+                try { return Path.GetFullPath(file); }
+                catch (ArgumentException) { return null; }
+                catch (NotSupportedException) { return null; }
+                catch (PathTooLongException) { return null; }
+            }
+        }
+
+        private static bool FullPath(string path)
+        {
+            return !String.IsNullOrWhiteSpace(path) && (path.StartsWith(@"\\", StringComparison.Ordinal) ||
+                (path.Length >= 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/')));
+        }
+
+        // Expand within the destination tree. A different drawing view may
+        // expose placements that are absent from the leader's drawing view.
+        internal static List<Engine.Target> WithInstances(Engine.ViewPlan plan, List<Engine.Target> direct,
+            ComScope scope, Report report)
+        {
+            var broad = direct.Where(t => t.AllInstances && t.ModelFile != null).ToList();
+            if (broad.Count == 0) return direct;
+            var all = new List<Engine.Target>(direct);
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            dynamic roots = scope.Own(((dynamic)plan.View).ModelMembers);
+            int count = roots.Count;
+            for (int i = 1; i <= count; i++)
+            {
+                dynamic root = scope.Own(roots.Item(i));
+                if ((int)root.ComponentType != 0) continue;
+                string position = Position(root);
+                var rules = broad.Where(t => String.Equals(t.Position, position, StringComparison.OrdinalIgnoreCase))
+                    .ToLookup(t => t.ModelFile, StringComparer.OrdinalIgnoreCase);
+                if (rules.Count > 0) WalkInstances(root, rules, all, visited, scope, 0, plan.Label, report);
+            }
+            return all;
+        }
+
+        private static void WalkInstances(dynamic assembly, ILookup<string, Engine.Target> rules, List<Engine.Target> results,
+            HashSet<string> visited, ComScope scope, int depth, string label, Report report)
+        {
+            if (depth >= 64) throw new InvalidOperationException("Invalid assembly occurrence hierarchy.");
+            dynamic children = scope.Own(assembly.ModelMembers);
+            int count = children == null ? 0 : (int)children.Count;
+            for (int i = 1; i <= count; i++)
+            {
+                dynamic child = scope.Own(children.Item(i));
+                int kind = child.ComponentType;
+                if (kind != 1 && kind != 4 && kind != 6)
+                {
+                    // Descend through subassemblies and weldment containers, but
+                    // stop at a part so its design bodies are never treated as instances.
+                    WalkInstances(child, rules, results, visited, scope, depth + 1, label, report);
+                    continue;
+                }
+                string file = ModelFile(child);
+                if (file == null)
+                {
+                    string basename = Path.GetFileName((string)child.FileName);
+                    if (rules.Any(r => String.Equals(Path.GetFileName(r.Key), basename, StringComparison.OrdinalIgnoreCase)))
+                        report.Issues.Add(label + ", " + (string)child.ComponentName + " - cannot verify the referenced model file.");
+                    continue;
+                }
+                if (!rules.Contains(file)) continue;
+                string position;
+                string key = OccurrenceKey(child, scope, out position);
+                // Repeated cut roots represent the same physical occurrence.
+                // ForOccurrence will resolve every segment together at write time.
+                if (!visited.Add(key)) continue;
+                string name = child.ComponentName;
+                foreach (Engine.Target source in rules[file])
+                    if (!String.Equals(key, source.Key, StringComparison.OrdinalIgnoreCase))
+                        results.Add(new Engine.Target { Key = key, Member = child, PartName = name, Expanded = true,
+                            Source = source.Source, Rule = source.Rule, Label = label + ", " + name + " (all instances from " + source.Label + ")" });
+            }
         }
 
         // Each cut segment has its own ModelMember tree. Follow the leader's
@@ -71,17 +179,14 @@ namespace PartDisplay
                 throw new InvalidOperationException("Cannot identify the leader's assembly.");
 
             var result = new List<object>();
+            string sourcePosition = Position(sourceRoot);
             for (int i = 1; i <= count; i++)
             {
                 dynamic root = scope.Own(roots.Item(i));
                 // Alternate assembly positions can add other roots to a view.
                 // Replicate display only within the model and position of the leader.
-                if ((int)root.ComponentType != 0 ||
-                    !String.Equals((string)root.FileName, (string)sourceRoot.FileName, StringComparison.OrdinalIgnoreCase) ||
-                    (bool)root.IsAlternatePosition != (bool)sourceRoot.IsAlternatePosition ||
-                    (bool)root.IsPrimaryAlternatePosition != (bool)sourceRoot.IsPrimaryAlternatePosition ||
-                    !String.Equals((string)root.AlternatePositionMemberName, (string)sourceRoot.AlternatePositionMemberName,
-                        StringComparison.OrdinalIgnoreCase)) continue;
+                if ((int)root.ComponentType != 0 || !String.Equals((string)Position(root), sourcePosition,
+                    StringComparison.OrdinalIgnoreCase)) continue;
 
                 object member = root;
                 string location = section ? "cut segment " + i : "the destination view";
