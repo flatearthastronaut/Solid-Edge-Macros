@@ -116,8 +116,7 @@ namespace CalloutPartDisplay
                 foreach (ViewPlan plan in views.Values)
                 // Solid Edge sometimes returns different COM wrappers for the same
                 // occurrence. Section roots can also have identical occurrence paths.
-                // Apply UC first and use effective display state for idempotence.
-                // This avoids both duplicate writes and merging distinct section roots.
+                // Apply UC first and check effective display state in each segment.
                 foreach (Target target in plan.Targets.OrderByDescending(t => t.Rule))
                 {
                     try
@@ -137,7 +136,12 @@ namespace CalloutPartDisplay
                         if (target.Rule == Marker.Phantom && phantomError != null)
                             throw new InvalidOperationException(phantomError);
 
-                        bool changed = DisplaySettings.Apply(target.Member, target.Rule);
+                        bool changed;
+                        using (var segments = new ComScope())
+                        {
+                            var members = SectionMembers.ForOccurrence(plan.View, target.Member, segments);
+                            changed = DisplaySettings.Apply(members, target.Rule);
+                        }
                         if (changed) { plan.Changed = true; report.Changed++; }
                         else report.Already++;
                         report.Details.Add(target.Label + (target.Rule == Marker.Phantom ? "  %UC" : "  %REF") +

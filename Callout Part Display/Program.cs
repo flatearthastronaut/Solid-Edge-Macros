@@ -5,7 +5,7 @@ using System.Windows.Forms;
 using Hammill.Automation;
 
 [assembly: AssemblyTitle("Callout Part Display")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 namespace CalloutPartDisplay
 {

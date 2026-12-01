@@ -1,6 +1,6 @@
 # Callout Part Display
 
-Open the assembly draft in Solid Edge and run **Compiled Executables/Callout Part Display v1.0.exe**. The macro reads native callouts on all working sheets. Each leader identifies a specific part occurrence in its drawing view.
+Open the assembly draft in Solid Edge and run **Compiled Executables/Callout Part Display v1.1.exe**. The macro reads native callouts on all working sheets. Each leader identifies a specific part occurrence in its drawing view.
 
 | Callout text | Derive “Display as Reference” from Assembly | Display as Reference | Visible edge style |
 | --- | --- | --- | --- |
@@ -9,7 +9,7 @@ Open the assembly draft in Solid Edge and run **Compiled Executables/Callout Par
 
 The marker can be a separate token within a longer note, in the upper, lower, prefix, or suffix text. Matching ignores case. When both markers point to the same occurrence in the same view, the macro applies Phantom once. Detached leaders and targets that cannot be resolved to a part appear in the results for review.
 
-The macro updates the affected views and leaves the draft open for you to inspect and save.
+In a section view the macro applies the marker to the same occurrence in every cut segment. Running v1.1 on a draft processed by v1.0 also updates any segments that v1.0 missed. The macro updates the affected views and leaves the draft open for you to inspect and save.
 
 ## Build and test
 

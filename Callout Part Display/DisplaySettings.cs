@@ -51,25 +51,43 @@ namespace CalloutPartDisplay
                 ReadLeaves(scope.Own(children.Item(i)), scope, states, depth + 1);
         }
 
-        internal static bool Apply(object occurrence, Marker rule)
+        private sealed class Segment
+        {
+            internal object Part;
+            internal readonly List<State> Before = new List<State>();
+        }
+
+        internal static bool Apply(IEnumerable<object> occurrences, Marker rule)
         {
             using (var scope = new ComScope())
             {
                 // The native Selected Part(s) setters propagate to all children.
                 // A container can read False/blank even after a successful edit.
                 // Capture effective leaf values, including mixed styles, first.
-                var before = new List<State>();
-                ReadLeaves(occurrence, scope, before, 0);
                 bool phantom = rule == Marker.Phantom;
-                if (before.All(s => s.Matches(false, true, phantom ? "Phantom" : s.Style))) return false;
-                dynamic part = occurrence;
+                var changes = new List<Segment>();
+                foreach (object occurrence in occurrences)
+                {
+                    var segment = new Segment { Part = occurrence };
+                    ReadLeaves(occurrence, scope, segment.Before, 0);
+                    if (segment.Before.Any(s => !s.Matches(false, true, phantom ? "Phantom" : s.Style)))
+                        changes.Add(segment);
+                }
+                if (changes.Count == 0) return false;
+                var attempted = new List<State>();
                 try
                 {
-                    if (before.Any(s => s.Derive)) part.DeriveDisplayAsReferenceFromAsm = false;
-                    // Clearing inheritance can expose a different explicit value.
-                    part.DisplayAsReference = true;
-                    if (phantom) part.VisibleEdgeStyleName = "Phantom";
-                    foreach (State old in before)
+                    // Treat the callout as one edit. If a later cut segment rejects
+                    // a setting, restore all previously touched segments as well.
+                    foreach (Segment segment in changes)
+                    {
+                        dynamic part = segment.Part;
+                        attempted.AddRange(segment.Before);
+                        if (segment.Before.Any(s => s.Derive)) part.DeriveDisplayAsReferenceFromAsm = false;
+                        part.DisplayAsReference = true;
+                        if (phantom) part.VisibleEdgeStyleName = "Phantom";
+                    }
+                    foreach (State old in attempted)
                     {
                         State actual = State.Read(old.Member);
                         if (!actual.Matches(false, true, phantom ? "Phantom" : old.Style))
@@ -80,7 +98,7 @@ namespace CalloutPartDisplay
                 catch (Exception error)
                 {
                     var failures = new List<string>();
-                    foreach (State old in before)
+                    foreach (State old in attempted)
                     {
                         try { old.Restore(); }
                         catch (Exception restore) { failures.Add(restore.Message); }
