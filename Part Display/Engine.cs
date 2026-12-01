@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Hammill.Automation;
@@ -38,26 +39,33 @@ namespace PartDisplay
     {
         private const int GraphicReference = -768828720; // SolidEdgeFramework.igReference
 
-        private sealed class Target
+        internal sealed class Target
         {
             internal object Member;
-            internal string Label, Key;
+            internal string Label, Key, PartName;
+            internal ViewPlan Source;
             internal DisplayRule Rule;
         }
 
-        private sealed class ViewPlan
+        internal sealed class ViewPlan
         {
             internal object View;
-            internal string Label;
+            internal string Label, AssemblyKey;
             internal readonly List<Target> Targets = new List<Target>();
             internal bool Changed;
+            public string Sheet { get; internal set; }
+            public int Index { get; internal set; }
+            public string Description { get; internal set; }
+            public string Model { get; internal set; }
+            public bool CanReceive { get; internal set; }
+            public bool Receive { get; set; }
         }
 
-        internal static Report Run(object draft)
+        internal static Report Run(object draft, Func<List<ViewPlan>, bool> selectViews)
         {
             WorkbookRules rules = WorkbookRules.LoadInstalled();
             var report = new Report { SettingsPath = rules.PathName };
-            var views = new Dictionary<string, ViewPlan>(StringComparer.Ordinal);
+            var views = new List<ViewPlan>();
             // Keep model members alive until all callouts are resolved. Updating
             // a parent view can regenerate projected geometry in dependent views.
             using (var owned = new ComScope())
@@ -73,6 +81,23 @@ namespace PartDisplay
                         dynamic sheet = sheetScope.Own(sheets.Item(si));
                         if ((int)sheet.SectionType != 0) continue; // igWorkingSection
                         label = sheet.Name;
+                        var sheetViews = new Dictionary<int, ViewPlan>();
+                        dynamic drawings = sheetScope.Own(sheet.DrawingViews);
+                        int viewCount = drawings.Count;
+                        for (int v = 1; v <= viewCount; v++)
+                        {
+                            try
+                            {
+                                dynamic view = owned.Own(drawings.Item(v));
+                                int index = view.Index;
+                                var plan = new ViewPlan { View = view, Sheet = label, Index = index,
+                                    Label = label + ", view " + index, Description = "View " + index, Model = "" };
+                                sheetViews.Add(index, plan);
+                                views.Add(plan);
+                                ReadView(plan, sheetScope);
+                            }
+                            catch (Exception error) { report.Issues.Add(label + ", drawing view " + v + " - " + error.Message); }
+                        }
                         dynamic notes = sheetScope.Own(sheet.Balloons);
                         int count = notes.Count;
                         for (int i = 1; i <= count; i++)
@@ -87,7 +112,7 @@ namespace PartDisplay
                                     (string)note.BalloonTextPrefix, (string)note.BalloonTextSuffix);
                                 if (rule == null) continue;
                                 report.Tagged++;
-                                Resolve((object)note, rule, label, i, views, owned);
+                                Resolve((object)note, rule, i, sheetViews, owned);
                             }
                             catch (Exception error) { report.Issues.Add(noteLabel + " - " + error.Message); }
                         }
@@ -95,35 +120,21 @@ namespace PartDisplay
                     catch (Exception error) { report.Issues.Add(label + " - " + error.Message); }
                 }
 
+                var sources = views.Where(v => v.AssemblyKey != null).SelectMany(v => v.Targets)
+                    .ToLookup(t => t.Source.AssemblyKey, StringComparer.OrdinalIgnoreCase);
+                foreach (ViewPlan plan in views)
+                    plan.CanReceive = plan.AssemblyKey != null && sources[plan.AssemblyKey].Any(t => t.Source != plan);
+
+                // The review above only reads the draft. Cancel and the window's
+                // close button exit before any member setters or view updates.
+                if (!selectViews(views)) return null;
                 var knownStyles = new Dictionary<string,bool>(StringComparer.OrdinalIgnoreCase);
-                foreach (ViewPlan plan in views.Values)
-                foreach (var group in plan.Targets.GroupBy(t => t.Key, StringComparer.OrdinalIgnoreCase))
+                foreach (ViewPlan plan in views)
                 {
-                    // Different leaders can return different COM wrappers for
-                    // the same occurrence. Apply the rightmost column once to
-                    // prevent contradictory styles from toggling it on reruns.
-                    Target target = group.OrderByDescending(t => t.Rule.Column).First();
-                    try
-                    {
-                        CheckStyle(draft, target.Rule.VisibleStyle, knownStyles);
-                        CheckStyle(draft, target.Rule.HiddenStyle, knownStyles);
-
-                        bool changed;
-                        using (var segments = new ComScope())
-                        {
-                            var members = SectionMembers.ForOccurrence(plan.View, target.Member, segments);
-                            changed = DisplaySettings.Apply(members, target.Rule);
-                        }
-                        if (changed) { plan.Changed = true; report.Changed++; }
-                        else report.Already++;
-                        string others = String.Join(", ", group.Where(t => t.Rule != target.Rule).Select(t => t.Rule.Tag).Distinct());
-                        report.Details.Add(target.Label + "  " + target.Rule.Tag + (changed ? "  (updated)" : "  (already set)") +
-                            (others.Length == 0 ? "" : " takes precedence over " + others));
-                    }
-                    catch (Exception error) { report.Issues.Add(target.Label + " - " + error.Message); }
+                    IEnumerable<Target> candidates = plan.Receive && plan.CanReceive ? sources[plan.AssemblyKey] : (IEnumerable<Target>)plan.Targets;
+                    ApplyView(draft, plan, candidates, knownStyles, report);
                 }
-
-                foreach (ViewPlan plan in views.Values)
+                foreach (ViewPlan plan in views)
                 {
                     if (!plan.Changed) continue;
                     try { ((dynamic)plan.View).Update(); }
@@ -131,6 +142,74 @@ namespace PartDisplay
                 }
             }
             return report;
+        }
+
+        private static void ReadView(ViewPlan plan, ComScope scope)
+        {
+            dynamic view = plan.View;
+            string[] types = { "View", "Principal", "Isometric", "Auxiliary", "Section", "Detail",
+                "Isometric section", "User view", "Revolved section", "Broken view", "Nailboard" };
+            int type = view.DrawingViewType;
+            string kind = type >= 0 && type < types.Length ? types[type] : "View";
+            plan.Description = plan.Index + "   " + kind;
+            string caption = null;
+            // Captions are optional, including for converted view types.
+            try { caption = view.CaptionDisplayedTextPrimary; }
+            catch (COMException) { }
+            if (!String.IsNullOrWhiteSpace(caption)) plan.Description += "   " + caption.Trim().Replace("\r", " ").Replace("\n", " ");
+            dynamic link = scope.Own(view.ModelLink);
+            if (link == null) return;
+            string file = link.FileName;
+            plan.Model = Path.GetFileName(file);
+            if ((int)link.ModelType != 1) return;
+            // Absolute model links can identify the same assembly across sheets.
+            // For unresolved/relative paths use the draft's native link index;
+            // two different assemblies can have identical filenames and road maps.
+            string identity;
+            if (!String.IsNullOrEmpty(file) && Path.IsPathRooted(file)) identity = Path.GetFullPath(file);
+            else
+            {
+                int index = link.IndexReference;
+                if (index <= 0) return;
+                identity = "link:" + index;
+            }
+            plan.AssemblyKey = identity + "\t" + ((bool)link.IsAssemblyFamilyMember ? (string)link.AssemblyFamilyMemberName : "");
+        }
+
+        internal static Target Winner(ViewPlan plan, IEnumerable<Target> candidates)
+        {
+            // A callout drawn specifically in the destination view keeps its
+            // local intent. Within either tier the workbook's rightmost tag wins.
+            return candidates.OrderByDescending(t => t.Source == plan).ThenByDescending(t => t.Rule.Column).First();
+        }
+
+        private static void ApplyView(object draft, ViewPlan plan, IEnumerable<Target> candidates,
+            Dictionary<string,bool> knownStyles, Report report)
+        {
+            foreach (var group in candidates.GroupBy(t => t.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                Target target = Winner(plan, group);
+                bool fromOther = target.Source != plan;
+                string label = fromOther ? plan.Label + ", " + target.PartName + " (from " + target.Label + ")" : target.Label;
+                try
+                {
+                    CheckStyle(draft, target.Rule.VisibleStyle, knownStyles);
+                    CheckStyle(draft, target.Rule.HiddenStyle, knownStyles);
+
+                    bool changed;
+                    using (var segments = new ComScope())
+                    {
+                        var members = SectionMembers.ForOccurrence(plan.View, target.Member, segments, fromOther);
+                        changed = DisplaySettings.Apply(members, target.Rule);
+                    }
+                    if (changed) { plan.Changed = true; report.Changed++; }
+                    else report.Already++;
+                    string others = String.Join(", ", group.Where(t => t.Rule != target.Rule).Select(t => t.Rule.Tag).Distinct());
+                    report.Details.Add(label + "  " + target.Rule.Tag + (changed ? "  (updated)" : "  (already set)") +
+                        (others.Length == 0 ? "" : " takes precedence over " + others));
+                }
+                catch (Exception error) { report.Issues.Add(label + " - " + error.Message); }
+            }
         }
 
         private static void CheckStyle(object draft, string name, Dictionary<string,bool> known)
@@ -152,7 +231,7 @@ namespace PartDisplay
             if (!exists) throw new InvalidOperationException("The draft has no edge style named " + name + ".");
         }
 
-        private static void Resolve(object note, DisplayRule rule, string sheet, int noteIndex, Dictionary<string, ViewPlan> views, ComScope owned)
+        private static void Resolve(object note, DisplayRule rule, int noteIndex, Dictionary<int, ViewPlan> views, ComScope owned)
         {
             if (!(bool)((dynamic)note).IsTerminatorAttachedToEntity)
                 throw new InvalidOperationException("The leader is detached.");
@@ -173,15 +252,12 @@ namespace PartDisplay
                 throw new InvalidOperationException("The leader is outside an assembly view.");
             dynamic member = OwningPart((object)owned.Own(edge.ModelMember), owned);
 
-            string viewLabel = sheet + ", view " + (int)view.Index;
             ViewPlan plan;
-            if (!views.TryGetValue(viewLabel, out plan))
-            {
-                plan = new ViewPlan { View = view, Label = viewLabel };
-                views.Add(viewLabel, plan);
-            }
-            plan.Targets.Add(new Target { Member = member, Rule = rule, Key = SectionMembers.OccurrenceKey(member, owned),
-                Label = viewLabel + ", callout " + noteIndex + " - " + (string)member.ComponentName });
+            if (!views.TryGetValue((int)view.Index, out plan))
+                throw new InvalidOperationException("The leader's drawing view is unavailable.");
+            string name = member.ComponentName;
+            plan.Targets.Add(new Target { Member = member, Source = plan, PartName = name, Rule = rule,
+                Key = SectionMembers.OccurrenceKey(member, owned), Label = plan.Label + ", callout " + noteIndex + " - " + name });
         }
 
         internal static object OwningPart(object first, ComScope owned)

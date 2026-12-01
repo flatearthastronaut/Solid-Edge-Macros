@@ -239,6 +239,28 @@ internal static class Tests
             try { SectionMembers.ForOccurrence(view, attached, scope); }
             catch (InvalidOperationException) { ambiguous = true; }
             Check(ambiguous, "Reject an ambiguous native occurrence path");
+
+            Member remotePart;
+            var remoteRoot = Root(out remotePart);
+            var remote = new View { DrawingViewType = 1, ModelMembers = new Members { remoteRoot } };
+            var remoteTargets = SectionMembers.ForOccurrence(remote, attached, scope, true);
+            Check(remoteTargets.Count == 1 && remoteTargets[0] == remotePart, "Resolve an untagged single-root destination");
+            int sourceWrites = attached.Writes;
+            DisplaySettings.Apply(remoteTargets, Reference);
+            Check(remotePart.DisplayAsReference && attached.Writes == sourceWrites &&
+                remotePart.ImmediateParent.ModelMembers[0].Writes == 0, "Change only the matched destination occurrence");
+            remoteRoot.IsAlternatePosition = true;
+            bool wrongPosition = false;
+            try { SectionMembers.ForOccurrence(remote, attached, scope, true); }
+            catch (InvalidOperationException) { wrongPosition = true; }
+            Check(wrongPosition, "Do not propagate to another assembly position");
+
+            var local = new Engine.ViewPlan();
+            var external = new Engine.ViewPlan();
+            var specific = new Engine.Target { Source = local, Rule = Reference };
+            var higher = new Engine.Target { Source = external, Rule = Phantom };
+            Check(Engine.Winner(local, new[] { higher, specific }) == specific, "Destination's own tag takes precedence");
+            Check(Engine.Winner(new Engine.ViewPlan(), new[] { higher, specific }) == higher, "Imported tags use workbook precedence");
         }
     }
 }

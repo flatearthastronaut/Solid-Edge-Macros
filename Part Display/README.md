@@ -1,6 +1,16 @@
 # Part Display
 
-Open the assembly draft in Solid Edge and run **Compiled Executables/Part Display v1.4.exe**. The macro reads the saved **settings.xlsx** on each launch, then follows tagged callout leaders on all working sheets to the corresponding part occurrences. In section views the macro applies the settings in every cut segment. Review the drawing and save it in Solid Edge.
+Open the assembly draft in Solid Edge and run **Compiled Executables/Part Display v1.5.exe**. The macro reads the saved **settings.xlsx** on each launch, then follows tagged callout leaders on all working sheets to the corresponding part occurrences. In section views the macro applies the settings in every cut segment. Review the drawing and save it in Solid Edge.
+
+## Choose drawing views
+
+After scanning the draft, Part Display lists each drawing view by sheet, view number, type and caption. **Local tags** counts the tagged callouts with a resolved part in that view.
+
+- Leave all boxes clear and click **Apply** to use each callout only in its own view.
+- Check one or more views to also apply settings from the other views of the same assembly to matching part occurrences. **Select all** checks every eligible view. **Clear** removes those selections.
+- Click **Cancel** or close the menu to leave the draft as it was before the scan.
+
+A tag attached in the destination view takes precedence for that occurrence. If different source views supply competing tags for an occurrence without a local tag, the rightmost matching workbook column wins. Unresolved or ambiguous occurrences appear in the results for review.
 
 ## Edit the display settings
 
@@ -23,4 +33,4 @@ Tags match as separate tokens, case-insensitively, in any of the four native cal
 
 Run `Build.cmd` to compile the standalone x64 .NET Framework executable. Run `Test.cmd` for the offline regression checks.
 
-With Solid Edge running, use 64-bit Windows PowerShell to run `tests/Verify21930.ps1 -DesignFolder <21930 folder>` with the supplied workbook. The test verifies a saved and reopened draft copy, all cut segments, the two hidden-edge modes, and an edited style and added row 2 column in a separate workbook using the same executable.
+With Solid Edge running, use 64-bit Windows PowerShell to run `tests/Verify21930.ps1 -DesignFolder <21930 folder>` with the supplied workbook. The test drives the drawing-view menu on a scratch copy, compares display settings across all four views and both sections, checks save/reopen and reruns, and verifies that the executable reloads changes to the workbook.

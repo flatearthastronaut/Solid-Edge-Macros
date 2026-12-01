@@ -10,6 +10,7 @@
 - Start drawings at 1:1 scale on a B-size sheet. Enlarge the view scale if needed for uncrowded dimensions. C, D, E, and EE sheets may be used when necessary, but ask the user before changing sheet size.
 - Always use third-angle projection for drawings.
 - Keep section views aligned with their parent/projected views.
+- In Part Display, review callouts across working sheets and list the drawing views before applying changes. Apply each tag to its own view and allow the user to select additional views, including all eligible views, for the same occurrence's settings. Apply those settings to every cut segment of a selected section view.
 - Isometric drawing views should be shaded. Add centerlines/center marks to the orthographic and section views, not to the isometric view.
 - For any part first machined on a lathe, use the cap references as the layout standard: aligned end and longitudinal section views, grouped diameter banks, axial dimensions near their corresponding ends, and clear leaders; adapt the actual dimensions and notes to the part and operation.
 - Start with linear dimensions of outside features above the section and linear dimensions of internal features below it. Place outside-feature lengths below only when the upper dimensions become crowded. Select extension origins on the corresponding side of the view.

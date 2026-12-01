@@ -44,14 +44,17 @@ namespace PartDisplay
             }
         }
 
-        internal static List<object> ForOccurrence(dynamic view, dynamic part, ComScope scope)
+        internal static List<object> ForOccurrence(dynamic view, dynamic part, ComScope scope, bool fromOtherView = false)
         {
             int viewType = view.DrawingViewType;
             // Cross section, isometric section, and revolved section (Draft SDK).
-            if (viewType != 4 && viewType != 6 && viewType != 8) return new List<object> { part };
+            bool section = viewType == 4 || viewType == 6 || viewType == 8;
+            if (!fromOtherView && !section) return new List<object> { part };
             dynamic roots = scope.Own(view.ModelMembers);
-            int count = roots.Count;
-            if (count == 1) return new List<object> { part };
+            int count = roots == null ? 0 : (int)roots.Count;
+            // A source member only sets display in its own view. Even an
+            // ordinary single-root destination needs its own native member.
+            if (!fromOtherView && count == 1) return new List<object> { part };
 
             var path = new Stack<OccurrenceStep>();
             dynamic sourceRoot = part;
@@ -59,13 +62,13 @@ namespace PartDisplay
             {
                 dynamic parent = scope.Own(sourceRoot.ImmediateParent);
                 if (parent == null) break;
-                if (path.Count == 64) throw new InvalidOperationException("Invalid section occurrence hierarchy.");
+                if (path.Count == 64) throw new InvalidOperationException("Invalid occurrence hierarchy.");
                 path.Push(new OccurrenceStep { Kind = (int)sourceRoot.ComponentType,
                     RoadMap = (string)sourceRoot.RoadMap, Name = (string)sourceRoot.ComponentName });
                 sourceRoot = parent;
             }
             if ((int)sourceRoot.ComponentType != 0 || path.Count == 0)
-                throw new InvalidOperationException("Cannot identify the leader's section assembly.");
+                throw new InvalidOperationException("Cannot identify the leader's assembly.");
 
             var result = new List<object>();
             for (int i = 1; i <= count; i++)
@@ -81,14 +84,16 @@ namespace PartDisplay
                         StringComparison.OrdinalIgnoreCase)) continue;
 
                 object member = root;
-                foreach (OccurrenceStep step in path) member = FindChild(member, step, i, scope);
+                string location = section ? "cut segment " + i : "the destination view";
+                foreach (OccurrenceStep step in path) member = FindChild(member, step, location, scope);
                 result.Add(member);
             }
-            if (result.Count == 0) throw new InvalidOperationException("No matching cut segment was found.");
+            if (result.Count == 0) throw new InvalidOperationException("No matching assembly and position in this view.");
+            if (!section && result.Count > 1) throw new InvalidOperationException("Multiple matching assembly roots in this view.");
             return result;
         }
 
-        private static object FindChild(dynamic parent, OccurrenceStep step, int segment, ComScope scope)
+        private static object FindChild(dynamic parent, OccurrenceStep step, string location, ComScope scope)
         {
             dynamic children = scope.Own(parent.ModelMembers);
             int count = children == null ? 0 : (int)children.Count;
@@ -99,12 +104,12 @@ namespace PartDisplay
                 try
                 {
                     if (!step.Matches(candidate)) continue;
-                    if (match != 0) throw new InvalidOperationException("Ambiguous occurrence " + step.Name + " in cut segment " + segment + ".");
+                    if (match != 0) throw new InvalidOperationException("Ambiguous occurrence " + step.Name + " in " + location + ".");
                     match = i;
                 }
                 finally { ComScope.Release(candidate); }
             }
-            if (match == 0) throw new InvalidOperationException("Cannot locate " + step.Name + " in cut segment " + segment + ".");
+            if (match == 0) throw new InvalidOperationException("Cannot locate " + step.Name + " in " + location + ".");
             return scope.Own(children.Item(match));
         }
     }

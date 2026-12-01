@@ -19,18 +19,29 @@ foreach ($file in (Get-ChildItem -LiteralPath $source -Recurse -File)) {
 # Load a portable copy so the reload test can edit its workbook without
 # interfering with the user's settings or with another running macro.
 $toolFolder = [IO.Directory]::CreateDirectory((Join-Path $trial 'tool')).FullName
-$exe = 'Part Display v1.4.exe'
+$exe = 'Part Display v1.5.exe'
 Copy-Item -LiteralPath (Join-Path $project "Compiled Executables\$exe") -Destination $toolFolder
 $settings = Join-Path $toolFolder 'settings.xlsx'
 Copy-Item -LiteralPath (Join-Path $project 'settings.xlsx') -Destination $settings
 $binary = [Reflection.Assembly]::LoadFrom((Join-Path $toolFolder $exe))
 $run = $binary.GetType('PartDisplay.Engine').GetMethod('Run', [Reflection.BindingFlags]'Static,NonPublic')
-function Test-Run($document, $changed, $already, $tagged = $baseTags) {
-    $result = $run.Invoke($null, [object[]]@($document))
+Add-Type -Path (Join-Path $PSScriptRoot 'Drive21930Menu.cs') -ReferencedAssemblies System.Windows.Forms,System.Drawing
+$pick = [Drive21930Menu]::Callback($run.GetParameters()[1].ParameterType)
+[Drive21930Menu]::Preview = Join-Path $trial 'Drawing views.png'
+function Test-Run($document, [int]$changed, [int]$already, [int]$tagged = $baseTags, $mode = 'Local', [int]$pairs = -1) {
+    [Drive21930Menu]::Mode = $mode
+    $result = $run.Invoke($null, [object[]]@($document,$pick))
+    if ($mode -in 'Cancel','Close') {
+        if ($null -ne $result) { throw "$mode continued past the menu." }
+        return
+    }
     Write-Host $result.ToString()
     foreach ($item in @{ Tagged=$tagged; Changed=$changed; Already=$already }.GetEnumerator()) {
         $value = $result.GetType().GetField($item.Key,'Instance,NonPublic').GetValue($result)
-        if ($value -ne $item.Value) { throw "Expected $($item.Value) for $($item.Key), got $value." }
+        if ($item.Value -ge 0 -and $value -ne $item.Value) { throw "Expected $($item.Value) for $($item.Key), got $value." }
+    }
+    if ($pairs -ge 0 -and $result.GetType().GetField('Details','Instance,NonPublic').GetValue($result).Count -ne $pairs) {
+        throw "Expected $pairs part/view results for $mode."
     }
     if ($result.GetType().GetField('Issues','Instance,NonPublic').GetValue($result).Count) { throw 'Unexpected review entries.' }
 }
@@ -54,13 +65,52 @@ function Get-Display($document) {
                         $key = "$($sheet.Name)|$index|$r|$name|$($leaf.RoadMap)|$($leaf.ComponentName)"
                         if ($snapshot.ContainsKey($key)) { throw "Duplicate verification key $key" }
                         $snapshot[$key] = @($leaf.DeriveDisplayAsReferenceFromAsm, $leaf.DisplayAsReference, $leaf.VisibleEdgeStyleName,
-                            $leaf.ShowHiddenEdges, $leaf.HiddenEdgeStyleName, $leaf.ShowEdgesHiddenByOtherParts, $leaf.DisplayPart)
+                            $leaf.ShowHiddenEdges, $leaf.HiddenEdgeStyleName, $leaf.ShowEdgesHiddenByOtherParts, $leaf.DisplayPart, $leaf.ComponentType)
                     }
                 }
             }
         }
     }
     return $snapshot
+}
+
+function Assert-CopiedDisplay($baseline, $actual, [int[]]$selected) {
+    if ($actual.Count -ne $baseline.Count) { throw 'The number of display entries changed.' }
+    $partTags = @{}
+    $partTags[$screw] = '%UC'
+    $partTags[$body] = '%REF'
+    if ($tags -contains '%HID') { $partTags['collet 21930.par:1'] = '%HID' }
+    if ($tags -contains '%NORM') { $partTags['cup point 3-8_24x3-4.par:3'] = '%NORM' }
+    # A fully hidden part should reveal its physical leaves, while a visible
+    # part keeps its existing mix of visible bodies and hidden construction.
+    $physical = @{}; $shown = @{}; $anyShown = @{}
+    foreach ($key in $baseline.Keys) {
+        $group = ($key.Split('|')[0..3] -join '|')
+        $before = $baseline[$key]
+        if ($before[6]) { $anyShown[$group] = $true }
+        if ($before[7] -in 1,4,5,6,7) {
+            $physical[$group] = $true
+            if ($before[6]) { $shown[$group] = $true }
+        }
+    }
+    foreach ($key in $baseline.Keys) {
+        $fields = $key.Split('|')
+        $wanted = $baseline[$key].Clone()
+        $tag = $partTags[$fields[3]]
+        if ($tag -and $selected -contains [int]$fields[1]) {
+            $group = ($fields[0..3] -join '|')
+            if ($physical[$group] -and !$shown[$group] -and $wanted[7] -in 1,4,5,6,7) { $wanted[6] = $true }
+            if (!$physical[$group] -and !$anyShown[$group]) { $wanted[6] = $true }
+            $wanted[0] = $tag -in '%HID','%NORM'
+            $wanted[1] = !$wanted[0]
+            $wanted[2] = switch ($tag) { '%UC' { 'Phantom' }; '%REF' { 'VisibleReference' }; default { 'Visible' } }
+            $wanted[3] = $wanted[5] = $tag -eq '%HID'
+            if ($wanted[3]) { $wanted[4] = 'Hidden' }
+        }
+        if (!$actual.ContainsKey($key) -or ($actual[$key] -join '|') -cne ($wanted -join '|')) {
+            throw "Unexpected display on $key. Expected $wanted. Read $($actual[$key])."
+        }
+    }
 }
 
 $path = Join-Path $trial $drawing
@@ -110,7 +160,10 @@ try {
         if ($tag -and ($before[$key] -join '|') -cne ($value -join '|')) { $changedTags[$tag] = $true }
     }
     if ($uc -eq 0 -or $refCounts -contains 0) { throw 'Expected the screw and the body in both section segments.' }
-    Test-Run $doc $changedTags.Count ($baseTags - $changedTags.Count)
+    Test-Run $doc -1 -1 $baseTags 'Cancel'
+    Test-Run $doc -1 -1 $baseTags 'Close'
+    Assert-CopiedDisplay $before (Get-Display $doc) @()
+    Test-Run $doc $changedTags.Count ($baseTags - $changedTags.Count) $baseTags 'Default'
     $doc.Save()
     $doc.Close($false)
     $doc = $null
@@ -216,6 +269,22 @@ try {
     }
     Test-Run $doc 0 $baseTags ($baseTags + 1)
     Write-Output 'Verified HID, NORM, a new AA2 tag and an edited existing style using the same executable.'
+
+    $doc.Close($false)
+    $doc = $null
+    Copy-Item -LiteralPath (Join-Path $project 'settings.xlsx') -Destination $settings -Force
+    $doc = $app.Documents.Open($path)
+    Test-Run $doc -1 -1 $baseTags 'Subset' (2 * $baseTags)
+    Assert-CopiedDisplay $after (Get-Display $doc) @(4)
+    Write-Output "Verified Section B-B alone, including both cut segments and all unchecked views."
+    Test-Run $doc -1 -1 $baseTags 'All' (4 * $baseTags)
+    $doc.Save()
+    $doc.Close($false)
+    $doc = $null
+    $doc = $app.Documents.Open($path)
+    Assert-CopiedDisplay $after (Get-Display $doc) @(1,2,3,4)
+    Test-Run $doc 0 (4 * $baseTags) $baseTags 'All'
+    Write-Output "Verified Select all after reopening, all $($after.Count) display entries, and a repeat run with zero edits."
     Write-Output $path
 } finally {
     if ($doc) { $doc.Close($false) }
