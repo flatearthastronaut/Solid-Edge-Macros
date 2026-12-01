@@ -6,6 +6,26 @@ namespace CalloutPartDisplay
 {
     internal static class SectionMembers
     {
+        internal static string OccurrenceKey(dynamic part, ComScope scope)
+        {
+            // Road maps identify individual placements, including repeated part
+            // files. Section roots share this path; alternate positions also
+            // require the native position identity from their root.
+            var path = new Stack<string>();
+            dynamic item = part;
+            while (item != null)
+            {
+                if (path.Count >= 64) throw new InvalidOperationException("Invalid occurrence hierarchy.");
+                path.Push((string)item.RoadMap + "\t" + (string)item.ComponentName);
+                dynamic parent = scope.Own(item.ImmediateParent);
+                if (parent == null)
+                    path.Push((string)item.FileName + "\t" + (bool)item.IsAlternatePosition + "\t" +
+                        (bool)item.IsPrimaryAlternatePosition + "\t" + (string)item.AlternatePositionMemberName);
+                item = parent;
+            }
+            return String.Join("\n", path);
+        }
+
         // Each cut segment has its own ModelMember tree. Follow the leader's
         // occurrence path within each tree, since siblings may use the same file
         // and nested assembly occurrences may repeat the same local part name.

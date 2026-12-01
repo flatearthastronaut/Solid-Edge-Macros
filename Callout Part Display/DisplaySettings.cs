@@ -10,34 +10,55 @@ namespace CalloutPartDisplay
         private sealed class State
         {
             internal object Member;
-            internal bool Derive, Reference;
-            internal string Style;
+            internal bool Show, Derive, Reference, Hidden, OtherHidden;
+            internal string VisibleStyle, HiddenStyle;
+            internal bool Body;
 
             internal static State Read(dynamic member)
             {
-                return new State { Member = member, Derive = (bool)member.DeriveDisplayAsReferenceFromAsm,
-                    Reference = (bool)member.DisplayAsReference, Style = (string)member.VisibleEdgeStyleName };
+                int kind = (int)member.ComponentType;
+                return new State { Member = member, Show = (bool)member.DisplayPart,
+                    Derive = (bool)member.DeriveDisplayAsReferenceFromAsm, Reference = (bool)member.DisplayAsReference,
+                    VisibleStyle = (string)member.VisibleEdgeStyleName, Hidden = (bool)member.ShowHiddenEdges,
+                    HiddenStyle = (string)member.HiddenEdgeStyleName, OtherHidden = (bool)member.ShowEdgesHiddenByOtherParts,
+                    Body = kind == 1 || kind == 4 || kind == 5 || kind == 6 || kind == 7 };
             }
 
-            internal bool Matches(bool derive, bool reference, string style)
+            internal State Desired(DisplayRule rule, bool reveal)
             {
-                return Derive == derive && Reference == reference &&
-                    String.Equals(Style, style, StringComparison.OrdinalIgnoreCase);
+                var wanted = (State)MemberwiseClone();
+                wanted.Show = rule.Show && (Show || reveal);
+                wanted.Derive = rule.Derive;
+                wanted.Reference = rule.Reference;
+                if (rule.VisibleStyle.Length > 0) wanted.VisibleStyle = rule.VisibleStyle;
+                wanted.Hidden = rule.ShowHidden;
+                if (wanted.Hidden) wanted.HiddenStyle = rule.HiddenStyle;
+                wanted.OtherHidden = rule.OtherHidden;
+                return wanted;
             }
 
-            internal void Restore()
+            internal bool Matches(State wanted)
             {
-                dynamic member = Member;
-                State current = Read(member);
-                if (current.Matches(Derive, Reference, Style)) return;
-                // Restore the explicit value while inheritance is off, then
-                // restore the original inheritance setting as the last step.
-                if (current.Derive) member.DeriveDisplayAsReferenceFromAsm = false;
-                if ((bool)member.DisplayAsReference != Reference) member.DisplayAsReference = Reference;
-                if ((string)member.VisibleEdgeStyleName != Style) member.VisibleEdgeStyleName = Style;
-                if (Derive) member.DeriveDisplayAsReferenceFromAsm = true;
-                if (!Read(member).Matches(Derive, Reference, Style))
-                    throw new InvalidOperationException("Solid Edge did not restore the previous display settings.");
+                // With inheritance enabled the assembly supplies the effective
+                // reference flag. The dependent checkbox is disabled in Draft.
+                return Show == wanted.Show && Derive == wanted.Derive && (wanted.Derive || Reference == wanted.Reference) &&
+                    Hidden == wanted.Hidden && OtherHidden == wanted.OtherHidden &&
+                    String.Equals(VisibleStyle, wanted.VisibleStyle, StringComparison.OrdinalIgnoreCase) &&
+                    String.Equals(HiddenStyle, wanted.HiddenStyle, StringComparison.OrdinalIgnoreCase);
+            }
+
+            internal void Set(State wanted)
+            {
+                dynamic m = Member;
+                if (Derive && !wanted.Derive) m.DeriveDisplayAsReferenceFromAsm = false;
+                if ((!Derive || !wanted.Derive) && (Derive || Reference != wanted.Reference))
+                    m.DisplayAsReference = wanted.Reference;
+                if (!Derive && wanted.Derive) m.DeriveDisplayAsReferenceFromAsm = true;
+                if (VisibleStyle != wanted.VisibleStyle) m.VisibleEdgeStyleName = wanted.VisibleStyle;
+                if (HiddenStyle != wanted.HiddenStyle) m.HiddenEdgeStyleName = wanted.HiddenStyle;
+                if (Hidden != wanted.Hidden) m.ShowHiddenEdges = wanted.Hidden;
+                if (OtherHidden != wanted.OtherHidden) m.ShowEdgesHiddenByOtherParts = wanted.OtherHidden;
+                if (Show != wanted.Show) m.DisplayPart = wanted.Show;
             }
         }
 
@@ -51,60 +72,57 @@ namespace CalloutPartDisplay
                 ReadLeaves(scope.Own(children.Item(i)), scope, states, depth + 1);
         }
 
-        private sealed class Segment
-        {
-            internal object Part;
-            internal readonly List<State> Before = new List<State>();
-        }
-
-        internal static bool Apply(IEnumerable<object> occurrences, Marker rule)
+        internal static bool Apply(IEnumerable<object> occurrences, DisplayRule rule)
         {
             using (var scope = new ComScope())
             {
-                // The native Selected Part(s) setters propagate to all children.
-                // A container can read False/blank even after a successful edit.
-                // Capture effective leaf values, including mixed styles, first.
-                bool phantom = rule == Marker.Phantom;
-                var changes = new List<Segment>();
+                var edits = new List<KeyValuePair<State,State>>();
                 foreach (object occurrence in occurrences)
                 {
-                    var segment = new Segment { Part = occurrence };
-                    ReadLeaves(occurrence, scope, segment.Before, 0);
-                    if (segment.Before.Any(s => !s.Matches(false, true, phantom ? "Phantom" : s.Style)))
-                        changes.Add(segment);
+                    // A selected part may already show its design body while
+                    // hiding Base, sketches, planes or optional bodies. A blind
+                    // DisplayPart=true on its container also turns those on.
+                    var leaves = new List<State>();
+                    ReadLeaves(occurrence, scope, leaves, 0);
+                    bool hasBodies = leaves.Any(s => s.Body);
+                    bool visible = leaves.Any(s => s.Show && (s.Body || !hasBodies));
+                    foreach (State before in leaves)
+                    {
+                        State wanted = before.Desired(rule, !visible && (before.Body || !hasBodies));
+                        if (!before.Matches(wanted)) edits.Add(new KeyValuePair<State,State>(before, wanted));
+                    }
                 }
-                if (changes.Count == 0) return false;
-                var attempted = new List<State>();
+
+                int attempted = 0;
                 try
                 {
-                    // Treat the callout as one edit. If a later cut segment rejects
-                    // a setting, restore all previously touched segments as well.
-                    foreach (Segment segment in changes)
+                    foreach (var edit in edits)
                     {
-                        dynamic part = segment.Part;
-                        attempted.AddRange(segment.Before);
-                        if (segment.Before.Any(s => s.Derive)) part.DeriveDisplayAsReferenceFromAsm = false;
-                        part.DisplayAsReference = true;
-                        if (phantom) part.VisibleEdgeStyleName = "Phantom";
+                        attempted++;
+                        edit.Key.Set(edit.Value);
                     }
-                    foreach (State old in attempted)
-                    {
-                        State actual = State.Read(old.Member);
-                        if (!actual.Matches(false, true, phantom ? "Phantom" : old.Style))
-                            throw new InvalidOperationException("Solid Edge did not retain the requested part settings.");
-                    }
-                    return true;
+                    // The effective properties live on the leaves of each cut
+                    // segment. A container can return False or an empty string.
+                    foreach (var edit in edits)
+                        if (!State.Read(edit.Key.Member).Matches(edit.Value))
+                            throw new InvalidOperationException("Solid Edge did not retain the settings for " + rule.Tag + ".");
+                    return edits.Count > 0;
                 }
                 catch (Exception error)
                 {
-                    var failures = new List<string>();
-                    foreach (State old in attempted)
+                    Exception failure = null;
+                    for (int i = attempted - 1; i >= 0; i--)
                     {
-                        try { old.Restore(); }
-                        catch (Exception restore) { failures.Add(restore.Message); }
+                        State original = edits[i].Key;
+                        try
+                        {
+                            State.Read(original.Member).Set(original);
+                            if (!State.Read(original.Member).Matches(original))
+                                throw new InvalidOperationException("Original display settings were not retained.");
+                        }
+                        catch (Exception restore) { failure = restore; }
                     }
-                    if (failures.Count > 0)
-                        throw new InvalidOperationException(error.Message + " Check this occurrence. Restore failed: " + failures[0], error);
+                    if (failure != null) throw new InvalidOperationException(error.Message + " Check this occurrence. Restore failed: " + failure.Message, error);
                     throw;
                 }
             }

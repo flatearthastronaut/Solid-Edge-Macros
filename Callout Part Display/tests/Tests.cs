@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using CalloutPartDisplay;
 using Hammill.Automation;
 
@@ -17,6 +18,10 @@ internal sealed class Member
     public string FileName { get; set; }
     public bool IsAlternatePosition { get; set; }
     public bool IsPrimaryAlternatePosition { get; set; }
+    public bool DisplayPart { get; set; }
+    public bool ShowHiddenEdges { get; set; }
+    public bool ShowEdgesHiddenByOtherParts { get; set; }
+    public string HiddenEdgeStyleName { get; set; }
     public string AlternatePositionMemberName { get; set; }
     public int ComponentType { get; set; }
     public Member ImmediateParent { get; set; }
@@ -32,6 +37,8 @@ internal sealed class Member
         this.derive = derive;
         this.reference = reference;
         this.style = style;
+        DisplayPart = true;
+        HiddenEdgeStyleName = "Hidden";
         ModelMembers = new Members();
         foreach (Member child in children) { ModelMembers.Add(child); child.ImmediateParent = this; }
     }
@@ -81,6 +88,7 @@ internal sealed class View
 internal static class Tests
 {
     private static int count;
+    private static DisplayRule Reference, Phantom;
     private static void Check(bool ok, string message)
     {
         if (!ok) throw new Exception(message);
@@ -89,10 +97,13 @@ internal static class Tests
 
     public static void Main()
     {
-        Check(Engine.ReadMarker(null, "", "NOTE (%ref)", null) == Marker.Reference, "Read prefix");
-        Check(Engine.ReadMarker("%REF", "PART\r\n%UC.") == Marker.Phantom, "Combined markers");
-        Check(Engine.ReadMarker("", "", "", "%uc") == Marker.Phantom, "Read suffix");
-        Check(Engine.ReadMarker("%%UC", "%REF_ONLY", "%UCS", "%REFERENCE") == Marker.None, "Ignore unrelated tokens");
+        var rules = WorkbookRules.Load(Path.GetFullPath("settings.xlsx"));
+        Reference = rules.Match("%REF");
+        Phantom = rules.Match("%UC");
+        Check(Reference != null && rules.Match(null, "", "NOTE (%ref)", null) == Reference, "Read prefix");
+        Check(Phantom != null && rules.Match("%REF", "PART\r\n%UC.") == Phantom, "Combined markers");
+        Check(rules.Match("", "", "", "%uc") == Phantom, "Read suffix");
+        Check(rules.Match("%%UC", "%REF_ONLY", "%UCS", "%REFERENCE") == null, "Ignore unrelated tokens");
         var a = new Member(7, true, false, "Visible");
         var b = new Member(7, false, true, "Custom");
         var part = new Member(1, false, false, "", a, b);
@@ -109,23 +120,36 @@ internal static class Tests
         }
         b.RejectPhantom = true;
         bool rejected = false;
-        try { DisplaySettings.Apply(new[] { part }, Marker.Phantom); }
+        try { DisplaySettings.Apply(new[] { part }, Phantom); }
         catch (InvalidOperationException) { rejected = true; }
         Check(rejected && a.DeriveDisplayAsReferenceFromAsm && !a.DisplayAsReference &&
             a.VisibleEdgeStyleName == "Visible", "Restore partially edited first body");
         Check(!b.DeriveDisplayAsReferenceFromAsm && b.DisplayAsReference && b.VisibleEdgeStyleName == "Custom",
             "Restore mixed original settings");
 
-        Check(DisplaySettings.Apply(new[] { part }, Marker.Reference), "Apply reference override");
+        Check(DisplaySettings.Apply(new[] { part }, Reference), "Apply reference override");
         Check(!a.DeriveDisplayAsReferenceFromAsm && !b.DeriveDisplayAsReferenceFromAsm &&
             a.DisplayAsReference && b.DisplayAsReference, "Explicit reference on all bodies");
-        Check(a.VisibleEdgeStyleName == "Visible" && b.VisibleEdgeStyleName == "Custom", "Retain each REF style");
+        Check(a.VisibleEdgeStyleName == "VisibleReference" && b.VisibleEdgeStyleName == "VisibleReference", "REF uses the workbook style");
         b.RejectPhantom = false;
-        Check(DisplaySettings.Apply(new[] { part }, Marker.Phantom) && a.VisibleEdgeStyleName == "Phantom" &&
+        Check(DisplaySettings.Apply(new[] { part }, Phantom) && a.VisibleEdgeStyleName == "Phantom" &&
             b.VisibleEdgeStyleName == "Phantom", "Apply Phantom across occurrence");
         int writes = part.Writes + a.Writes + b.Writes;
-        Check(!DisplaySettings.Apply(new[] { part }, Marker.Reference) && !DisplaySettings.Apply(new[] { part }, Marker.Phantom) &&
-            writes == part.Writes + a.Writes + b.Writes, "Rerun and REF after UC make no redundant edits");
+        Check(!DisplaySettings.Apply(new[] { part }, Phantom) &&
+            writes == part.Writes + a.Writes + b.Writes, "Rerun makes no redundant edits");
+        Check(DisplaySettings.Apply(new[]{part}, rules.Match("%HID")) && a.DeriveDisplayAsReferenceFromAsm &&
+            !a.DisplayAsReference && a.VisibleEdgeStyleName == "Visible" && a.ShowHiddenEdges &&
+            a.HiddenEdgeStyleName == "Hidden" && a.ShowEdgesHiddenByOtherParts, "HID applies all workbook settings");
+        Check(DisplaySettings.Apply(new[]{part}, rules.Match("%NORM")) && a.DeriveDisplayAsReferenceFromAsm &&
+            !a.ShowHiddenEdges && !a.ShowEdgesHiddenByOtherParts, "NORM clears the two HID checkboxes");
+        var plane = new Member(8,true,false,"Visible") { DisplayPart = false };
+        var hiddenPart = new Member(1,false,false,"", a, plane);
+        a.DisplayPart = false;
+        DisplaySettings.Apply(new[]{hiddenPart}, Phantom);
+        Check(a.DisplayPart && !plane.DisplayPart, "Show reveals the part without turning on its hidden reference planes");
+        var off = new DisplayRule {Tag="%OFF", VisibleStyle="", HiddenStyle="", Show=false};
+        DisplaySettings.Apply(new[]{hiddenPart}, off);
+        Check(!a.DisplayPart && !plane.DisplayPart && a.VisibleEdgeStyleName == "Phantom", "Blank Show and visible style");
         Check(other.Writes == 0, "Sibling occurrence untouched");
         TestSectionSegments();
         Console.WriteLine("{0} checks passed.", count);
@@ -153,20 +177,20 @@ internal static class Tests
             var targets = SectionMembers.ForOccurrence(view, attached, scope);
             Check(targets.Count == 3 && targets[0] == first && targets[1] == attached && targets[2] == third,
                 "Resolve the leader occurrence in every cut segment across reordered nested assemblies");
-            DisplaySettings.Apply(new[] { attached }, Marker.Reference);
+            DisplaySettings.Apply(new[] { attached }, Reference);
             int attachedWrites = attached.Writes;
             third.VisibleEdgeStyleName = "Custom";
-            Check(DisplaySettings.Apply(targets, Marker.Reference) && attached.Writes == attachedWrites &&
-                first.DisplayAsReference && third.DisplayAsReference && third.VisibleEdgeStyleName == "Custom",
-                "Repair missing segments of an existing REF and retain each segment's edge style");
+            Check(DisplaySettings.Apply(targets, Reference) && attached.Writes == attachedWrites &&
+                first.DisplayAsReference && third.DisplayAsReference && third.VisibleEdgeStyleName == "VisibleReference",
+                "Repair missing segments of an existing REF and apply the workbook edge style");
             third.RejectPhantom = true;
             bool rejected = false;
-            try { DisplaySettings.Apply(targets, Marker.Phantom); }
+            try { DisplaySettings.Apply(targets, Phantom); }
             catch (InvalidOperationException) { rejected = true; }
-            Check(rejected && first.VisibleEdgeStyleName == "Visible" && attached.VisibleEdgeStyleName == "Visible" &&
-                third.VisibleEdgeStyleName == "Custom", "Roll back other segments if one rejects the change");
+            Check(rejected && first.VisibleEdgeStyleName == "VisibleReference" && attached.VisibleEdgeStyleName == "VisibleReference" &&
+                third.VisibleEdgeStyleName == "VisibleReference", "Roll back other segments if one rejects the change");
             third.RejectPhantom = false;
-            Check(DisplaySettings.Apply(targets, Marker.Phantom) && !DisplaySettings.Apply(targets, Marker.Phantom) &&
+            Check(DisplaySettings.Apply(targets, Phantom) && !DisplaySettings.Apply(targets, Phantom) &&
                 first.VisibleEdgeStyleName == "Phantom" && third.VisibleEdgeStyleName == "Phantom" &&
                 attached.VisibleEdgeStyleName == "Phantom" && alternate.Writes == 0, "UC across segments and rerun");
 
