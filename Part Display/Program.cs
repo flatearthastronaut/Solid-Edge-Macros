@@ -5,7 +5,7 @@ using System.Windows.Forms;
 using Hammill.Automation;
 
 [assembly: AssemblyTitle("Part Display")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 namespace PartDisplay
 {
@@ -23,7 +23,9 @@ namespace PartDisplay
                 using (var connection = new SeConnection(2)) // igDraftDocument
                     report = Engine.Run((object)connection.Document);
 
-                using (var form = new Form { Text = title, ClientSize = new Size(680, 320),
+                using (var iconStream = typeof(Program).Assembly.GetManifestResourceStream("PartDisplay.Icon"))
+                using (var windowIcon = new Icon(iconStream))
+                using (var form = new Form { Text = title, Icon = windowIcon, ClientSize = new Size(680, 320),
                     StartPosition = FormStartPosition.CenterScreen, MinimizeBox = false })
                 using (var summary = new TextBox { Dock = DockStyle.Fill, Multiline = true,
                     ReadOnly = true, ScrollBars = ScrollBars.Vertical, Text = report.ToString() })

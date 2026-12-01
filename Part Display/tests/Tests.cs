@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using PartDisplay;
 using Hammill.Automation;
 
@@ -95,8 +98,35 @@ internal static class Tests
         count++;
     }
 
-    public static void Main()
+    private static void CheckReleaseIcon(string executable)
     {
+        string selected = Path.GetFullPath(@"Icon Options\B - Phantom edges.ico");
+        using (var resource = Assembly.LoadFrom(executable).GetManifestResourceStream("PartDisplay.Icon"))
+        using (var bytes = new MemoryStream())
+        {
+            Check(resource != null, "Results window has an embedded icon");
+            resource.CopyTo(bytes);
+            Check(bytes.ToArray().SequenceEqual(File.ReadAllBytes(selected)), "Results window uses the selected ICO at all sizes");
+        }
+
+        // Compare the Windows shell rendering as well: embedding an icon for
+        // the form alone would still leave the executable with its default icon.
+        using (var expected = Icon.ExtractAssociatedIcon(selected))
+        using (var actual = Icon.ExtractAssociatedIcon(executable))
+        using (var left = expected.ToBitmap())
+        using (var right = actual.ToBitmap())
+        {
+            Check(left.Size == right.Size, "Shell icon dimensions");
+            for (int y = 0; y < left.Height; y++)
+                for (int x = 0; x < left.Width; x++)
+                    if (left.GetPixel(x, y).ToArgb() != right.GetPixel(x, y).ToArgb())
+                        throw new Exception("The executable icon differs from the selected phantom-edges artwork.");
+        }
+    }
+
+    public static void Main(string[] args)
+    {
+        CheckReleaseIcon(Path.GetFullPath(args[0]));
         var rules = WorkbookRules.Load(Path.GetFullPath("settings.xlsx"));
         Reference = rules.Match("%REF");
         Phantom = rules.Match("%UC");
