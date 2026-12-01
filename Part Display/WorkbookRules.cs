@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
-namespace CalloutPartDisplay
+namespace PartDisplay
 {
     internal sealed class DisplayRule
     {

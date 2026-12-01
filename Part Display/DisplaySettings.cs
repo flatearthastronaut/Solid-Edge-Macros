@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Hammill.Automation;
 
-namespace CalloutPartDisplay
+namespace PartDisplay
 {
     internal static class DisplaySettings
     {

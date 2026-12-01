@@ -4,10 +4,10 @@ using System.Reflection;
 using System.Windows.Forms;
 using Hammill.Automation;
 
-[assembly: AssemblyTitle("Callout Part Display")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyTitle("Part Display")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
-namespace CalloutPartDisplay
+namespace PartDisplay
 {
     internal static class Program
     {
@@ -15,7 +15,7 @@ namespace CalloutPartDisplay
         private static void Main()
         {
             Application.EnableVisualStyles();
-            const string title = "Callout Part Display";
+            const string title = "Part Display";
             try
             {
                 Report report;

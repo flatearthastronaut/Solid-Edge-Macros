@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using CalloutPartDisplay;
+using PartDisplay;
 using Hammill.Automation;
 
 // A ModelMember container propagates writes to its children but returns

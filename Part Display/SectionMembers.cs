@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using Hammill.Automation;
 
-namespace CalloutPartDisplay
+namespace PartDisplay
 {
     internal static class SectionMembers
     {

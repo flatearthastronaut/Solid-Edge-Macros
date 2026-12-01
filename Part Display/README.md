@@ -1,6 +1,6 @@
-# Callout Part Display
+# Part Display
 
-Open the assembly draft in Solid Edge and run **Compiled Executables/Callout Part Display v1.2.exe**. The macro reads the saved **settings.xlsx** on each launch, then follows tagged callout leaders on all working sheets to the corresponding part occurrences. In section views the macro applies the settings in every cut segment. Review the drawing and save it in Solid Edge.
+Open the assembly draft in Solid Edge and run **Compiled Executables/Part Display v1.3.exe**. The macro reads the saved **settings.xlsx** on each launch, then follows tagged callout leaders on all working sheets to the corresponding part occurrences. In section views the macro applies the settings in every cut segment. Review the drawing and save it in Solid Edge.
 
 ## Edit the display settings
 

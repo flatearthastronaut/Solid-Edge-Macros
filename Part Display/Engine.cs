@@ -4,7 +4,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using Hammill.Automation;
 
-namespace CalloutPartDisplay
+namespace PartDisplay
 {
     // The SDK uses an IDispatch** for the attached entity. A dynamic out object
     // would marshal a VARIANT* instead and lose the native leader connection.

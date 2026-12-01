@@ -19,12 +19,12 @@ foreach ($file in (Get-ChildItem -LiteralPath $source -Recurse -File)) {
 # Load a portable copy so the reload test can edit its workbook without
 # interfering with the user's settings or with another running macro.
 $toolFolder = [IO.Directory]::CreateDirectory((Join-Path $trial 'tool')).FullName
-$exe = 'Callout Part Display v1.2.exe'
+$exe = 'Part Display v1.3.exe'
 Copy-Item -LiteralPath (Join-Path $project "Compiled Executables\$exe") -Destination $toolFolder
 $settings = Join-Path $toolFolder 'settings.xlsx'
 Copy-Item -LiteralPath (Join-Path $project 'settings.xlsx') -Destination $settings
 $binary = [Reflection.Assembly]::LoadFrom((Join-Path $toolFolder $exe))
-$run = $binary.GetType('CalloutPartDisplay.Engine').GetMethod('Run', [Reflection.BindingFlags]'Static,NonPublic')
+$run = $binary.GetType('PartDisplay.Engine').GetMethod('Run', [Reflection.BindingFlags]'Static,NonPublic')
 function Test-Run($document, $changed, $already, $tagged = $baseTags) {
     $result = $run.Invoke($null, [object[]]@($document))
     Write-Host $result.ToString()
@@ -133,7 +133,7 @@ try {
     $sectionNote = $sheet.Balloons | Where-Object BalloonText -eq '%REF' | Select-Object -First 1
     $note = $sheet.Balloons | Where-Object BalloonText -eq '%UC' | Select-Object -First 1
     $endpoint = [object[]]@($null,0.0,0.0,0.0,$false)
-    $binary.GetType('CalloutPartDisplay.IBalloonTerminator').GetMethod('GetTerminator').Invoke($note,$endpoint)
+    $binary.GetType('PartDisplay.IBalloonTerminator').GetMethod('GetTerminator').Invoke($note,$endpoint)
     $duplicate = $note.Duplicate(0.01,0.01)
     $duplicate.SetTerminator($endpoint[0],$endpoint[1],$endpoint[2],$endpoint[3],$endpoint[4])
     $note.BalloonText = '%REF'
