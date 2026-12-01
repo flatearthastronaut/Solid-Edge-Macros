@@ -1,0 +1,47 @@
+using System;
+using System.Drawing;
+using System.Reflection;
+using System.Windows.Forms;
+using Hammill.Automation;
+
+[assembly: AssemblyTitle("Callout Part Display")]
+[assembly: AssemblyVersion("1.0.0.0")]
+
+namespace CalloutPartDisplay
+{
+    internal static class Program
+    {
+        [STAThread]
+        private static void Main()
+        {
+            Application.EnableVisualStyles();
+            const string title = "Callout Part Display";
+            try
+            {
+                Report report;
+                using (var filter = new OleMessageFilter())
+                using (var connection = new SeConnection(2)) // igDraftDocument
+                    report = Engine.Run((object)connection.Document);
+
+                using (var form = new Form { Text = title, ClientSize = new Size(680, 320),
+                    StartPosition = FormStartPosition.CenterScreen, MinimizeBox = false })
+                using (var summary = new TextBox { Dock = DockStyle.Fill, Multiline = true,
+                    ReadOnly = true, ScrollBars = ScrollBars.Vertical, Text = report.ToString() })
+                using (var close = new Button { Text = "Close", Dock = DockStyle.Bottom,
+                    Height = 32, DialogResult = DialogResult.OK })
+                {
+                    form.Controls.Add(summary);
+                    form.Controls.Add(close);
+                    form.AcceptButton = form.CancelButton = close;
+                    form.ActiveControl = close;
+                    form.ShowDialog();
+                }
+            }
+            catch (Exception error)
+            {
+                MessageBox.Show("Open an assembly draft in Solid Edge and finish any active command.\r\n\r\n" +
+                    error.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+    }
+}
