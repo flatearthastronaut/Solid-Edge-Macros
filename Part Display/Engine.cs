@@ -57,11 +57,25 @@ namespace PartDisplay
             public int Index { get; internal set; }
             public string Description { get; internal set; }
             public string Model { get; internal set; }
-            public bool CanReceive { get; internal set; }
-            public bool Receive { get; set; }
+            internal readonly HashSet<DisplayRule> Available = new HashSet<DisplayRule>();
+            internal readonly HashSet<DisplayRule> Selected = new HashSet<DisplayRule>();
+
+            internal void FindAvailable(IEnumerable<Target> sources)
+            {
+                // A local leader already decides this occurrence's display. A
+                // checkbox is useful only if another occurrence can receive the tag.
+                var localParts = new HashSet<string>(Targets.Select(t => t.Key), StringComparer.OrdinalIgnoreCase);
+                Available.UnionWith(sources.Where(t => t.Source != this && !localParts.Contains(t.Key)).Select(t => t.Rule));
+            }
+
+            internal IEnumerable<Target> Candidates(IEnumerable<Target> sources)
+            {
+                if (Selected.Count == 0) return Targets;
+                return Targets.Concat(sources.Where(t => t.Source != this && Selected.Contains(t.Rule) && Available.Contains(t.Rule)));
+            }
         }
 
-        internal static Report Run(object draft, Func<List<ViewPlan>, bool> selectViews)
+        internal static Report Run(object draft, Func<List<ViewPlan>, List<DisplayRule>, bool> selectViews)
         {
             WorkbookRules rules = WorkbookRules.LoadInstalled();
             var report = new Report { SettingsPath = rules.PathName };
@@ -123,16 +137,15 @@ namespace PartDisplay
                 var sources = views.Where(v => v.AssemblyKey != null).SelectMany(v => v.Targets)
                     .ToLookup(t => t.Source.AssemblyKey, StringComparer.OrdinalIgnoreCase);
                 foreach (ViewPlan plan in views)
-                    plan.CanReceive = plan.AssemblyKey != null && sources[plan.AssemblyKey].Any(t => t.Source != plan);
+                    plan.FindAvailable(sources[plan.AssemblyKey]);
 
                 // The review above only reads the draft. Cancel and the window's
                 // close button exit before any member setters or view updates.
-                if (!selectViews(views)) return null;
+                if (!selectViews(views, rules.InColumnOrder.ToList())) return null;
                 var knownStyles = new Dictionary<string,bool>(StringComparer.OrdinalIgnoreCase);
                 foreach (ViewPlan plan in views)
                 {
-                    IEnumerable<Target> candidates = plan.Receive && plan.CanReceive ? sources[plan.AssemblyKey] : (IEnumerable<Target>)plan.Targets;
-                    ApplyView(draft, plan, candidates, knownStyles, report);
+                    ApplyView(draft, plan, plan.Candidates(sources[plan.AssemblyKey]), knownStyles, report);
                 }
                 foreach (ViewPlan plan in views)
                 {

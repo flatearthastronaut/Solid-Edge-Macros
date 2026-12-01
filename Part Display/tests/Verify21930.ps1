@@ -19,13 +19,13 @@ foreach ($file in (Get-ChildItem -LiteralPath $source -Recurse -File)) {
 # Load a portable copy so the reload test can edit its workbook without
 # interfering with the user's settings or with another running macro.
 $toolFolder = [IO.Directory]::CreateDirectory((Join-Path $trial 'tool')).FullName
-$exe = 'Part Display v1.5.exe'
+$exe = 'Part Display v1.6.exe'
 Copy-Item -LiteralPath (Join-Path $project "Compiled Executables\$exe") -Destination $toolFolder
 $settings = Join-Path $toolFolder 'settings.xlsx'
 Copy-Item -LiteralPath (Join-Path $project 'settings.xlsx') -Destination $settings
 $binary = [Reflection.Assembly]::LoadFrom((Join-Path $toolFolder $exe))
 $run = $binary.GetType('PartDisplay.Engine').GetMethod('Run', [Reflection.BindingFlags]'Static,NonPublic')
-Add-Type -Path (Join-Path $PSScriptRoot 'Drive21930Menu.cs') -ReferencedAssemblies System.Windows.Forms,System.Drawing
+Add-Type -Path (Join-Path $PSScriptRoot 'Drive21930Menu.cs') -ReferencedAssemblies System.Windows.Forms,System.Drawing,Accessibility
 $pick = [Drive21930Menu]::Callback($run.GetParameters()[1].ParameterType)
 [Drive21930Menu]::Preview = Join-Path $trial 'Drawing views.png'
 function Test-Run($document, [int]$changed, [int]$already, [int]$tagged = $baseTags, $mode = 'Local', [int]$pairs = -1) {
@@ -74,7 +74,7 @@ function Get-Display($document) {
     return $snapshot
 }
 
-function Assert-CopiedDisplay($baseline, $actual, [int[]]$selected) {
+function Assert-CopiedDisplay($baseline, $actual, [int[]]$selected, [hashtable]$selectedTags = @{}) {
     if ($actual.Count -ne $baseline.Count) { throw 'The number of display entries changed.' }
     $partTags = @{}
     $partTags[$screw] = '%UC'
@@ -97,7 +97,8 @@ function Assert-CopiedDisplay($baseline, $actual, [int[]]$selected) {
         $fields = $key.Split('|')
         $wanted = $baseline[$key].Clone()
         $tag = $partTags[$fields[3]]
-        if ($tag -and $selected -contains [int]$fields[1]) {
+        $viewNumber = [int]$fields[1]
+        if ($tag -and ($selected -contains $viewNumber -or $selectedTags[$viewNumber] -contains $tag)) {
             $group = ($fields[0..3] -join '|')
             if ($physical[$group] -and !$shown[$group] -and $wanted[7] -in 1,4,5,6,7) { $wanted[6] = $true }
             if (!$physical[$group] -and !$anyShown[$group]) { $wanted[6] = $true }
@@ -240,9 +241,15 @@ try {
         $xml = New-Object Xml.XmlDocument
         try { $xml.Load($stream) } finally { $stream.Close() }
         $ns = $xml.DocumentElement.NamespaceURI
-        foreach ($pair in @{ AA2='%TRIAL'; AA3='X'; AA5='X'; AA7='Center'; F7='Dotted' }.GetEnumerator()) {
+        foreach ($pair in @{ AA2='%TRIAL'; AA3='X'; AA5='X'; AA7='Center'; F7='Dotted'; B13='Description'; AA13='Trial description' }.GetEnumerator()) {
             $rowNumber = $pair.Key -replace '^\D+', ''
             $row = $xml.SelectSingleNode("//*[local-name()='row' and @r='$rowNumber']")
+            if (!$row) {
+                $data = $xml.DocumentElement.sheetData
+                $next = $data.SelectSingleNode("*[local-name()='row' and number(@r) > $rowNumber]")
+                $row = $data.InsertBefore($xml.CreateElement('row',$ns),$next)
+                $row.SetAttribute('r',$rowNumber)
+            }
             $cell = $row.SelectSingleNode("*[local-name()='c' and @r='$($pair.Key)']")
             if (!$cell) { $cell = $row.AppendChild($xml.CreateElement('c',$ns)) }
             $cell.RemoveAll()
@@ -256,7 +263,7 @@ try {
         try { $stream.SetLength(0); $xml.Save($stream) } finally { $stream.Close() }
     } finally { $zip.Dispose() }
     $sectionNote.BalloonText='%TRIAL'
-    Test-Run $doc 2 ($baseTags - 2) ($baseTags + 1)
+    Test-Run $doc 2 ($baseTags - 2) ($baseTags + 1) 'Workbook'
     foreach ($leaf in $part.ModelMembers) {
         if ($leaf.VisibleEdgeStyleName -ne 'Dotted') { throw 'The edited UC setting was not reloaded.' }
     }
@@ -274,9 +281,9 @@ try {
     $doc = $null
     Copy-Item -LiteralPath (Join-Path $project 'settings.xlsx') -Destination $settings -Force
     $doc = $app.Documents.Open($path)
-    Test-Run $doc -1 -1 $baseTags 'Subset' (2 * $baseTags)
-    Assert-CopiedDisplay $after (Get-Display $doc) @(4)
-    Write-Output "Verified Section B-B alone, including both cut segments and all unchecked views."
+    Test-Run $doc -1 -1 $baseTags 'Subset' ($baseTags + 2)
+    Assert-CopiedDisplay $after (Get-Display $doc) @() @{ 1='%UC'; 4='%REF' }
+    Write-Output "Verified only UC in the isometric view and REF in both cut segments of B-B."
     Test-Run $doc -1 -1 $baseTags 'All' (4 * $baseTags)
     $doc.Save()
     $doc.Close($false)

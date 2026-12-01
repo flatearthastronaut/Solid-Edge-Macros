@@ -12,10 +12,29 @@ namespace PartDisplay
 {
     internal sealed class DisplayRule
     {
-        internal string Tag, VisibleStyle, HiddenStyle;
+        internal string Tag, VisibleStyle, HiddenStyle, Description;
         internal int Column;
         internal bool Show, Derive, Reference, OtherHidden;
         internal bool ShowHidden { get { return HiddenStyle.Length != 0; } }
+
+        internal string KeyText
+        {
+            get
+            {
+                if (!String.IsNullOrWhiteSpace(Description)) return Description;
+                if (!Show) return "Hide the part.";
+                string reference = Derive ? "Use assembly reference setting." :
+                    Reference ? "Display as reference." : "Display as a regular part.";
+                bool standardVisible = String.Equals(VisibleStyle, "Visible", StringComparison.OrdinalIgnoreCase);
+                bool standardHidden = String.Equals(HiddenStyle, "Hidden", StringComparison.OrdinalIgnoreCase);
+                if (standardVisible && standardHidden)
+                    return reference + " Show visible and hidden edges" + (OtherHidden ? ", including behind other parts." : ".");
+                if (standardVisible && !ShowHidden && !OtherHidden) return reference + " Show visible edges only.";
+                string visible = VisibleStyle.Length == 0 ? "Keep the visible edge style." : "Use " + VisibleStyle + " for visible edges.";
+                string hidden = ShowHidden ? " Use " + HiddenStyle + " for hidden edges." : "";
+                return reference + " " + visible + hidden + (OtherHidden ? " Include edges behind other parts." : "");
+            }
+        }
     }
 
     internal sealed class WorkbookRules
@@ -26,6 +45,7 @@ namespace PartDisplay
             new Dictionary<string, DisplayRule>(StringComparer.OrdinalIgnoreCase);
         private Regex tokens;
         internal string PathName { get; private set; }
+        internal IEnumerable<DisplayRule> InColumnOrder { get { return rules.Values.OrderBy(rule => rule.Column); } }
 
         internal static WorkbookRules LoadInstalled()
         {
@@ -127,7 +147,7 @@ namespace PartDisplay
                 if (column.Length == 1 && column[0] <= 'D')
                 {
                     string label = CellValue(pair.Value, shared).TrimEnd(':').Trim();
-                    if (Labels.Contains(label, StringComparer.OrdinalIgnoreCase))
+                    if (Labels.Contains(label, StringComparer.OrdinalIgnoreCase) || String.Equals(label, "Description", StringComparison.OrdinalIgnoreCase))
                         rows.Add(label, row);
                 }
                 else if (row == "2")
@@ -146,7 +166,11 @@ namespace PartDisplay
                     throw new InvalidDataException("Invalid or duplicate tag at " + column + "2: " + tag);
                 string[] addresses = Labels.Select(label => column + rows[label]).ToArray();
                 string[] v = addresses.Select(a => cells.ContainsKey(a) ? CellValue(cells[a], shared) : "").ToArray();
+                string descriptionRow;
+                XElement description;
                 result.rules.Add(tag, new DisplayRule { Tag = tag, Column = column.Aggregate(0, (n,c) => n * 26 + c - 'A' + 1),
+                    Description = rows.TryGetValue("Description", out descriptionRow) && cells.TryGetValue(column + descriptionRow, out description)
+                        ? CellValue(description, shared) : null,
                     Show = Checked(v[0], addresses[0]), Derive = Checked(v[1], addresses[1]), Reference = Checked(v[2], addresses[2]),
                     VisibleStyle = v[3], HiddenStyle = v[4], OtherHidden = Checked(v[5], addresses[5]) });
             }

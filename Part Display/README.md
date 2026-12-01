@@ -1,13 +1,14 @@
 # Part Display
 
-Open the assembly draft in Solid Edge and run **Compiled Executables/Part Display v1.5.exe**. The macro reads the saved **settings.xlsx** on each launch, then follows tagged callout leaders on all working sheets to the corresponding part occurrences. In section views the macro applies the settings in every cut segment. Review the drawing and save it in Solid Edge.
+Open the assembly draft in Solid Edge and run **Compiled Executables/Part Display v1.6.exe**. The macro reads the saved **settings.xlsx** on each launch, then follows tagged callout leaders on all working sheets to the corresponding part occurrences. In section views the macro applies the settings in every cut segment. Review the drawing and save it in Solid Edge.
 
 ## Choose drawing views
 
-After scanning the draft, Part Display lists each drawing view by sheet, view number, type and caption. **Local tags** counts the tagged callouts with a resolved part in that view.
+After scanning the draft, Part Display groups drawing views by sheet. Each workbook tag has its own column in row 2 order. The **Tag key** below the grid describes each tag.
 
 - Leave all boxes clear and click **Apply** to use each callout only in its own view.
-- Check one or more views to also apply settings from the other views of the same assembly to matching part occurrences. **Select all** checks every eligible view. **Clear** removes those selections.
+- Check a box where a tag column meets a drawing view to copy just that tag to matching parts in that view. For example, you can check `%UC` for the isometric view and `%REF` for section B‑B. **Select all** and **Clear** act on every eligible checkbox.
+- **Local** means the tag already applies through a callout in that view. A dash means there is no matching tag to copy. When a view has a local callout and can receive the same tag on other parts, its checkbox controls the additional parts.
 - Click **Cancel** or close the menu to leave the draft as it was before the scan.
 
 A tag attached in the destination view takes precedence for that occurrence. If different source views supply competing tags for an occurrence without a local tag, the rightmost matching workbook column wins. Unresolved or ambiguous occurrences appear in the results for review.
@@ -17,6 +18,8 @@ A tag attached in the destination view takes precedence for that occurrence. If 
 Edit the workbook in this project folder. To deploy elsewhere, copy the executable and workbook into the same directory. The macro checks beside the executable first, then the project folder when launched from **Compiled Executables**. The results window shows the workbook it read. Excel can be closed when the macro runs.
 
 To add a style, enter its `%TAG` in a new column in row 2 of the first worksheet, starting at column E. Fill in the labeled rows below it, then save. A new column can also be a copy of an existing one. The supplied columns are `%REF`, `%UC`, `%HID` and `%NORM`.
+
+The key describes the workbook settings automatically. To supply your own wording, enter `Description` in columns A–D of an unused row and write a description in that row under each tag you want to customize. Blank descriptions use the automatic wording.
 
 | Workbook setting | How the macro applies it |
 | --- | --- |

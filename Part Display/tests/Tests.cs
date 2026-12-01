@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Windows.Forms;
 using PartDisplay;
 using Hammill.Automation;
 
@@ -124,12 +125,14 @@ internal static class Tests
         }
     }
 
+    [STAThread]
     public static void Main(string[] args)
     {
         CheckReleaseIcon(Path.GetFullPath(args[0]));
         var rules = WorkbookRules.Load(Path.GetFullPath("settings.xlsx"));
         Reference = rules.Match("%REF");
         Phantom = rules.Match("%UC");
+        TestTagGrid(rules);
         Check(Reference != null && rules.Match(null, "", "NOTE (%ref)", null) == Reference, "Read prefix");
         Check(Phantom != null && rules.Match("%REF", "PART\r\n%UC.") == Phantom, "Combined markers");
         Check(rules.Match("", "", "", "%uc") == Phantom, "Read suffix");
@@ -183,6 +186,49 @@ internal static class Tests
         Check(other.Writes == 0, "Sibling occurrence untouched");
         TestSectionSegments();
         Console.WriteLine("{0} checks passed.", count);
+    }
+
+    private static void TestTagGrid(WorkbookRules workbook)
+    {
+        var home = new Engine.ViewPlan { Sheet = "Assembly", Index = 1, Description = "Principal" };
+        var detail = new Engine.ViewPlan { Sheet = "Details", Index = 1, Description = "Detail" };
+        var section = new Engine.ViewPlan { Sheet = "Assembly", Index = 2, Description = "Section" };
+        var other = new Engine.ViewPlan { Sheet = "Details", Index = 2, Description = "Different assembly" };
+        var local = new Engine.Target { Source = home, Key = "body:1", Rule = Reference };
+        var samePart = new Engine.Target { Source = detail, Key = "body:1", Rule = Phantom };
+        var otherPart = new Engine.Target { Source = detail, Key = "body:2", Rule = Phantom };
+        home.Targets.Add(local);
+        detail.Targets.AddRange(new [] { samePart, otherPart });
+        var sources = new [] { local, samePart, otherPart };
+        home.FindAvailable(sources);
+        section.FindAvailable(sources);
+        detail.FindAvailable(sources);
+        Check(home.Available.SetEquals(new [] { Phantom }) && detail.Available.Count == 0,
+            "Availability excludes local matches and offers additional occurrences");
+        section.Selected.Add(Reference);
+        Check(section.Candidates(sources).SequenceEqual(new [] { local }), "Selecting one tag excludes other tags");
+        home.Selected.Add(Phantom);
+        Check(Engine.Winner(home, home.Candidates(sources).Where(t => t.Key == local.Key)) == local,
+            "A selected import cannot displace a local leader");
+        home.Selected.Clear();
+        section.Selected.Clear();
+        var ordered = workbook.InColumnOrder.ToList();
+        using (var form = new ViewPicker(new List<Engine.ViewPlan> { home, detail, section, other }, ordered, null))
+        {
+            var grid = (DataGridView)form.Controls.Find("DrawingViews", true)[0];
+            var key = (DataGridView)form.Controls.Find("TagKey", true)[0];
+            Check(grid.Rows.Count == 6 && (string)grid.Rows[0].Cells[0].Value == "Assembly" &&
+                grid.Rows[1].Tag == home && grid.Rows[2].Tag == section && (string)grid.Rows[3].Cells[0].Value == "Details" &&
+                grid.Rows[4].Tag == detail && grid.Rows[5].Tag == other, "Views grouped by sheet even with repeated view indices");
+            Check((string)grid.Rows[1].Cells["%REF"].Value == "Local" && grid.Rows[1].Cells["%UC"] is DataGridViewCheckBoxCell &&
+                !(grid.Rows[5].Cells["%UC"] is DataGridViewCheckBoxCell), "Local, eligible and unavailable tag cells");
+            Check(grid.Columns.Cast<DataGridViewColumn>().Skip(1).Select(c => c.HeaderText).SequenceEqual(ordered.Select(r => r.Tag)) &&
+                key.Rows.Cast<DataGridViewRow>().Select(r => (string)r.Cells[1].Value).SequenceEqual(ordered.Select(r => r.KeyText)),
+                "Every configured tag has an ordered column and a key entry even when absent from the drawing");
+        }
+        Check(Reference.KeyText.Contains("VisibleReference") && Phantom.KeyText.Contains("Phantom") &&
+            workbook.Match("%HID").KeyText.Contains("behind other parts") && workbook.Match("%NORM").KeyText.Contains("visible edges only"),
+            "Key describes the four supplied workbook configurations");
     }
 
     private static Member Root(out Member part)
