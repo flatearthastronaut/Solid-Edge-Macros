@@ -218,7 +218,7 @@ internal static class Tests
         var views = new List<Engine.ViewPlan> { home, detail, section, other };
         local.ParentAssembly = new Engine.Target { Source = home, Key = "sub:1", Rule = Reference,
             PartName = "chuck.asm:1", ModelFile = @"C:\job\chuck.asm", IsAssembly = true };
-        using (var form = new ViewPicker(views, sources.ToList(), Environment.CurrentDirectory, null))
+        using (var form = new ViewPicker(views, sources.ToList(), workbook, null))
         {
             var grid = (DataGridView)form.Controls.Find("DrawingViews", true)[0];
             var key = (DataGridView)form.Controls.Find("TagKey", true)[0];
@@ -240,11 +240,22 @@ internal static class Tests
             level.Value = level.Items[1];
             Check(local.Effective == local.ParentAssembly && grid.Rows[7].Cells["%REF"] is DataGridViewCheckBoxCell,
                 "Subassembly changes target identity and refreshes the other views");
-            Check(key.Rows.Count == 2 && grid.Columns.Count == 4 && key.Rows[0].Cells["Example"].Value is Image &&
-                key.Rows[1].Cells["Example"].Value == null, "Only detected tags and available examples appear in the key");
+            Check(grid.Columns.Count == 4 && !grid.Columns.Contains("%HID") && !grid.Columns.Contains("%NORM"),
+                "Unused tags do not get view checkboxes");
+            Check(key.Rows.Cast<DataGridViewRow>().Select(row => (string)row.Cells["Tag"].Value)
+                .SequenceEqual(workbook.InColumnOrder.Select(rule => rule.Tag)), "All workbook tags appear once in workbook order");
+            Check(key.Rows.Cast<DataGridViewRow>().Select(row => (string)row.Cells["Description"].Value)
+                .SequenceEqual(workbook.InColumnOrder.Select(rule => rule.KeyText)), "Unused and detected tags have their workbook descriptions");
         }
-        using (var empty = new ViewPicker(views, new List<Engine.Target>(), Environment.CurrentDirectory, null))
-            Check(((DataGridView)empty.Controls.Find("TagKey", true)[0]).Rows.Count == 0, "Empty draft has an empty key");
+        using (var empty = new ViewPicker(views, new List<Engine.Target>(), workbook, null))
+        {
+            var grid = (DataGridView)empty.Controls.Find("DrawingViews", true)[0];
+            var key = (DataGridView)empty.Controls.Find("TagKey", true)[0];
+            Check(grid.Columns.Count == 1 && key.Rows.Count == workbook.InColumnOrder.Count(),
+                "Untagged drawing shows the full key and no destination checkboxes");
+            var referenceRow = key.Rows.Cast<DataGridViewRow>().Single(row => (string)row.Cells["Tag"].Value == "%REF");
+            Check(referenceRow.Cells["Example"].Value is Image, "The REF example appears even without a REF callout");
+        }
         var duplicate = new Engine.Target { Source = detail, Rule = Phantom, Key = otherPart.Key,
             PartName = otherPart.PartName, ModelFile = otherPart.ModelFile };
         var detached = new Engine.Target { Rule = Reference, Label = "Sheet 1, callout 4" };
@@ -253,7 +264,7 @@ internal static class Tests
         section.FindAvailable(repeated.Where(t => t.Source != null));
         section.Selected.Add(duplicate);
         Check(section.Candidates(repeated).Single() == duplicate, "Identical tag and occurrence retain independent callout selection");
-        using (var form = new ViewPicker(views, repeated, Environment.CurrentDirectory, null))
+        using (var form = new ViewPicker(views, repeated, workbook, null))
         {
             var grid = (DataGridView)form.Controls.Find("DrawingViews",true)[0];
             Check((string)grid.Rows[0].Cells["%REF"].Value == "Unresolved leader" &&

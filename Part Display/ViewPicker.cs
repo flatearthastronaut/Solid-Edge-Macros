@@ -15,7 +15,7 @@ namespace PartDisplay
         private readonly List<Image> pictures = new List<Image>();
         private bool refreshing;
 
-        internal ViewPicker(List<Engine.ViewPlan> views, List<Engine.Target> tags, string folder, Icon icon)
+        internal ViewPicker(List<Engine.ViewPlan> views, List<Engine.Target> tags, WorkbookRules workbook, Icon icon)
         {
             Text = "Part Display – Drawing views";
             Icon = icon;
@@ -25,7 +25,9 @@ namespace PartDisplay
             StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = false;
             var sheets = views.GroupBy(view => view.Sheet).ToList();
-            var rules = tags.Select(t => t.Rule).Distinct().ToList();
+            // Use the same workbook snapshot for scanning and for the full reference key.
+            var rules = workbook.InColumnOrder.ToList();
+            string folder = Path.GetDirectoryName(workbook.PathName);
             var examples = rules.ToDictionary(r => r, r => ReadExample(folder, r.Tag));
             int keyHeight = rules.Count == 0 ? 0 : Math.Min(246, 40 + rules.Sum(r => examples[r] == null ? 24 : 118));
             ClientSize = new Size(900, Math.Min(Screen.FromControl(this).WorkingArea.Height - 64,

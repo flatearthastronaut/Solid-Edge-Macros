@@ -79,7 +79,7 @@ namespace PartDisplay
             }
         }
 
-        internal static Report Run(object draft, Func<List<ViewPlan>, List<Target>, string, bool> selectViews)
+        internal static Report Run(object draft, Func<List<ViewPlan>, List<Target>, WorkbookRules, bool> selectViews)
         {
             WorkbookRules rules = WorkbookRules.LoadInstalled();
             var report = new Report { SettingsPath = rules.PathName };
@@ -151,7 +151,7 @@ namespace PartDisplay
 
                 // The review above only reads the draft. Cancel and the window's
                 // close button exit before any member setters or view updates.
-                if (!selectViews(views, detected.OrderBy(t => t.Rule.Column).ToList(), Path.GetDirectoryName(rules.PathName))) return null;
+                if (!selectViews(views, detected.OrderBy(t => t.Rule.Column).ToList(), rules)) return null;
                 var knownStyles = new Dictionary<string,bool>(StringComparer.OrdinalIgnoreCase);
                 foreach (ViewPlan plan in views)
                 {

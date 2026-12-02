@@ -19,7 +19,7 @@ foreach ($file in (Get-ChildItem -LiteralPath $source -Recurse -File)) {
 # Load a portable copy so the reload test can edit its workbook without
 # interfering with the user's settings or with another running macro.
 $toolFolder = [IO.Directory]::CreateDirectory((Join-Path $trial 'tool')).FullName
-$exe = 'Part Display v1.8.exe'
+$exe = 'Part Display v1.9.exe'
 Copy-Item -LiteralPath (Join-Path $project "Compiled Executables\$exe") -Destination $toolFolder
 $settings = Join-Path $toolFolder 'settings.xlsx'
 Copy-Item -LiteralPath (Join-Path $project 'settings.xlsx') -Destination $settings

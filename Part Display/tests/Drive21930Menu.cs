@@ -15,18 +15,18 @@ public static class Drive21930Menu
         Application.EnableVisualStyles();
         Type[] args = callbackType.GetGenericArguments();
         var choose = typeof(Drive21930Menu).GetMethod("Choose").MakeGenericMethod(
-            args[0].GetGenericArguments()[0], args[1].GetGenericArguments()[0]);
+            args[0].GetGenericArguments()[0], args[1].GetGenericArguments()[0], args[2]);
         return Delegate.CreateDelegate(callbackType, choose);
     }
 
-    public static bool Choose<T,R>(List<T> rows, List<R> callouts, string folder)
+    public static bool Choose<T,R,W>(List<T> rows, List<R> callouts, W workbook)
     {
         if (Mode == "Local") return true;
         var binary = typeof(T).Assembly;
         using (var stream = binary.GetManifestResourceStream("PartDisplay.Icon"))
         using (var icon = new Icon(stream))
         using (var menu = (Form)Activator.CreateInstance(binary.GetType("PartDisplay.ViewPicker"),
-            BindingFlags.Instance | BindingFlags.NonPublic, null, new object[] { rows, callouts, folder, icon }, null))
+            BindingFlags.Instance | BindingFlags.NonPublic, null, new object[] { rows, callouts, workbook, icon }, null))
         {
             Exception failure = null;
             menu.Shown += delegate {
@@ -34,10 +34,24 @@ public static class Drive21930Menu
                 {
                     var grid = (DataGridView)menu.Controls.Find("DrawingViews", true)[0];
                     var key = (DataGridView)menu.Controls.Find("TagKey", true)[0];
+                    var legend = new Dictionary<string,DataGridViewRow>();
+                    foreach (DataGridViewRow row in key.Rows) legend.Add((string)row.Cells["Tag"].Value, row);
+                    foreach (string tag in new[] { "%REF", "%UC", "%HID", "%NORM" })
+                        if (!legend.ContainsKey(tag) || String.IsNullOrWhiteSpace((string)legend[tag].Cells["Description"].Value))
+                            throw new Exception("Missing tag or description in the full key: " + tag);
+                    if (!(legend["%REF"].Cells["Example"].Value is Image))
+                        throw new Exception("The supplied REF example is missing.");
+                    if (grid.Columns.Count != callouts.Count + 1)
+                        throw new Exception("Expected one destination column per detected callout tag.");
+                    if (Mode == "Untagged")
+                    {
+                        if (callouts.Count != 0) throw new Exception("Expected no tagged callouts.");
+                        menu.AcceptButton.PerformClick();
+                        return;
+                    }
                     if (Mode.StartsWith("Nested"))
                     {
-                        if (callouts.Count != 1 || grid.Columns.Count != 2 || key.Rows.Count != 1 ||
-                            !(key.Rows[0].Cells["Example"].Value is Image)) throw new Exception("Expected only the REF column and its example.");
+                        if (callouts.Count != 1 || !grid.Columns.Contains("%REF")) throw new Exception("Expected only the REF destination column.");
                         var level = (DataGridViewComboBoxCell)grid.Rows[1].Cells["%REF"];
                         if ((string)level.Value != "Part" || !((string)level.Items[1]).Contains("Inner.asm:1"))
                             throw new Exception("Missing immediate containing assembly or incorrect default.");
@@ -54,12 +68,6 @@ public static class Drive21930Menu
                         menu.AcceptButton.PerformClick();
                         return;
                     }
-                    if (grid.Columns.Count != callouts.Count + 1)
-                        throw new Exception("Missing tag columns or key entries.");
-                    var legend = new Dictionary<string,DataGridViewRow>();
-                    foreach (DataGridViewRow row in key.Rows) legend.Add((string)row.Cells[0].Value, row);
-                    if (!legend.ContainsKey("%REF") || !(legend["%REF"].Cells["Example"].Value is Image))
-                        throw new Exception("The supplied REF example is missing.");
                     if (Mode == "Workbook" && (!legend.ContainsKey("%TRIAL") ||
                         (string)legend["%TRIAL"].Cells[1].Value != "Trial description" ||
                         !(legend["%TRIAL"].Cells["Example"].Value is Image) ||
@@ -84,7 +92,6 @@ public static class Drive21930Menu
                     CheckCells(grid, false);
                     if (Mode == "Duplicates")
                     {
-                        if (legend.Count != callouts.Count - 1) throw new Exception("Duplicate legend entries.");
                         var a = grid.Columns["%REF (1)"];
                         var b = grid.Columns["%REF (2)"];
                         if (a == null || b == null) throw new Exception("Missing independent REF columns.");

@@ -7,7 +7,7 @@ $trial = [IO.Directory]::CreateDirectory((Join-Path $project ('.work\Nested-' + 
 $draftPath = Join-Path $trial 'Review.dft'
 Copy-Item -LiteralPath $DraftFile -Destination $draftPath
 foreach ($name in 'Target','Sibling','Outside') { Copy-Item -LiteralPath $PartFile -Destination (Join-Path $trial "$name.par") }
-$binary = [Reflection.Assembly]::LoadFrom((Join-Path $project 'Compiled Executables\Part Display v1.8.exe'))
+$binary = [Reflection.Assembly]::LoadFrom((Join-Path $project 'Compiled Executables\Part Display v1.9.exe'))
 $filter = [Activator]::CreateInstance($binary.GetType('Hammill.Automation.OleMessageFilter'))
 $engine = $binary.GetType('PartDisplay.Engine').GetMethod('Run',[Reflection.BindingFlags]'Static,NonPublic')
 Add-Type -Path (Join-Path $PSScriptRoot 'Drive21930Menu.cs') -ReferencedAssemblies System.Windows.Forms,System.Drawing,Accessibility
@@ -68,6 +68,7 @@ try {
     $first=$sheet.DrawingViews.AddAssemblyView($link,4,0.25,0.10,0.12,0)
     $second=$sheet.DrawingViews.AddAssemblyView($link,4,0.25,0.22,0.12,0)
     $first.Update(); $second.Update(); $app.DoIdle()
+    Run-Menu 'Untagged' 0
     $sourceIndex=$first.Index
     $sub=$first.ModelMembers.Item(1).ModelMembers | Where-Object ComponentName -eq 'Inner.asm:1' | Select-Object -First 1
     $part=$sub.ModelMembers | Where-Object ComponentName -eq 'Target.par:1' | Select-Object -First 1
