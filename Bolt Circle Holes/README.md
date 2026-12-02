@@ -1,3 +1,9 @@
+# Bolt Circle Holes v0.25
+
+Run `Compiled Executables\BoltCircleHoles-v0.25.exe` with the supplied `C'bore Chart.xls`. **Single Hole** places one constrained .250-inch diameter hole with .50 inch of full-diameter depth. After placement the macro minimizes and opens the new feature's native **Hole Options** dialog. Choose a hole type or saved setting, click **OK**, then **Finish** in Solid Edge.
+
+The handoff checks the selected model feature and the name on the Hole command bar. If Solid Edge cannot expose the edit controls for that hole, the popup confirms placement and gives the manual edit step. **Metric C'bores** and **Metric Threads** have yellow label backgrounds.
+
 # Bolt Circle Holes v0.24
 
 Run `Compiled Executables\BoltCircleHoles-v0.24.exe` with the supplied `C'bore Chart.xls`. New counterbore and A2 circular patterns use Solid Edge's full-circle definition. The occurrence count determines equal spacing over 360 degrees. The pattern center stays on the part's base Z axis, and the reference occurrence follows the original hole.

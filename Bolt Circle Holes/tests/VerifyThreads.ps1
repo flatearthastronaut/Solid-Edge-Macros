@@ -1,7 +1,7 @@
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $project=Split-Path $PSScriptRoot
-$a=[Reflection.Assembly]::LoadFrom((Join-Path $project 'Compiled Executables\BoltCircleHoles-v0.24.exe'))
+$a=[Reflection.Assembly]::LoadFrom((Join-Path $project 'Compiled Executables\BoltCircleHoles-v0.25.exe'))
 $metric=[BoltCircleHoles.ThreadChart]::Load($true);$inch=[BoltCircleHoles.ThreadChart]::Load($false)
 if($metric.Count -ne 15 -or $inch.Count -ne 13){throw 'Missing chart sizes'}
 # Independently calculate the revised 2026-10-07 PDF rule for every inch-column
@@ -36,10 +36,12 @@ function Field($name){$t.GetField($name,[Reflection.BindingFlags]'NonPublic,Inst
 try {
     $form.Show();[Windows.Forms.Application]::DoEvents()
     foreach($row in @(@("Inch C'bores",'sizes'),@("Metric C'bores",'metricSizes'),@('A2 Holes','a2Sizes'),
-                       @('Metric Threads','metricThreads'),@('Inch Threads','inchThreads'),@('Simple Hole','simpleHoles'))){
+                       @('Metric Threads','metricThreads'),@('Inch Threads','inchThreads'),@('Single Hole','simpleHoles'))){
         $label=@($form.Controls | Where-Object {$_ -is [Windows.Forms.Label] -and $_.Text -ceq $row[0]})
         $selector=Field $row[1]
         if($label.Count -ne 1){throw ('Missing hole label: '+$row[0])}
+        $metricLabel=$row[1] -in @('metricSizes','metricThreads')
+        if(($label[0].BackColor.ToArgb() -eq [Drawing.Color]::Yellow.ToArgb()) -ne $metricLabel){throw ('Incorrect label background: '+$row[0])}
         $image=@($form.Controls | Where-Object {$_ -is [BoltCircleHoles.HoleSymbol] -and
             $_.Top -lt $selector.Bottom -and $_.Bottom -gt $selector.Top})
         if($image.Count -ne 1 -or $image[0].Right -gt $label[0].Left){throw ('Picture must precede '+$row[0])}
@@ -73,4 +75,4 @@ try {
     $bitmap=New-Object Drawing.Bitmap($form.Width,$form.Height)
     try{$form.DrawToBitmap($bitmap,(New-Object Drawing.Rectangle(0,0,$form.Width,$form.Height)));$bitmap.Save((Join-Path $PSScriptRoot 'threads-preview.png'))}finally{$bitmap.Dispose()}
 } finally {$form.Dispose()}
-'PASS: chart sizes, hole positions, selection switching, six picture-first rows, and single-hole quantity lock and restore.'
+'PASS: chart sizes, selection switching, picture placement, Single Hole quantity, and yellow Metric C''bores and Metric Threads labels.'

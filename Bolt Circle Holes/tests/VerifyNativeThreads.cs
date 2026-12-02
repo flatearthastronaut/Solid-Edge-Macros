@@ -9,7 +9,7 @@ using BoltCircleHoles;
 class VerifyNativeThreads
 {
     // Reacquire the current outside face after each cut, just as a new mouse pick does.
-    static Geometry.Face EndFace(Part.Model model, bool upper, out double z)
+    internal static Geometry.Face EndFace(Part.Model model, bool upper, out double z)
     {
         var faces=((Geometry.Body)model.Body).Faces[Geometry.FeatureTopologyQueryTypeConstants.igQueryPlane];
         Geometry.Face end=null;
@@ -186,6 +186,29 @@ class VerifyNativeThreads
         Console.WriteLine("PASS BUTTON: verified seed link, axis link and every machined entry in two- and six-hole A2 patterns");
     }
 
+    internal static void VerifySingleHolePlacement(Part.Hole hole,double[] pick)
+    {
+        var delta=HoleEngine.Difference(SeedPosition(hole),pick);
+        var dims=(Support.Dimensions)((Part.Profile)hole.Profile).Dimensions;
+        double radius=Math.Sqrt(pick[0]*pick[0]+pick[1]*pick[1]);
+        // On this upper cap, the construction line runs from the hole to the axis.
+        // Preserve its quadrant when comparing the native driving angle.
+        double angle=Math.Atan2(pick[0],-pick[1]);
+        if(angle<0)angle+=2*Math.PI;
+        bool drivesRadius=false,drivesAngle=false;
+        // Solid Edge may also expose automatic Hole dimensions through this collection.
+        // Check the two actual placement measurements independent of ordering.
+        for(int i=1;i<=dims.Count;i++)
+        {
+            var dim=dims.Item(i);
+            if(!dim.Constraint)continue;
+            drivesRadius |= Math.Abs(dim.Value-radius)<1e-8;
+            drivesAngle |= Math.Abs(dim.Value-angle)<1e-8;
+        }
+        if(HoleEngine.Dot(delta,delta)>1e-16 || !drivesRadius || !drivesAngle)
+            throw new Exception("Simple hole placement mismatch: delta="+String.Join(", ",delta)+" driving radius="+drivesRadius+" angle="+drivesAngle);
+    }
+
     static void CheckSimpleHole(Part.PartDocument part,Part.Model model)
     {
         int holes=model.Holes.Count,patterns=model.Patterns.Count,groups=model.UserDefinedPatterns.Count;
@@ -203,22 +226,7 @@ class VerifyNativeThreads
             data.TreatmentType!=Part.FeaturePropertyConstants.igNone || data.VBottomDimType!=Part.FeaturePropertyConstants.igVBottomDimToFlat ||
             Math.Abs(data.HoleDiameter-.250*.0254)>1e-9 || Math.Abs(hole.Depth-.50*.0254)>1e-9)
             throw new Exception("Incorrect simple-hole diameter, depth or type");
-        var delta=HoleEngine.Difference(SeedPosition(hole),pick);
-        var dims=(Support.Dimensions)((Part.Profile)hole.Profile).Dimensions;
-        double radius=Math.Sqrt(pick[0]*pick[0]+pick[1]*pick[1]);
-        double angle=Math.Atan2(Math.Abs(pick[0]),Math.Abs(pick[1]));
-        bool drivesRadius=false,drivesAngle=false;
-        // Solid Edge may also expose automatic Hole dimensions through this collection.
-        // Check the two actual placement measurements independent of ordering.
-        for(int i=1;i<=dims.Count;i++)
-        {
-            var dim=dims.Item(i);
-            if(!dim.Constraint)continue;
-            drivesRadius |= Math.Abs(dim.Value-radius)<1e-8;
-            drivesAngle |= Math.Abs(dim.Value-angle)<1e-8;
-        }
-        if(HoleEngine.Dot(delta,delta)>1e-16 || !drivesRadius || !drivesAngle)
-            throw new Exception("Simple hole placement mismatch: delta="+String.Join(", ",delta)+" driving radius="+drivesRadius+" angle="+drivesAngle);
+        VerifySingleHolePlacement(hole,pick);
         MoveOriginalHole(part,hole);
         var before=SeedPosition(hole);
         // Redefine the same feature as a counterbore, just as the user intends.
@@ -227,7 +235,7 @@ class VerifyNativeThreads
             CounterboreProfileLocationType:Part.FeaturePropertyConstants.igCounterboreProfileIsAtTop,IgnoreSavedDefaultValues:true);
         part.Recompute();
         data=(Part.HoleData)hole.HoleData;
-        delta=HoleEngine.Difference(SeedPosition(hole),before);
+        var delta=HoleEngine.Difference(SeedPosition(hole),before);
         object description=null;
         if(data.HoleType!=Part.FeaturePropertyConstants.igCounterboreHole || Math.Abs(data.CounterboreDiameter-.375*.0254)>1e-9 ||
             hole.get_Status(out description)!=Part.FeatureStatusConstants.igFeatureOK || HoleEngine.Dot(delta,delta)>1e-16)

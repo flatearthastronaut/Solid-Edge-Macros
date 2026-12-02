@@ -133,7 +133,7 @@ namespace BoltCircleHoles
         public MainWindow(bool previewOnly)
         {
             preview = previewOnly;
-            Text = "Bolt Circle Holes v0.24";
+            Text = "Bolt Circle Holes v0.25";
             // The window uses the executable's embedded icon, so copied macros do
             // not depend on an external ICO. Release the owned GDI object on close.
             Icon windowIcon;
@@ -157,7 +157,7 @@ namespace BoltCircleHoles
             AddHoleRow("A2 Holes", a2Sizes, a2Symbol,150);
             AddHoleRow("Metric Threads", metricThreads, new HoleSymbol { Kind="Thread" },184);
             AddHoleRow("Inch Threads", inchThreads, new HoleSymbol { Kind="Thread" },218);
-            AddHoleRow("Simple Hole", simpleHoles, new HoleSymbol { Kind="Simple" },252);
+            AddHoleRow("Single Hole", simpleHoles, new HoleSymbol { Kind="Simple" },252);
             // Choosing the already-highlighted metric size also exits an A2 preset.
             metricSizes.SelectionChangeCommitted+=delegate {SelectSize(metricSizes);};
             dimensions.SetBounds(24, 294, 455, 86);
@@ -191,6 +191,7 @@ namespace BoltCircleHoles
         {
             picture.SetBounds(24,top,42,28);
             var caption=new Label { Text=label,Left=76,Top=top+4,Width=125,Height=26 };
+            if(selector==metricSizes || selector==metricThreads)caption.BackColor=Color.Yellow;
             selector.SetBounds(205,top,278,30);
             selector.AccessibleName=label;
             selector.DropDownStyle=ComboBoxStyle.DropDownList;
@@ -281,7 +282,7 @@ namespace BoltCircleHoles
             if (size == null) {dimensions.Text="";return;}
             if(size.SimpleHole)
             {
-                dimensions.Text="Simple blind hole, 120-degree drill point\r\nDiameter  .250 in     Depth to full diameter  .50 in";
+                dimensions.Text="Single blind hole, 120-degree drill point\r\nDiameter  .250 in     Depth to full diameter  .50 in";
                 status.ForeColor=SystemColors.ControlText;
                 status.Text="Select the face or plane, then click the hole center.";
                 return;
@@ -302,7 +303,7 @@ namespace BoltCircleHoles
             status.Text = size.Thread!=null ? "Click the first thread position. Quantity is equally spaced around Z in one Hole feature; no dimensions." : size.Unavailable ?? (size.Adapter!=null && size.Depth.HasValue ? "Select a face perpendicular to Z, then click to set the angle. The A2 chart fixes the radius." : size.Depth.HasValue ? "Select face / plane, then click a flat face or reference plane." : "This chart size has no counterbore depth. Add its depth to the chart and restart before creating a hole.");
         }
         static string Format(double n) { return n.ToString("0.000", CultureInfo.InvariantCulture) + " in"; }
-        static bool Same(object a, object b)
+        internal static bool Same(object a, object b)
         {
             // Different managed wrappers may represent the same COM object. Compare
             // IUnknown identity rather than wrapper references, releasing only the
@@ -391,12 +392,13 @@ namespace BoltCircleHoles
                         {
                             status.Text = SelectedSize.Thread!=null ? "Creating equally spaced threaded holes..." : holeCount.Value==1 ? "Creating hole..." : "Creating hole and circular pattern...";
                             status.Refresh();
-                            HoleEngine.Create(part,selectedModel,selectedSupport,center,SelectedSize,reverse.Checked,(int)holeCount.Value);
+                            var created=HoleEngine.Create(part,selectedModel,selectedSupport,center,SelectedSize,reverse.Checked,(int)holeCount.Value);
                             selectedSupport = null;
                             status.ForeColor = Color.DarkGreen;
                             status.Text = SelectedSize.Thread!=null ? holeCount.Value+" threaded holes created in one Hole feature. No dimensions.\r\nThe part has not been saved." : (holeCount.Value==1 ? "Hole created." : holeCount.Value+" holes created in a circular pattern.")+(SelectedSize.IsCounterbore ? " Drill: Through All." : " Blind depth: "+Format(SelectedSize.Depth.Value))+"\r\nThe part has not been saved.";
                             pick.Text = "Create another";
                             back.Text = "Close";
+                            if(SelectedSize.SimpleHole)EditSingleHole((Part.Hole)created,center);
                         }
                         finally { pick.Enabled = back.Enabled = reverse.Enabled = true; SetSelectorsEnabled(true); }
                         return;
@@ -449,6 +451,25 @@ namespace BoltCircleHoles
                 }
                 catch (Exception ex) { Fail(ex); }
             });
+        }
+        void EditSingleHole(Part.Hole hole,double[] center)
+        {
+            // Placement is already committed. A problem handing the feature to the
+            // editor must not send the user through placement a second time.
+            try
+            {
+                RequirePart();
+                WindowState=FormWindowState.Minimized;
+                HoleEditor.Open(edge,part,hole,center);
+                status.Text="Single Hole created. Finish editing it in Solid Edge.";
+            }
+            catch(Exception ex)
+            {
+                Program.Log(ex);
+                WindowState=FormWindowState.Normal;
+                status.ForeColor=Color.DarkOrange;
+                status.Text="Single Hole created. "+ex.Message;
+            }
         }
         double[] LocateCenter(double x,double y,double z,object window,object graphic)
         {
@@ -570,7 +591,7 @@ namespace BoltCircleHoles
             using (var mutex = new System.Threading.Mutex(true, "Local\\SolidEdgeBoltCircleHoles", out first))
             {
                 if (!first) { MessageBox.Show("Bolt Circle Holes is already open."); return 1; }
-                RunLog.Write("SESSION.start","version=0.24 exe="+typeof(Program).Assembly.Location+" 64bit="+Environment.Is64BitProcess+" CLR="+Environment.Version);
+                RunLog.Write("SESSION.start","version=0.25 exe="+typeof(Program).Assembly.Location+" 64bit="+Environment.Is64BitProcess+" CLR="+Environment.Version);
                 IMessageFilter previous;
                 var filter = new BusyFilter();
                 BusyFilter.CoRegisterMessageFilter(filter, out previous);
