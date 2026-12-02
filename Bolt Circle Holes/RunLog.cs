@@ -94,7 +94,11 @@ namespace BoltCircleHoles
             Controls.Add(text);Controls.Add(live);Controls.Add(copy);Controls.Add(path);
             timer.Tick+=delegate {if(live.Checked) RefreshLog();};
             Shown+=delegate {RefreshLog();timer.Start();};
-            FormClosed+=delegate {timer.Stop();timer.Dispose();};
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if(disposing)timer.Dispose();
+            base.Dispose(disposing);
         }
         void RefreshLog()
         {

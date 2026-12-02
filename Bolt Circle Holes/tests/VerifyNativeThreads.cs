@@ -283,15 +283,24 @@ class VerifyNativeThreads
         Console.WriteLine("PASS FACE: single counterbore, repeated top-face thread group, bottom-face counterbore pattern, and failed placement; no new standalone planes");
     }
 
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr handle,out uint processId);
     [STAThread] static int Main()
     {
         Part.PartDocument part=null;
+        SE.Application owned=null;
         string scratchPath=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"pattern-center-"+Guid.NewGuid().ToString("N")+".par");
         try
         {
-            var app=(SE.Application)Marshal.GetActiveObject("SolidEdge.Application");
+            // Never run the fixture against an operator's open document or session.
+            var existing=System.Diagnostics.Process.GetProcessesByName("Edge");
+            var app=(SE.Application)Activator.CreateInstance(Type.GetTypeFromProgID("SolidEdge.Application",true));
+            uint pid;GetWindowThreadProcessId(new IntPtr(app.hWnd),out pid);
+            foreach(var process in existing)if(process.Id==pid)throw new Exception("Expected a separate Solid Edge process.");
+            if(app.Documents.Count!=0)throw new Exception("Expected a new, empty Solid Edge session.");
+            owned=app;app.Visible=true;app.DisplayAlerts=false;
             part=(Part.PartDocument)app.Documents.Add("SolidEdge.PartDocument");
             part.ModelingMode=Part.ModelingModeConstants.seModelingModeOrdered;
+            part.Activate();app.DoIdle();
             foreach(bool metric in new[]{false,true})foreach(var row in ThreadChart.Load(metric))
             {
                 Part.HoleData data=null;
@@ -395,6 +404,7 @@ class VerifyNativeThreads
         finally
         {
             if(part!=null)part.Close(false);
+            if(owned!=null && owned.Documents.Count==0)owned.Quit();
             if(File.Exists(scratchPath))File.Delete(scratchPath);
         }
     }

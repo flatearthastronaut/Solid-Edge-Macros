@@ -58,8 +58,10 @@ namespace BoltCircleHoles
                 if(options==IntPtr.Zero)throw new InvalidOperationException("Select the new hole and choose Edit Definition, then Hole Options.");
                 RunLog.Write("EDITOR.options","feature="+name+" button="+options);
                 RequireDocument(app,part);
+                // A cold Solid Edge session may take several seconds to load the native
+                // hole tables and show this modal dialog. Send the command only once.
                 if(!PostMessage(GetParent(options),0x0111,new IntPtr(32601),options) ||
-                   WaitWindow(delegate {return FindTop(process,"#32770","Hole Options");},3000)==IntPtr.Zero)
+                   WaitWindow(delegate {return FindTop(process,"#32770","Hole Options");},8000)==IntPtr.Zero)
                     throw new InvalidOperationException("Choose Options beside Saved Settings in the Hole panel.");
             }
             finally

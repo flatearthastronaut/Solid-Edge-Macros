@@ -9,10 +9,12 @@ using BoltCircleHoles;
 using Part=SolidEdge.Part.Interop;
 using SE=SolidEdge.Framework.Interop;
 
-class VerifyHoleOptions
+partial class VerifyHoleOptions
 {
     [STAThread] static int Main(string[] args)
     {
+        if(args.Length==2 && args[0]=="--macro-window")return RunShutdownCase(args[1]);
+        if(Array.IndexOf(args,"--verify-shutdown")>=0 && !VerifyShutdown())return 1;
         var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"hole-options-"+Guid.NewGuid().ToString("N")+".par");
         SE.Application owned=null;
         Part.PartDocument part=null;
@@ -25,24 +27,7 @@ class VerifyHoleOptions
             foreach(var process in existing)if(process.Id==pid)throw new Exception("A separate Solid Edge instance is required.");
             if(app.Documents.Count!=0)throw new Exception("Expected a new, empty Solid Edge session.");
             owned=app;app.Visible=true;app.DisplayAlerts=false;
-            part=(Part.PartDocument)app.Documents.Add("SolidEdge.PartDocument");
-            part.ModelingMode=Part.ModelingModeConstants.seModelingModeOrdered;
-            Part.RefPlane xy=null;
-            for(int i=1;i<=3;i++)
-            {
-                var plane=part.RefPlanes.Item(i);
-                Array normal=new double[3];plane.GetNormal(ref normal);
-                if(Math.Abs(HoleEngine.Vector(normal)[2])>.99){xy=plane;break;}
-            }
-            var profile=part.ProfileSets.Add().Profiles.Add(xy);
-            profile.Circles2d.AddByCenterRadius(0,0,.05);
-            if(profile.End(Part.ProfileValidationType.igProfileClosed)!=0)throw new Exception("Invalid base profile.");
-            Array profiles=new object[]{profile};
-            part.Models.AddFiniteExtrudedProtrusion(1,ref profiles,Part.FeaturePropertyConstants.igSymmetric,.10);
-            part.SaveAs(path);part.Close(false);
-            part=(Part.PartDocument)app.Documents.Open(path);part.Activate();
-            var window=(SE.Window)app.ActiveWindow;
-            window.View.Fit();window.View.Update();
+            part=OpenScratch(app,path);
 
             // Create both holes in the open part, with no save or reopen between
             // placing the target and invoking the same handoff as the popup.
@@ -108,6 +93,29 @@ class VerifyHoleOptions
             }
             if(File.Exists(path))File.Delete(path);
         }
+    }
+
+    static Part.PartDocument OpenScratch(SE.Application app,string path)
+    {
+        var part=(Part.PartDocument)app.Documents.Add("SolidEdge.PartDocument");
+        part.ModelingMode=Part.ModelingModeConstants.seModelingModeOrdered;
+        Part.RefPlane xy=null;
+        for(int i=1;i<=3;i++)
+        {
+            var plane=part.RefPlanes.Item(i);
+            Array normal=new double[3];plane.GetNormal(ref normal);
+            if(Math.Abs(HoleEngine.Vector(normal)[2])>.99){xy=plane;break;}
+        }
+        var profile=part.ProfileSets.Add().Profiles.Add(xy);
+        profile.Circles2d.AddByCenterRadius(0,0,.05);
+        if(profile.End(Part.ProfileValidationType.igProfileClosed)!=0)throw new Exception("Invalid base profile.");
+        Array profiles=new object[]{profile};
+        part.Models.AddFiniteExtrudedProtrusion(1,ref profiles,Part.FeaturePropertyConstants.igSymmetric,.10);
+        part.SaveAs(path);part.Close(false);
+        part=(Part.PartDocument)app.Documents.Open(path);part.Activate();
+        var window=(SE.Window)app.ActiveWindow;
+        window.View.Fit();window.View.Update();
+        return part;
     }
 
     // Inspect and change only controls within the isolated instance.

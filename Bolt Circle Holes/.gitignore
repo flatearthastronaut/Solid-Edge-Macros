@@ -1,12 +1,9 @@
-# Generated local logs and old root-level releases remain on disk.
-/BoltCircleHoles-*.exe
-/BoltCircleHoles-*.zip
+# Local diagnostics and disposable verification outputs.
 **/BoltCircleHoles-run.log
 **/BoltCircleHoles-error.txt
-/tests/window-preview.png
-/tests/thread-chart/
-/tests/threads-preview.png
 /tests/*.exe
-/tests/sdk-docs/
-/tests/ThreadLookupProbe.cs
-/tests/SingleFeatureProbe.cs
+/tests/hole-options-*.par
+/tests/pattern-center-*.par
+/tests/.verify-package-*/
+/tests/.verify-shutdown-*/
+/Previews/preview-test-*.xml

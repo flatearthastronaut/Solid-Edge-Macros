@@ -1,5 +1,5 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<CounterboreChart sha256="975E01A02D60477EFF34FDFF4DD55B8C2D370B87D2289BCFB8B00B96D920DAAB" units="inches">
+<CounterboreChart sha256="9373094C726B8E26443664814899E806896D5A4AE240D1C39F4CCA58ED233451" units="inches">
   <Hole screw="M3 X 0.5" drill="0.14" bore="0.24" />
   <Hole screw="#4" drill="0.15" bore="0.22" />
   <Hole screw="#5" drill="0.16" bore="0.24" />

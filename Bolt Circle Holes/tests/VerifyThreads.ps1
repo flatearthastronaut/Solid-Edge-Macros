@@ -1,7 +1,9 @@
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $project=Split-Path $PSScriptRoot
-$a=[Reflection.Assembly]::LoadFrom((Join-Path $project 'Compiled Executables\BoltCircleHoles-v0.26.exe'))
+$a=[Reflection.Assembly]::LoadFrom((Join-Path $project 'Compiled Executables\BoltCircleHoles-v1.0.exe'))
+$chart=Join-Path $project "Compiled Executables\C'bore Chart.xls"
+if([BoltCircleHoles.PortableChart]::TryLoad($chart).Count -ne 26){throw 'The packaged workbook must load all 26 embedded rows without ACE.'}
 $metric=[BoltCircleHoles.ThreadChart]::Load($true);$inch=[BoltCircleHoles.ThreadChart]::Load($false)
 if($metric.Count -ne 15 -or $inch.Count -ne 13){throw 'Missing chart sizes'}
 # Independently calculate the revised 2026-10-07 PDF rule for every inch-column
@@ -34,9 +36,10 @@ foreach($case in @(@([double[]]@(0,0,.03),[double[]]@(0,0,1),6),@([double[]]@(.0
 $t=$a.GetType('BoltCircleHoles.MainWindow');$form=[Activator]::CreateInstance($t,@($true))
 function Field($name){$t.GetField($name,[Reflection.BindingFlags]'NonPublic,Instance').GetValue($form)}
 try {
+    $form.StartPosition='Manual';$form.Location=New-Object Drawing.Point(-30000,-30000);$form.ShowInTaskbar=$false
     $form.Show();[Windows.Forms.Application]::DoEvents()
     foreach($row in @(@("Inch C'bores",'sizes'),@("Metric C'bores",'metricSizes'),@('A2 Holes','a2Sizes'),
-                       @('Metric Threads','metricThreads'),@('Inch Threads','inchThreads'),@('Single Hole','simpleHoles'))){
+                       @('Metric Threads','metricThreads'),@('Inch Threads','inchThreads'))){
         $label=@($form.Controls | Where-Object {$_ -is [Windows.Forms.Label] -and $_.Text -ceq $row[0]})
         $selector=Field $row[1]
         if($label.Count -ne 1){throw ('Missing hole label: '+$row[0])}
@@ -52,7 +55,11 @@ try {
     }
     $mt=Field 'metricThreads';$it=Field 'inchThreads';$a2=Field 'a2Sizes'
     if($mt.Items.Count-ne 15 -or $it.Items.Count-ne 13 -or !$mt.Enabled -or !$it.Enabled){throw 'Thread lists failed'}
-    $a2.SelectedIndex=0;$mt.SelectedIndex=7
+    $a2.SelectedIndex=5
+    if((Field 'a2Symbol').Kind -ne 'Button'){throw 'A2 button hole picture missing'}
+    $a2.SelectedIndex=0
+    if((Field 'a2Symbol').Kind -ne 'Counterbore' -or !(Field 'pick').Enabled){throw 'A2 counterbore selection failed'}
+    $mt.SelectedIndex=7
     if($a2.SelectedIndex-ne -1 -or (Field 'metricSizes').SelectedIndex-ne -1){throw 'Stale A2 selection'}
     if((Field 'dimensions').Text -notmatch '0.720 in' -or (Field 'dimensions').Text -notmatch '0.870 in'){throw 'Metric display wrong'}
     (Field 'six').PerformClick();if((Field 'holeCount').Value-ne 6){throw '6 button failed'}
@@ -63,16 +70,33 @@ try {
     $mt.SelectedIndex=14
     if((Field 'dimensions').Text -notmatch 'M24 x 3' -or (Field 'dimensions').Text -notmatch '1.550 in' -or (Field 'dimensions').Text -notmatch '1.850 in'){throw 'M24 entry incorrect'}
     $a2.SelectedIndex=0;if($it.SelectedIndex-ne -1){throw 'Stale thread selection'}
-    $simple=Field 'simpleHoles';$simple.SelectedIndex=0
-    if($simple.Items.Count-ne 1 -or !$simple.SelectedItem.SimpleHole -or $simple.SelectedItem.Drill-ne .250 -or $simple.SelectedItem.Depth-ne .50 -or
+    $simple=Field 'singleHole';$simple.PerformClick()
+    $preset=$t.GetProperty('SelectedSize',[Reflection.BindingFlags]'NonPublic,Instance').GetValue($form,$null)
+    if($simple -isnot [Windows.Forms.RadioButton] -or !$simple.Checked -or !$preset.SimpleHole -or $preset.Drill-ne .250 -or $preset.Depth-ne .50 -or
        $a2.SelectedIndex-ne -1 -or (Field 'metricSizes').SelectedIndex-ne -1 -or (Field 'holeCount').Value-ne 1 -or
        (Field 'six').Enabled -or (Field 'holeCount').Enabled -or !(Field 'pick').Enabled){throw 'Invalid simple-hole selection'}
+    foreach($control in $form.Controls){
+        if(!$form.ClientRectangle.Contains($control.Bounds)){throw ('Control outside the window: '+$control.Name)}
+    }
     $t.GetMethod('Reset',[Reflection.BindingFlags]'NonPublic,Instance').Invoke($form,@())
     if((Field 'six').Enabled -or (Field 'holeCount').Enabled){throw 'Reset unlocked the simple-hole quantity'}
     $mt.SelectedIndex=7
-    if($simple.SelectedIndex-ne -1 -or !(Field 'six').Enabled -or (Field 'holeCount').Value-ne 6){throw 'Pattern quantity was not restored'}
-    $simple.SelectedIndex=0
-    $bitmap=New-Object Drawing.Bitmap($form.Width,$form.Height)
-    try{$form.DrawToBitmap($bitmap,(New-Object Drawing.Rectangle(0,0,$form.Width,$form.Height)));$bitmap.Save((Join-Path $PSScriptRoot 'threads-preview.png'))}finally{$bitmap.Dispose()}
+    if($simple.Checked -or !(Field 'six').Enabled -or (Field 'holeCount').Value-ne 6){throw 'Pattern quantity was not restored'}
+    foreach($quantity in @(2,6,13,997,999)){
+        (Field 'holeCount').Value=$quantity
+        if($form.Controls['spacing'].Bottom -ge $form.Controls['count.label'].Top -or
+           $form.Controls['spacing'].GetPreferredSize([Drawing.Size]::Empty).Width -gt $form.Controls['spacing'].Width){
+            throw "Pattern spacing obscures the quantity caption at $quantity holes"
+        }
+    }
+    # Four saved adjustments and their relationship to the unadjusted controls.
+    $simple.PerformClick()
+    if($form.Controls.Count -ne 30 -or $form.Controls['reverse'].Left -ne 31 -or $form.Controls['spacing'].Location.X -ne 263 -or
+       $form.Controls['spacing'].Top -ne 200 -or $form.Controls['log'].Left -ne 223 -or $form.Controls['log'].Width -ne 73 -or
+       $form.Controls['description'].Top -ge $form.Controls['count'].Bottom+15 -or
+       $form.Controls['simpleHoles.picture'].Right -gt $simple.Left -or
+       $form.Controls['command'].BorderStyle -ne 'FixedSingle' -or $form.Controls['place'].FlatAppearance.BorderSize -ne 3){
+        throw 'Saved layout, Single Hole picture, or action styling changed'
+    }
 } finally {$form.Dispose()}
 'PASS: chart sizes, selection switching, picture placement, Single Hole quantity, and yellow Metric C''bores and Metric Threads labels.'

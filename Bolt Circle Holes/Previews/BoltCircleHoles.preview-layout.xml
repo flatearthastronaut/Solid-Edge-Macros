@@ -1,0 +1,7 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<BoltCircleLayout version="1">
+  <control id="description" dx="0" dy="-27" dw="0" dh="28" />
+  <control id="log" dx="20" dy="0" dw="-48" dh="0" />
+  <control id="reverse" dx="14" dy="0" dw="-14" dh="0" />
+  <control id="spacing" dx="-42" dy="-87" dw="0" dh="0" />
+</BoltCircleLayout>

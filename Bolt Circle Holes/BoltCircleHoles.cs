@@ -11,6 +11,9 @@ using SE = SolidEdge.Framework.Interop;
 using Part = SolidEdge.Part.Interop;
 using Geometry = SolidEdge.Geometry.Interop;
 
+[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
+
 namespace BoltCircleHoles
 {
     public sealed class HoleSize
@@ -100,22 +103,24 @@ namespace BoltCircleHoles
         }
     }
 
-    public sealed class MainWindow : Form
+    public sealed partial class MainWindow : Form
     {
         // Selection flow: choose size -> locate support -> locate center -> stop the
         // custom command -> build geometry. Retain the original document and support
         // throughout; a new active document must not redirect a pending placement.
         readonly ComboBox sizes = new ComboBox(), metricSizes = new ComboBox(), a2Sizes = new ComboBox();
-        readonly ComboBox metricThreads=new ComboBox(), inchThreads=new ComboBox(), simpleHoles=new ComboBox();
+        readonly ComboBox metricThreads=new ComboBox(), inchThreads=new ComboBox();
+        readonly RadioButton singleHole=new RadioButton { Text="Single Hole", AutoCheck=false };
+        readonly HoleSize singlePreset=HoleSize.NewSimpleHole();
         readonly HoleSymbol a2Symbol=new HoleSymbol();
-        bool updatingSelection;
+        bool initialized, updatingSelection;
         decimal? previousPatternCount;
-        HoleSize SelectedSize {get {return (simpleHoles.SelectedItem ?? metricThreads.SelectedItem ?? inchThreads.SelectedItem ?? a2Sizes.SelectedItem ?? metricSizes.SelectedItem ?? sizes.SelectedItem) as HoleSize;}}
+        HoleSize SelectedSize {get {return singleHole.Checked ? singlePreset : (metricThreads.SelectedItem ?? inchThreads.SelectedItem ?? a2Sizes.SelectedItem ?? metricSizes.SelectedItem ?? sizes.SelectedItem) as HoleSize;}}
         readonly NumericUpDown holeCount = new NumericUpDown { Minimum=1, Maximum=999, Value=1, DecimalPlaces=0 };
         readonly Label spacing = new Label();
         readonly Label dimensions = new Label(), status = new Label(), partName = new Label();
         readonly Button pick = new Button(), back = new Button(), six = new Button();
-        readonly CheckBox reverse = new CheckBox { Text = "Reverse cutting direction", Left=24, Top=386, Width=450, Height=26 };
+        readonly CheckBox reverse = new CheckBox { Text = "Reverse cutting direction" };
         LogWindow logWindow;
         SE.Application edge;
         Part.PartDocument part;
@@ -129,11 +134,14 @@ namespace BoltCircleHoles
         int generation;
         // Every StopPick increments generation. Deferred callbacks carry the previous
         // value and are discarded after cancellation or a new selection session.
+        internal const string WindowTitle="Bolt Circle Holes v1.0";
         readonly bool preview;
-        public MainWindow(bool previewOnly)
+        public MainWindow(bool previewOnly) : this(previewOnly,null) {}
+        internal MainWindow(bool previewOnly,SE.Application sourceApplication)
         {
+            edge=sourceApplication;
             preview = previewOnly;
-            Text = "Bolt Circle Holes v0.26";
+            Text = WindowTitle;
             // The window uses the executable's embedded icon, so copied macros do
             // not depend on an external ICO. Release the owned GDI object on close.
             Icon windowIcon;
@@ -142,79 +150,59 @@ namespace BoltCircleHoles
             Icon=windowIcon;
             Disposed+=delegate {if(windowIcon!=null)windowIcon.Dispose();};
             Font = new Font("Segoe UI", 10);
-            AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(510, 608);
+            AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             TopMost = true;
-            var title = new Label { Text = "Choose a hole", Font = new Font(Font.FontFamily, 14, FontStyle.Bold), Left = 22, Top = 10, Width = 465, Height = 36 };
-            partName.SetBounds(24, 46, 460, 26);
-            partName.AutoEllipsis = true;
-
-            AddHoleRow("Inch C'bores", sizes, new HoleSymbol { Kind="Counterbore" },82);
-            AddHoleRow("Metric C'bores", metricSizes, new HoleSymbol { Kind="Counterbore" },116);
-            AddHoleRow("A2 Holes", a2Sizes, a2Symbol,150);
-            AddHoleRow("Metric Threads", metricThreads, new HoleSymbol { Kind="Thread" },184);
-            AddHoleRow("Inch Threads", inchThreads, new HoleSymbol { Kind="Thread" },218);
-            AddHoleRow("Single Hole", simpleHoles, new HoleSymbol { Kind="Simple" },252);
-            // Choosing the already-highlighted metric size also exits an A2 preset.
-            metricSizes.SelectionChangeCommitted+=delegate {SelectSize(metricSizes);};
-            dimensions.SetBounds(24, 294, 455, 86);
-            var countLabel=new Label {Text="Number of holes",Left=24,Top=420,Width=155,Height=26};
-            holeCount.SetBounds(185,417,100,30);
-            six.SetBounds(295,417,42,28);six.Text="6";six.AccessibleName="Set quantity to six";
-            six.Click+=delegate {holeCount.Value=6;};Controls.Add(six);
-            spacing.SetBounds(24,452,455,28);
-            holeCount.ValueChanged+=delegate {UpdateSpacing();};
+            BuildWindowLayout();
+            metricSizes.SelectionChangeCommitted+=delegate { SelectSize(metricSizes); };
+            singleHole.Click+=delegate { SelectSize(null); };
+            six.Click+=delegate { holeCount.Value=6; };
+            holeCount.ValueChanged+=delegate { UpdateSpacing(); };
             UpdateSpacing();
-            Controls.AddRange(new Control[]{countLabel,holeCount,spacing});
-            status.SetBounds(24, 484, 455, 62);
-            pick.SetBounds(286, 556, 195, 36);
-            pick.Text = "Select face / plane";
-            pick.Click += delegate { BeginPick(); };
-            back.SetBounds(24, 556, 126, 36);
-            back.Text = "Close";
-            back.Click += delegate { if (picking || selectedSupport != null) Reset(); else Close(); };
-            var logButton=new Button {Text="View log",Left=165,Top=556,Width=105,Height=36};
-            logButton.Click+=delegate
+            pick.Click+=delegate { BeginPick(); };
+            back.Click+=delegate { if(picking || selectedSupport!=null) Reset(); else Close(); };
+            Controls["log"].Click+=delegate
             {
+                if(preview) return;
                 if(logWindow==null || logWindow.IsDisposed) logWindow=new LogWindow();
                 logWindow.Show(this);logWindow.BringToFront();
             };
-            Controls.Add(logButton);
-            Controls.AddRange(new Control[] { title, partName, dimensions, reverse, status, pick, back });
             Shown += delegate { Initialize(); };
-            FormClosing += delegate { RunLog.Write("UI.close","Closing macro");closing = true; StopPick(); };
-        }
-        void AddHoleRow(string label,ComboBox selector,HoleSymbol picture,int top)
-        {
-            picture.SetBounds(24,top,42,28);
-            var caption=new Label { Text=label,Left=76,Top=top+4,Width=125,Height=26 };
-            if(selector==metricSizes || selector==metricThreads)caption.BackColor=Color.Yellow;
-            selector.SetBounds(205,top,278,30);
-            selector.AccessibleName=label;
-            selector.DropDownStyle=ComboBoxStyle.DropDownList;
-            selector.SelectedIndexChanged+=delegate {SelectSize(selector);};
-            Controls.AddRange(new Control[]{picture,caption,selector});
+            FormClosing += delegate
+            {
+                closing=true;
+                RunLog.Write("UI.close","Closing macro");
+                StopPick();
+                if(logWindow!=null) { logWindow.Dispose();logWindow=null; }
+                // Release the form's references after detaching its own command. Solid Edge
+                // continues to own the document and any native Hole Options dialog.
+                selectedSupport=null;selectedModel=null;part=null;edge=null;
+            };
         }
         void SetSelectorsEnabled(bool enabled)
         {
-            sizes.Enabled=metricSizes.Enabled=a2Sizes.Enabled=metricThreads.Enabled=inchThreads.Enabled=simpleHoles.Enabled=enabled;
+            sizes.Enabled=metricSizes.Enabled=a2Sizes.Enabled=metricThreads.Enabled=inchThreads.Enabled=singleHole.Enabled=enabled;
             six.Enabled=holeCount.Enabled=enabled && !previousPatternCount.HasValue;
         }
         void UpdateSpacing()
         {
             int count=(int)holeCount.Value;
-            spacing.Text=count==1 ? "1 hole (no pattern)" : count+" holes total, "+(360.0/count).ToString("0.###",CultureInfo.InvariantCulture)+" degrees apart around Z";
+            string angle=(360.0/count).ToString("0.###",CultureInfo.InvariantCulture);
+            spacing.AccessibleDescription=count==1 ? "1 hole (no pattern)" : count+" holes total, "+angle+" degrees apart around Z";
+            spacing.Text=count==1 ? spacing.AccessibleDescription : count+" holes, "+angle+"\u00b0 apart";
         }
         void Initialize()
         {
+            // A hosted form and the command-line renderer can initialize before Shown.
+            if(initialized)return;
+            initialized=true;
             try
             {
                 if (!preview)
                 {
-                    edge = RunLog.Call("CONNECT.SolidEdge",delegate {return (SE.Application)Marshal.GetActiveObject("SolidEdge.Application");});
+                    edge = RunLog.Call("CONNECT.SolidEdge",delegate {return edge ?? (SE.Application)Marshal.GetActiveObject("SolidEdge.Application");});
                     part = edge.ActiveDocument as Part.PartDocument;
                     if (part == null || part.Type != SE.DocumentTypeConstants.igPartDocument)
                         throw new InvalidOperationException("Open a part (.par) in Solid Edge, then run this macro.");
@@ -230,7 +218,6 @@ namespace BoltCircleHoles
                 foreach(var size in A2Chart.Load(chart))a2Sizes.Items.Add(size);
                 foreach(var size in ThreadChart.Load(true))metricThreads.Items.Add(size);
                 foreach(var size in ThreadChart.Load(false))inchThreads.Items.Add(size);
-                simpleHoles.Items.Add(HoleSize.NewSimpleHole());
                 RunLog.Write("CHART.loaded","rows="+(sizes.Items.Count+metricSizes.Items.Count)+" last_write_utc="+File.GetLastWriteTimeUtc(chartPath).ToString("o"));
                 sizes.SelectedIndex = -1;
                 pick.Enabled = false;
@@ -249,7 +236,8 @@ namespace BoltCircleHoles
             updatingSelection=true;
             try
             {
-                foreach(var list in new[]{sizes,metricSizes,a2Sizes,metricThreads,inchThreads,simpleHoles})
+                singleHole.Checked=changed==null;
+                foreach(var list in new[]{sizes,metricSizes,a2Sizes,metricThreads,inchThreads})
                     if(list!=changed)list.SelectedIndex=-1;
                 if(changed==a2Sizes)
                 {
@@ -261,12 +249,12 @@ namespace BoltCircleHoles
             finally{updatingSelection=false;}
             // The single-hole preset always shows one. Restore the user's pattern
             // quantity when they return to one of the other selectors.
-            if(simpleHoles.SelectedIndex>=0 && !previousPatternCount.HasValue)
+            if(singleHole.Checked && !previousPatternCount.HasValue)
             {
                 previousPatternCount=holeCount.Value;
                 holeCount.Value=1;
             }
-            else if(simpleHoles.SelectedIndex<0 && previousPatternCount.HasValue)
+            else if(!singleHole.Checked && previousPatternCount.HasValue)
             {
                 holeCount.Value=previousPatternCount.Value;
                 previousPatternCount=null;
@@ -282,9 +270,9 @@ namespace BoltCircleHoles
             if (size == null) {dimensions.Text="";return;}
             if(size.SimpleHole)
             {
-                dimensions.Text="Single blind hole, 120-degree drill point\r\nDiameter  .250 in     Depth to full diameter  .50 in";
+                dimensions.Text="Single blind hole, 120\u00b0 drill point\r\nDiameter  .250 in     Depth to full diameter  .50 in";
                 status.ForeColor=SystemColors.ControlText;
-                status.Text="Select the face or plane, then click the hole center.";
+                status.Text="Click Select face / plane. In Solid Edge, pick the face or plane, then the hole center.";
                 return;
             }
             RunLog.Write("SIZE.selected","screw="+size.Screw+" drill_in="+RunLog.Value(size.Drill)+" cbore_in="+RunLog.Value(size.Bore)+" depth_in="+RunLog.Value(size.Depth));
@@ -541,7 +529,9 @@ namespace BoltCircleHoles
         public void RenderPreview(string path)
         {
             Show();
-            sizes.SelectedIndex = 3;
+            Initialize();
+            if(sizes.Items.Count==0)throw new InvalidOperationException(status.Text);
+            singleHole.PerformClick();
             using (var bitmap = new Bitmap(Width, Height)) { DrawToBitmap(bitmap, new Rectangle(0, 0, Width, Height)); bitmap.Save(path); }
             Close();
         }
@@ -576,7 +566,18 @@ namespace BoltCircleHoles
             RunLog.Error("ERROR",ex);
             try { File.AppendAllText(Path.Combine(Path.GetDirectoryName(typeof(Program).Assembly.Location), "BoltCircleHoles-error.txt"), DateTime.Now.ToString("s") + " " + ex + Environment.NewLine); } catch { }
         }
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string className,string title);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+        [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window,int command);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+
         [STAThread] static int Main(string[] args)
+        {
+            return Run(args,null);
+        }
+        // An explicit source lets the integration fixture use its own Solid Edge session.
+        // A desktop launch resolves the active session when the main window initializes.
+        internal static int Run(string[] args,SE.Application sourceApplication)
         {
             // All UI, event handling, and Solid Edge automation share this STA thread.
             // The local-session mutex prevents two macro windows from competing for
@@ -587,17 +588,31 @@ namespace BoltCircleHoles
             Application.ThreadException+=delegate(object sender,System.Threading.ThreadExceptionEventArgs e){Log(e.Exception);MessageBox.Show(e.Exception.Message+"\r\nSee BoltCircleHoles-run.log.","Bolt Circle Holes");};
             AppDomain.CurrentDomain.UnhandledException+=delegate(object sender,UnhandledExceptionEventArgs e){RunLog.Write("UNHANDLED",Convert.ToString(e.ExceptionObject));};
             if (args.Length == 2 && args[0] == "--preview") { using (var form = new MainWindow(true)) form.RenderPreview(args[1]); return 0; }
-            bool first;
-            using (var mutex = new System.Threading.Mutex(true, "Local\\SolidEdgeBoltCircleHoles", out first))
+            using (var mutex = new System.Threading.Mutex(false, "Local\\SolidEdgeBoltCircleHoles"))
             {
-                if (!first) { MessageBox.Show("Bolt Circle Holes is already open."); return 1; }
-                RunLog.Write("SESSION.start","version=0.26 exe="+typeof(Program).Assembly.Location+" 64bit="+Environment.Is64BitProcess+" CLR="+Environment.Version);
+                bool ownsWindow;
+                try { ownsWindow=mutex.WaitOne(0); }
+                catch(System.Threading.AbandonedMutexException) { ownsWindow=true; }
+                if(!ownsWindow)
+                {
+                    // An unowned "already open" message box kept the second EXE alive
+                    // until someone found and dismissed it, even after the first closed.
+                    var previousWindow=FindWindow(null,MainWindow.WindowTitle);
+                    if(previousWindow!=IntPtr.Zero)
+                    {
+                        if(IsIconic(previousWindow))ShowWindowAsync(previousWindow,9); // SW_RESTORE
+                        SetForegroundWindow(previousWindow);
+                    }
+                    RunLog.Write("SESSION.duplicate","Existing macro owns the window; duplicate launch exiting.");
+                    return 0;
+                }
+                RunLog.Write("SESSION.start","version=1.0 exe="+typeof(Program).Assembly.Location+" 64bit="+Environment.Is64BitProcess+" CLR="+Environment.Version);
                 IMessageFilter previous;
                 var filter = new BusyFilter();
                 BusyFilter.CoRegisterMessageFilter(filter, out previous);
-                try { Application.Run(new MainWindow(false)); return 0; }
+                try { using(var window=new MainWindow(false,sourceApplication)) Application.Run(window); return 0; }
                 catch (Exception ex) { Log(ex); MessageBox.Show(ex.Message, "Bolt Circle Holes"); return 1; }
-                finally { IMessageFilter unused; BusyFilter.CoRegisterMessageFilter(previous, out unused); GC.KeepAlive(filter); RunLog.Write("SESSION.end","Macro exiting"); }
+                finally { IMessageFilter unused; BusyFilter.CoRegisterMessageFilter(previous, out unused); GC.KeepAlive(filter); mutex.ReleaseMutex(); RunLog.Write("SESSION.end","Macro exiting"); }
             }
         }
     }
