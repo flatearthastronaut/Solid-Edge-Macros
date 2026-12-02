@@ -1,3 +1,11 @@
+# Bolt Circle Holes v0.21
+
+Run `Compiled Executables\BoltCircleHoles-v0.21.exe` with the supplied `C'bore Chart.xls` beside it. Pick a flat face to use it as the hole feature's coincident plane. The profile stays linked to that face at zero offset, and placement adds no standalone reference plane to Pathfinder. Picking an existing reference plane still uses it directly.
+
+The two counterbore selectors now read **Inch C'bores** and **Metric C'bores**. Both use the v0.20 chart and size selections.
+
+The live Solid Edge regression covers repeated placement on an elevated face, a patterned counterbore on the opposite face, and cleanup after a failed placement. The popup regression checks the captions and their fit beside the selectors.
+
 # Bolt Circle Holes v0.20
 
 Run `Compiled Executables\BoltCircleHoles-v0.20.exe`. Thread selections now follow `Thread_Depth_Charts_20261007.pdf` (DB, October 7, 2026): 15 metric coarse sizes M3-M24 and 13 inch UNC sizes #8-1 inch. M22 x 2.5 and M24 x 3 are new. The PDF is included for reference; its inch-column values are transcribed in ThreadChart.cs and compiled into the executable.

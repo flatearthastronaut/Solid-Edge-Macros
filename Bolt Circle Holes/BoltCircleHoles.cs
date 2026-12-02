@@ -127,7 +127,7 @@ namespace BoltCircleHoles
         public MainWindow(bool previewOnly)
         {
             preview = previewOnly;
-            Text = "Bolt Circle Holes v0.20";
+            Text = "Bolt Circle Holes v0.21";
             // The window uses the executable's embedded icon, so copied macros do
             // not depend on an external ICO. Release the owned GDI object on close.
             Icon windowIcon;
@@ -146,7 +146,7 @@ namespace BoltCircleHoles
             partName.SetBounds(24, 46, 460, 26);
             partName.AutoEllipsis = true;
 
-            var sizeLabel = new Label { Text = "Inch", Left = 24, Top = 86, Width = 105, Height = 26 };
+            var sizeLabel = new Label { Text = "Inch C'bores", Left = 24, Top = 86, Width = 128, Height = 26 };
             sizes.SetBounds(155, 82, 278, 30);
             sizes.DropDownStyle = ComboBoxStyle.DropDownList;
                         sizes.SelectedIndexChanged += delegate { SelectSize(sizes); };
@@ -156,7 +156,7 @@ namespace BoltCircleHoles
             metricSizes.SelectionChangeCommitted+=delegate {SelectSize(metricSizes);};
             a2Sizes.SelectedIndexChanged+=delegate {SelectSize(a2Sizes);};
             Controls.AddRange(new Control[]{metricSizes,a2Sizes,
-                new Label {Text="Metric",Left=24,Top=120,Width=105,Height=26},
+                new Label {Text="Metric C'bores",Left=24,Top=120,Width=128,Height=26},
                 new Label {Text="A2 Holes",Left=24,Top=154,Width=110,Height=26}});
             foreach(var list in new[]{metricThreads,inchThreads})
             {
@@ -548,7 +548,7 @@ namespace BoltCircleHoles
             using (var mutex = new System.Threading.Mutex(true, "Local\\SolidEdgeBoltCircleHoles", out first))
             {
                 if (!first) { MessageBox.Show("Bolt Circle Holes is already open."); return 1; }
-                RunLog.Write("SESSION.start","version=0.20 exe="+typeof(Program).Assembly.Location+" 64bit="+Environment.Is64BitProcess+" CLR="+Environment.Version);
+                RunLog.Write("SESSION.start","version=0.21 exe="+typeof(Program).Assembly.Location+" 64bit="+Environment.Is64BitProcess+" CLR="+Environment.Version);
                 IMessageFilter previous;
                 var filter = new BusyFilter();
                 BusyFilter.CoRegisterMessageFilter(filter, out previous);

@@ -6,6 +6,76 @@ using Geometry=SolidEdge.Geometry.Interop;
 using BoltCircleHoles;
 class VerifyNativeThreads
 {
+    // Reacquire the current outside face after each cut, just as a new mouse pick does.
+    static Geometry.Face EndFace(Part.Model model, bool upper, out double z)
+    {
+        var faces=((Geometry.Body)model.Body).Faces[Geometry.FeatureTopologyQueryTypeConstants.igQueryPlane];
+        Geometry.Face end=null;
+        z=upper ? double.MinValue : double.MaxValue;
+        foreach(Geometry.Face face in faces)
+        {
+            var plane=(Geometry.Plane)face.Geometry;
+            Array root=new double[3],normal=new double[3];
+            plane.GetRootPoint(ref root);plane.GetNormalVector(ref normal);
+            double height=HoleEngine.Vector(root)[2];
+            if(Math.Abs(HoleEngine.Vector(normal)[2])>.999 && (upper ? height>z : height<z))
+            {
+                end=face;
+                z=height;
+            }
+        }
+        if(end==null || Math.Abs(z)<.001)throw new Exception("Expected a cap displaced from the base XY plane");
+        return end;
+    }
+
+    static int GlobalPlaneCount(Part.PartDocument part)
+    {
+        int count=0;
+        for(int i=1;i<=part.RefPlanes.Count;i++)
+            if(part.RefPlanes.Item(i).Global)count++;
+        return count;
+    }
+
+    static void CheckFacePlacement(Part.PartDocument part,Part.Model model)
+    {
+        int planes=GlobalPlaneCount(part);
+        var size=new HoleSize{Screw="1/4",Drill=.28,Bore=.41,Depth=.28};
+        // The first two picks are on the same elevated face. This catches the older
+        // second-hole regression where the new profile silently moved back to Z=0.
+        for(int i=0;i<3;i++)
+        {
+            double z;
+            var face=EndFace(model,i<2,out z);
+            double[] point={.015+i*.008,.075,z};
+            var selection=i==1 ? ThreadChart.Load(false)[3] : size;
+            int quantity=i==0 ? 1 : (i==1 ? 6 : 3);
+            // A circular pattern also owns a profile set. Inspect the seed's set.
+            int seedSetIndex=part.ProfileSets.Count+1;
+            object feature=HoleEngine.Create(part,model,face,point,selection,false,quantity);
+            if(feature==null || GlobalPlaneCount(part)!=planes)throw new Exception("Face placement added a standalone plane");
+            var set=part.ProfileSets.Item(seedSetIndex);
+            for(int j=1;j<=set.Profiles.Count;j++)
+            {
+                var member=set.Profiles.Item(j);
+                if(member.Holes2d.Count!=1)throw new Exception("Expected a hole center on the selected face");
+                double u,v,x,y,actualZ;
+                member.Holes2d.Item(1).GetCenterPoint(out u,out v);
+                member.Convert2DCoordinate(u,v,out x,out y,out actualZ);
+                if(Math.Abs(actualZ-z)>1e-9)throw new Exception("Hole is off the picked face");
+            }
+        }
+        // A failure after the face-local support is allocated must remove it as well.
+        int planesBeforeFailure=part.RefPlanes.Count, sets=part.ProfileSets.Count, holes=model.Holes.Count;
+        double top;
+        var upperFace=EndFace(model,true,out top);
+        bool rejected=false;
+        try{HoleEngine.Create(part,model,upperFace,new[]{.2,.18,top},size,false,1);}
+        catch(InvalidOperationException){rejected=true;}
+        if(!rejected || part.RefPlanes.Count!=planesBeforeFailure || part.ProfileSets.Count!=sets || model.Holes.Count!=holes)
+            throw new Exception("Failed face placement left a plane, profile set, or hole");
+        Console.WriteLine("PASS FACE: single counterbore, repeated top-face thread group, bottom-face counterbore pattern, and failed placement; no new standalone planes");
+    }
+
     [STAThread] static int Main()
     {
         Part.PartDocument part=null;
@@ -82,6 +152,7 @@ class VerifyNativeThreads
                 part.HoleDataCollection.Count!=oldData || Math.Abs(((Geometry.Body)model.Body).Volume-oldVolume)>1e-12)
                 throw new Exception("Failed layout did not cleanly roll back");
             Console.WriteLine("PASS ROLLBACK: off-body layout rejected; existing groups and body preserved");
+            CheckFacePlacement(part,model);
             return 0;
         }
         catch(Exception ex){Console.WriteLine(ex);return 1;}

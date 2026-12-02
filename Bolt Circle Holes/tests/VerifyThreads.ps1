@@ -1,7 +1,7 @@
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $project=Split-Path $PSScriptRoot
-$a=[Reflection.Assembly]::LoadFrom((Join-Path $project 'Compiled Executables\BoltCircleHoles-v0.20.exe'))
+$a=[Reflection.Assembly]::LoadFrom((Join-Path $project 'Compiled Executables\BoltCircleHoles-v0.21.exe'))
 $metric=[BoltCircleHoles.ThreadChart]::Load($true);$inch=[BoltCircleHoles.ThreadChart]::Load($false)
 if($metric.Count -ne 15 -or $inch.Count -ne 13){throw 'Missing chart sizes'}
 # Independently calculate the revised 2026-10-07 PDF rule for every inch-column
@@ -35,6 +35,15 @@ $t=$a.GetType('BoltCircleHoles.MainWindow');$form=[Activator]::CreateInstance($t
 function Field($name){$t.GetField($name,[Reflection.BindingFlags]'NonPublic,Instance').GetValue($form)}
 try {
     $form.Show();[Windows.Forms.Application]::DoEvents()
+    foreach($row in @(@("Inch C'bores",'sizes'),@("Metric C'bores",'metricSizes'))){
+        $label=@($form.Controls | Where-Object {$_ -is [Windows.Forms.Label] -and $_.Text -ceq $row[0]})
+        $selector=Field $row[1]
+        if($label.Count -ne 1){throw ('Counterbore label missing: '+$row[0])}
+        if($label[0].GetPreferredSize([Drawing.Size]::Empty).Width -gt $label[0].Width -or
+           $label[0].Right -gt $selector.Left -or $label[0].Top -ge $selector.Bottom -or $label[0].Bottom -le $selector.Top){
+            throw ('Counterbore label does not fit beside its selector: '+$row[0])
+        }
+    }
     $mt=Field 'metricThreads';$it=Field 'inchThreads';$a2=Field 'a2Sizes'
     if($mt.Items.Count-ne 15 -or $it.Items.Count-ne 13 -or !$mt.Enabled -or !$it.Enabled){throw 'Thread lists failed'}
     $a2.SelectedIndex=0;$mt.SelectedIndex=7

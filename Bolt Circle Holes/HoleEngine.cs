@@ -54,6 +54,12 @@ namespace BoltCircleHoles
         {
             double x=0,y=0,z=0; profile.Convert2DCoordinate(u,v,out x,out y,out z); return new[] {x,y,z};
         }
+        static double[] ProfileNormal(Part.Profile profile, double[] origin)
+        {
+            var u = Difference(OnProfile(profile, 1, 0), origin);
+            var v = Difference(OnProfile(profile, 0, 1), origin);
+            return new[] { u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0] };
+        }
         public static void RequireCoincidentPlanes(double[] firstRoot,double[] firstNormal,double[] secondRoot,double[] secondNormal)
         {
             // Opposite normals still describe the same plane. Test absolute alignment
@@ -85,16 +91,12 @@ namespace BoltCircleHoles
             if(double.IsNaN(z) || double.IsInfinity(z)) throw new InvalidOperationException("Cannot locate the base Z axis in this profile.");
             return new[]{0.0,0.0,z};
         }
-        static void AddBaseZConstruction(Part.PartDocument part,Part.Profile profile,Part.Hole2d holeCenter,double[] center,double u,double v)
+        static void AddBaseZConstruction(Part.PartDocument part,Part.Profile profile,Part.Hole2d holeCenter,double[] center,double u,double v,double[] origin,double[] normal)
         {
             // Convert through the actual profile basis, not an assumed XY orientation.
             // Tie the hole endpoint by coincidence and fix only the axis endpoint;
             // the native length/angle dimensions can then drive the hole position.
             // Thread selections intentionally bypass this complete construction path.
-            var origin=OnProfile(profile,0,0);
-            var a=Difference(OnProfile(profile,1,0),origin);
-            var b=Difference(OnProfile(profile,0,1),origin);
-            var normal=new[]{a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]};
             var target=BaseZTarget(center,origin,normal);
             double tu=0,tv=0;
             profile.Convert3DCoordinate(target[0],target[1],target[2],out tu,out tv);
@@ -218,7 +220,7 @@ namespace BoltCircleHoles
         }
         public static object Create(Part.PartDocument part, Part.Model model, object support, double[] center, HoleSize size, bool reverse, int totalHoles)
         {
-            // Transaction-like sequence: validate -> create owned support/profile/data
+            // Transaction-like sequence: validate -> create profile/data on the picked support
             // -> cut seed -> group threads or pattern other holes -> verify -> hide aids.
             // Success leaves the document unsaved. Failure removes only objects owned
             // by this attempt, in dependency order; collection baselines detect ambiguous
@@ -251,7 +253,7 @@ namespace BoltCircleHoles
             // Rollback uses these only to verify cascade deletion/ownership, never as
             // instructions to delete arbitrary collection members by index.
             int setCount=part.ProfileSets.Count, planeCount=part.RefPlanes.Count, dataCount=part.HoleDataCollection.Count;
-            Part.RefPlane localPlane = null;
+            Part.RefPlane facePlane = null;
             Part.ProfileSet set = null;
             Part.HoleData data = null;
             Part.Hole hole = null;
@@ -266,23 +268,31 @@ namespace BoltCircleHoles
             {
                 if(previousMode!=Part.ModelingModeConstants.seModelingModeOrdered)
                     RunLog.Call("MODE.ordered",delegate {part.ModelingMode = Part.ModelingModeConstants.seModelingModeOrdered;});
-                object profileSupport = support;
                 var face = support as Geometry.Face;
+                // Ordered Profiles.Add requires a RefPlane. Solid Edge consumes a
+                // local, zero-offset plane as the feature's coincident face support.
+                // A selected reference plane is already usable and belongs to the user.
                 if (face != null)
                 {
-                    // Give each hole an explicit face-linked plane. A command-local plane can
-                    // resolve at the origin when another hole/profile already exists (v0.5 log).
-                    localPlane = RunLog.Call("PLANE.face-linked-explicit-zero-offset",delegate {return part.RefPlanes.AddParallelByDistance(face,0,Part.ReferenceElementConstants.igNormalSide,Local:false);});
-                    Array faceRoot=new double[3],faceNormal=new double[3],planeRoot=new double[3],planeNormal=new double[3];
-                    var surface=(Geometry.Plane)face.Geometry;
-                    surface.GetRootPoint(ref faceRoot);surface.GetNormalVector(ref faceNormal);
-                    localPlane.GetRootPoint(ref planeRoot);localPlane.GetNormal(ref planeNormal);
-                    RunLog.Write("PLANE.verify","face_root_m="+RunLog.Value(faceRoot)+" face_normal="+RunLog.Value(faceNormal)+" plane_root_m="+RunLog.Value(planeRoot)+" plane_normal="+RunLog.Value(planeNormal));
-                    RequireCoincidentPlanes(Vector(faceRoot),Vector(faceNormal),Vector(planeRoot),Vector(planeNormal));
-                    profileSupport = localPlane;
+                    facePlane = RunLog.Call("PROFILE.coincident-face-plane",delegate {
+                        return part.RefPlanes.AddParallelByDistance(face,0,Part.ReferenceElementConstants.igNormalSide,Local:true);
+                    });
+                    if (facePlane.Global) throw new InvalidOperationException("Solid Edge did not provide a local coincident plane for the selected face.");
                 }
                 set = RunLog.Call("PROFILESET.add",delegate {return part.ProfileSets.Add();});
-                var profile = RunLog.Call("PROFILE.add",delegate {return set.Profiles.Add(profileSupport);});
+                var profile = RunLog.Call("PROFILE.add",delegate {return set.Profiles.Add(facePlane ?? support);});
+                var origin = OnProfile(profile,0,0);
+                var normal = ProfileNormal(profile,origin);
+                if (face != null)
+                {
+                    // Check the actual sketch basis. One mapped point alone would also
+                    // pass for a rotated profile intersecting the face at the click.
+                    Array faceRoot=new double[3],faceNormal=new double[3];
+                    var surface=(Geometry.Plane)face.Geometry;
+                    surface.GetRootPoint(ref faceRoot);surface.GetNormalVector(ref faceNormal);
+                    RunLog.Write("PROFILE.verify","face_root_m="+RunLog.Value(faceRoot)+" face_normal="+RunLog.Value(faceNormal)+" profile_origin_m="+RunLog.Value(origin)+" profile_normal="+RunLog.Value(normal));
+                    RequireCoincidentPlanes(Vector(faceRoot),Vector(faceNormal),origin,normal);
+                }
                 double u=0,v=0;
                 profile.Convert3DCoordinate(center[0],center[1],center[2],out u,out v);
                 var projected = OnProfile(profile,u,v);
@@ -290,16 +300,13 @@ namespace BoltCircleHoles
                 RunLog.Write("PROFILE.center","uv_m="+RunLog.Value(new[]{u,v})+" roundtrip_xyz_m="+RunLog.Value(projected)+" error_m="+RunLog.Value(error));
                 if (Dot(error,error)>1e-12) throw new InvalidOperationException("The center did not map onto the Create From support.");
                 var holeCenter=RunLog.Call("PROFILE.Holes2d.Add",delegate {return profile.Holes2d.Add(u,v);});
-                if(size.Thread==null)AddBaseZConstruction(part,profile,holeCenter,center,u,v);
+                if(size.Thread==null)AddBaseZConstruction(part,profile,holeCenter,center,u,v,origin,normal);
                 else
                 {
                     // Profile.End splits disconnected hole centers into separate profiles.
                     // Keep them in one ProfileSet, then use the native multi-profile Hole
                     // grouping operation after creating the seed. This produces one Hole
                     // entry in Pathfinder, not separate Hole features or a circular Pattern.
-                    var origin=OnProfile(profile,0,0);
-                    var a=Difference(OnProfile(profile,1,0),origin);var b=Difference(OnProfile(profile,0,1),origin);
-                    var normal=new[]{a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]};
                     threadCenters=ThreadChart.Centers(center,normal,totalHoles);
                     for(int i=1;i<threadCenters.Length;i++)
                     {
@@ -328,10 +335,8 @@ namespace BoltCircleHoles
                     Array normals = new double[3]; RunLog.Call("FACE.GetNormal",delegate {face.GetNormal(1,ref parameters,ref normals);});
                     var outward = Vector(normals);
                     if (Dot(outward,outward)<1e-16) throw new InvalidOperationException("Cannot determine the face's cutting direction.");
-                    var origin=OnProfile(profile,0,0); var a=Difference(OnProfile(profile,1,0),origin); var b=Difference(OnProfile(profile,0,1),origin);
-                    var positive = new[] {a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]};
-                    RunLog.Write("DIRECTION.normals","face="+RunLog.Value(outward)+" profile_positive="+RunLog.Value(positive)+" dot="+RunLog.Value(Dot(positive,outward)));
-                    side = Dot(positive,outward)>0 ? Part.FeaturePropertyConstants.igLeft : Part.FeaturePropertyConstants.igRight;
+                    RunLog.Write("DIRECTION.normals","face="+RunLog.Value(outward)+" profile_positive="+RunLog.Value(normal)+" dot="+RunLog.Value(Dot(normal,outward)));
+                    side = Dot(normal,outward)>0 ? Part.FeaturePropertyConstants.igLeft : Part.FeaturePropertyConstants.igRight;
                 }
                 if (reverse) side = side==Part.FeaturePropertyConstants.igRight ? Part.FeaturePropertyConstants.igLeft : Part.FeaturePropertyConstants.igRight;
                 RunLog.Write("DIRECTION.chosen",side+" numeric="+(int)side+" reversed="+reverse);
@@ -462,7 +467,6 @@ namespace BoltCircleHoles
                     RunLog.Write("PATTERN.success","Created "+totalHoles+" holes total, including the original hole.");
                 }
                 profile.Visible=false;
-                if(localPlane!=null) localPlane.Visible=false;
                 RunLog.Write("HOLE.success","Created and validated. Part left unsaved.");
                 return threadGroup!=null ? (object)threadGroup : hole;
             }
@@ -479,7 +483,7 @@ namespace BoltCircleHoles
                 if(safe && hole!=null) safe=RemoveOwned("hole",delegate {hole.Delete();},delegate {return model.Holes.Count==holeCount;},cleanup);
                 else if(safe && model.Holes.Count!=holeCount) { cleanup.Add("The hole collection changed without returning a feature handle.");safe=false; }
                 if(safe && set!=null) safe=RemoveOwned("profile set",delegate {set.Delete();},delegate {return part.ProfileSets.Count==setCount;},cleanup);
-                if(safe && localPlane!=null) safe=RemoveOwned("local plane",delegate {localPlane.Delete();},delegate {return part.RefPlanes.Count==planeCount;},cleanup);
+                if(safe && facePlane!=null) safe=RemoveOwned("local plane",delegate {facePlane.Delete();},delegate {return part.RefPlanes.Count==planeCount;},cleanup);
                 if(safe && data!=null) safe=RemoveOwned("hole data",delegate {data.Delete();},delegate {return part.HoleDataCollection.Count==dataCount;},cleanup);
                 RunLog.Write("CLEANUP.complete","verified="+safe+" issues="+String.Join("; ",cleanup));
                 if(cleanup.Count>0) throw new InvalidOperationException(failure.Message+" Partial work may remain. Inspect the part before trying again. Cleanup: "+String.Join("; ",cleanup),failure);
