@@ -206,37 +206,62 @@ internal static class Tests
         home.FindAvailable(sources);
         section.FindAvailable(sources);
         detail.FindAvailable(sources);
-        Check(home.Available.SetEquals(new [] { Phantom }) && detail.Available.Count == 0,
+        Check(home.Available.SetEquals(new [] { otherPart }) && detail.Available.Count == 0,
             "Availability excludes local matches and offers additional occurrences");
-        section.Selected.Add(Reference);
+        section.Selected.Add(local);
         Check(section.Candidates(sources).SequenceEqual(new [] { local }), "Selecting one tag excludes other tags");
-        home.Selected.Add(Phantom);
+        home.Selected.Add(otherPart);
         Check(Engine.Winner(home, home.Candidates(sources).Where(t => t.Key == local.Key)) == local,
             "A selected import cannot displace a local leader");
         home.Selected.Clear();
         section.Selected.Clear();
-        var ordered = workbook.InColumnOrder.ToList();
-        using (var form = new ViewPicker(new List<Engine.ViewPlan> { home, detail, section, other }, ordered, null))
+        var views = new List<Engine.ViewPlan> { home, detail, section, other };
+        local.ParentAssembly = new Engine.Target { Source = home, Key = "sub:1", Rule = Reference,
+            PartName = "chuck.asm:1", ModelFile = @"C:\job\chuck.asm", IsAssembly = true };
+        using (var form = new ViewPicker(views, sources.ToList(), Environment.CurrentDirectory, null))
         {
             var grid = (DataGridView)form.Controls.Find("DrawingViews", true)[0];
             var key = (DataGridView)form.Controls.Find("TagKey", true)[0];
-            Check(grid.Rows.Count == 10 && (string)grid.Rows[4].Cells[0].Value == "Assembly" &&
-                grid.Rows[5].Tag == home && grid.Rows[6].Tag == section && (string)grid.Rows[7].Cells[0].Value == "Details" &&
-                grid.Rows[8].Tag == detail && grid.Rows[9].Tag == other, "Views grouped by sheet even with repeated view indices");
-            Check((string)grid.Rows[5].Cells["%REF"].Value == "Local" && grid.Rows[5].Cells["%UC"] is DataGridViewCheckBoxCell &&
-                !(grid.Rows[9].Cells["%UC"] is DataGridViewCheckBoxCell), "Local, eligible and unavailable tag cells");
-            Check((string)grid.Rows[0].Cells["%UC"].Value == samePart.PartName && (string)grid.Rows[2].Cells["%UC"].Value == otherPart.PartName &&
-                (string)grid.Rows[1].Cells["%UC"].Value == ViewPicker.LeaderOnly, "Each linked occurrence under a reused tag has its own scope");
-            grid.Rows[3].Cells["%UC"].Value = ViewPicker.AllInstances;
+            Check(grid.Rows.Count == 9 && (string)grid.Rows[3].Cells[0].Value == "Assembly" &&
+                grid.Rows[4].Tag == home && grid.Rows[5].Tag == section && (string)grid.Rows[6].Cells[0].Value == "Details" &&
+                grid.Rows[7].Tag == detail && grid.Rows[8].Tag == other, "Views grouped by sheet even with repeated view indices");
+            Check((string)grid.Rows[4].Cells["%REF"].Value == "Local" && grid.Rows[4].Cells["%UC (2)"] is DataGridViewCheckBoxCell &&
+                !(grid.Rows[8].Cells["%UC (2)"] is DataGridViewCheckBoxCell), "Local, eligible and unavailable tag cells");
+            Check((string)grid.Rows[0].Cells["%UC (1)"].Value == samePart.PartName && (string)grid.Rows[0].Cells["%UC (2)"].Value == otherPart.PartName &&
+                (string)grid.Rows[2].Cells["%UC (1)"].Value == ViewPicker.LeaderOnly, "Each duplicated tag gets its own column and scope");
+            grid.Rows[2].Cells["%UC (2)"].Value = ViewPicker.AllInstances;
             Check(otherPart.AllInstances && !samePart.AllInstances && !local.AllInstances, "Scope control is independent for each part");
-            grid.Rows[1].Cells["%REF"].Value = ViewPicker.AllInstances;
-            Check(grid.Rows[8].Cells["%REF"] is DataGridViewCheckBoxCell, "Broader scope permits copying to locally overridden views");
-            grid.Rows[1].Cells["%REF"].Value = ViewPicker.LeaderOnly;
-            Check(!(grid.Rows[8].Cells["%REF"] is DataGridViewCheckBoxCell), "Leader-only restores the original view eligibility");
-            Check(grid.Columns.Cast<DataGridViewColumn>().Skip(1).Select(c => c.HeaderText).SequenceEqual(ordered.Select(r => r.Tag)) &&
-                key.Rows.Cast<DataGridViewRow>().Select(r => (string)r.Cells[1].Value).SequenceEqual(ordered.Select(r => r.KeyText)),
-                "Every configured tag has an ordered column and a key entry even when absent from the drawing");
+            grid.Rows[2].Cells["%REF"].Value = ViewPicker.AllInstances;
+            Check(grid.Rows[7].Cells["%REF"] is DataGridViewCheckBoxCell, "Broader scope permits copying to locally overridden views");
+            grid.Rows[2].Cells["%REF"].Value = ViewPicker.LeaderOnly;
+            Check(!(grid.Rows[7].Cells["%REF"] is DataGridViewCheckBoxCell), "Leader-only restores the original view eligibility");
+            var level = (DataGridViewComboBoxCell)grid.Rows[1].Cells["%REF"];
+            Check((string)level.Value == "Part", "Part is the default target");
+            level.Value = level.Items[1];
+            Check(local.Effective == local.ParentAssembly && grid.Rows[7].Cells["%REF"] is DataGridViewCheckBoxCell,
+                "Subassembly changes target identity and refreshes the other views");
+            Check(key.Rows.Count == 2 && grid.Columns.Count == 4 && key.Rows[0].Cells["Example"].Value is Image &&
+                key.Rows[1].Cells["Example"].Value == null, "Only detected tags and available examples appear in the key");
         }
+        using (var empty = new ViewPicker(views, new List<Engine.Target>(), Environment.CurrentDirectory, null))
+            Check(((DataGridView)empty.Controls.Find("TagKey", true)[0]).Rows.Count == 0, "Empty draft has an empty key");
+        var duplicate = new Engine.Target { Source = detail, Rule = Phantom, Key = otherPart.Key,
+            PartName = otherPart.PartName, ModelFile = otherPart.ModelFile };
+        var detached = new Engine.Target { Rule = Reference, Label = "Sheet 1, callout 4" };
+        detail.Targets.Add(duplicate);
+        var repeated = new List<Engine.Target> { detached, otherPart, duplicate };
+        section.FindAvailable(repeated.Where(t => t.Source != null));
+        section.Selected.Add(duplicate);
+        Check(section.Candidates(repeated).Single() == duplicate, "Identical tag and occurrence retain independent callout selection");
+        using (var form = new ViewPicker(views, repeated, Environment.CurrentDirectory, null))
+        {
+            var grid = (DataGridView)form.Controls.Find("DrawingViews",true)[0];
+            Check((string)grid.Rows[0].Cells["%REF"].Value == "Unresolved leader" &&
+                !(grid.Rows[0].Cells["%REF"] is DataGridViewComboBoxCell) &&
+                grid.Columns["%UC (1)"].Tag == otherPart && grid.Columns["%UC (2)"].Tag == duplicate,
+                "Detached and identical callouts retain separate columns");
+        }
+        Check(workbook.Matches("%UC %REF", "%UC").Count() == 3, "Keep every tag occurrence from the callout fields");
         Check(Reference.KeyText.Contains("VisibleReference") && Phantom.KeyText.Contains("Phantom") &&
             workbook.Match("%HID").KeyText.Contains("behind other parts") && workbook.Match("%NORM").KeyText.Contains("visible edges only"),
             "Key describes the four supplied workbook configurations");
@@ -262,6 +287,27 @@ internal static class Tests
             ModelMembers = new Members { root, secondRoot, alternateRoot } } };
         using (var scope = new ComScope())
         {
+            var inner = first.ImmediateParent;
+            Check(SectionMembers.ContainingAssembly(first, scope) == inner && SectionMembers.ContainingAssembly(inner, scope) == null,
+                "Only the nearest non-root assembly can be selected");
+            string asmFile = @"C:\job\unit.asm";
+            root.ModelMembers[0].FileName = inner.FileName = asmFile;
+            secondRoot.ModelMembers[0].FileName = second.ImmediateParent.FileName = asmFile;
+            string assemblyPosition;
+            string assemblyKey = SectionMembers.OccurrenceKey(inner, scope, out assemblyPosition);
+            var asmTarget = new Engine.Target { Source = plan, Member = inner, PartName = inner.ComponentName, Key = assemblyKey,
+                Position = assemblyPosition, ModelFile = SectionMembers.ModelFile(inner, true), IsAssembly = true,
+                AllInstances = true, Rule = Phantom };
+            var both = SectionMembers.WithInstances(plan, new List<Engine.Target> { asmTarget }, scope, new Report());
+            Check(both.Count == 2 && both.All(t => t.IsAssembly), "All instances matches the subassembly model, across cut roots");
+            var asmSegments = SectionMembers.ForOccurrence(plan.View, inner, scope, true);
+            string skipPosition;
+            var skip = new HashSet<string>(new [] { SectionMembers.OccurrenceKey(first, scope, out skipPosition) });
+            Check(DisplaySettings.Apply(asmSegments, Phantom, skip) && !DisplaySettings.Apply(asmSegments, Phantom, skip) &&
+                inner.ModelMembers[0].VisibleEdgeStyleName == "Phantom" && second.ImmediateParent.ModelMembers[0].VisibleEdgeStyleName == "Phantom" &&
+                first.VisibleEdgeStyleName == "Visible" && second.VisibleEdgeStyleName == "Visible" &&
+                root.ModelMembers[0].ModelMembers[0].VisibleEdgeStyleName == "Visible",
+                "Selected assembly applies through both cut segments, preserves explicit child and outside placement, reruns cleanly");
             string position;
             string key = SectionMembers.OccurrenceKey(first, scope, out position);
             var leader = new Engine.Target { Member = first, Source = plan, Rule = Phantom, Key = key, Position = position, ModelFile = file };

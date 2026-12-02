@@ -5,7 +5,7 @@ using System.Windows.Forms;
 using Hammill.Automation;
 
 [assembly: AssemblyTitle("Part Display")]
-[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyVersion("1.8.0.0")]
 
 namespace PartDisplay
 {
@@ -32,8 +32,8 @@ namespace PartDisplay
                     using (var connection = new SeConnection(2)) // igDraftDocument
                     {
                         var owner = new SolidEdgeWindow((int)connection.Application.hWnd);
-                        report = Engine.Run((object)connection.Document, (views, rules) => {
-                            using (var menu = new ViewPicker(views, rules, windowIcon))
+                        report = Engine.Run((object)connection.Document, (views, tags, folder) => {
+                            using (var menu = new ViewPicker(views, tags, folder, windowIcon))
                                 return menu.ShowDialog(owner) == DialogResult.OK;
                         });
                     }

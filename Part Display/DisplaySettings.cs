@@ -62,17 +62,26 @@ namespace PartDisplay
             }
         }
 
-        private static void ReadLeaves(dynamic member, ComScope scope, List<State> states, int depth)
+        private static void ReadLeaves(dynamic member, ComScope scope, List<State> states, int depth, HashSet<string> excluded)
         {
             if (depth > 64) throw new InvalidOperationException("Invalid part display hierarchy.");
+            if (depth > 0 && excluded != null && excluded.Count > 0)
+            {
+                int kind = member.ComponentType;
+                if (kind == 0 || kind == 1 || kind == 3 || kind == 4 || kind == 6)
+                {
+                    string position;
+                    if (excluded.Contains((string)SectionMembers.OccurrenceKey(member, scope, out position))) return;
+                }
+            }
             dynamic children = scope.Own(member.ModelMembers);
             int count = children == null ? 0 : (int)children.Count;
             if (count == 0) { states.Add(State.Read(member)); return; }
             for (int i = 1; i <= count; i++)
-                ReadLeaves(scope.Own(children.Item(i)), scope, states, depth + 1);
+                ReadLeaves(scope.Own(children.Item(i)), scope, states, depth + 1, excluded);
         }
 
-        internal static bool Apply(IEnumerable<object> occurrences, DisplayRule rule)
+        internal static bool Apply(IEnumerable<object> occurrences, DisplayRule rule, HashSet<string> excluded = null)
         {
             using (var scope = new ComScope())
             {
@@ -83,7 +92,7 @@ namespace PartDisplay
                     // hiding Base, sketches, planes or optional bodies. A blind
                     // DisplayPart=true on its container also turns those on.
                     var leaves = new List<State>();
-                    ReadLeaves(occurrence, scope, leaves, 0);
+                    ReadLeaves(occurrence, scope, leaves, 0, excluded);
                     bool hasBodies = leaves.Any(s => s.Body);
                     bool visible = leaves.Any(s => s.Show && (s.Body || !hasBodies));
                     foreach (State before in leaves)

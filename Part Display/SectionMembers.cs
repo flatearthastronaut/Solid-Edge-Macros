@@ -38,7 +38,21 @@ namespace PartDisplay
             return String.Join("\n", path);
         }
 
-        internal static string ModelFile(dynamic part)
+        internal static object ContainingAssembly(dynamic part, ComScope scope)
+        {
+            dynamic member = scope.Own(part.ImmediateParent);
+            for (int depth = 0; member != null && depth < 64; depth++)
+            {
+                dynamic parent = scope.Own(member.ImmediateParent);
+                if (parent == null) return null; // The drawing's top-level assembly is never a containing subassembly.
+                int kind = member.ComponentType;
+                if (kind == 0 || kind == 3) return member;
+                member = parent;
+            }
+            return null;
+        }
+
+        internal static string ModelFile(dynamic part, bool assembly = false)
         {
             // ModelMember.FileName can be just a basename. ModelNode gives the
             // referenced model path even for library fasteners on a UNC share.
@@ -58,7 +72,7 @@ namespace PartDisplay
                 }
                 if (!FullPath(file)) return null;
                 // A container .asm does not uniquely identify an internal part.
-                if (String.Equals(Path.GetExtension(file), ".asm", StringComparison.OrdinalIgnoreCase)) return null;
+                if (!assembly && String.Equals(Path.GetExtension(file), ".asm", StringComparison.OrdinalIgnoreCase)) return null;
                 try { return Path.GetFullPath(file); }
                 catch (ArgumentException) { return null; }
                 catch (NotSupportedException) { return null; }
@@ -81,6 +95,7 @@ namespace PartDisplay
             if (broad.Count == 0) return direct;
             var all = new List<Engine.Target>(direct);
             var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool matchAssemblies = broad.Any(t => t.IsAssembly);
             dynamic roots = scope.Own(((dynamic)plan.View).ModelMembers);
             int count = roots.Count;
             for (int i = 1; i <= count; i++)
@@ -90,13 +105,13 @@ namespace PartDisplay
                 string position = Position(root);
                 var rules = broad.Where(t => String.Equals(t.Position, position, StringComparison.OrdinalIgnoreCase))
                     .ToLookup(t => t.ModelFile, StringComparer.OrdinalIgnoreCase);
-                if (rules.Count > 0) WalkInstances(root, rules, all, visited, scope, 0, plan.Label, report);
+                if (rules.Count > 0) WalkInstances(root, rules, all, visited, scope, 0, plan.Label, report, matchAssemblies);
             }
             return all;
         }
 
         private static void WalkInstances(dynamic assembly, ILookup<string, Engine.Target> rules, List<Engine.Target> results,
-            HashSet<string> visited, ComScope scope, int depth, string label, Report report)
+            HashSet<string> visited, ComScope scope, int depth, string label, Report report, bool matchAssemblies)
         {
             if (depth >= 64) throw new InvalidOperationException("Invalid assembly occurrence hierarchy.");
             dynamic children = scope.Own(assembly.ModelMembers);
@@ -105,14 +120,15 @@ namespace PartDisplay
             {
                 dynamic child = scope.Own(children.Item(i));
                 int kind = child.ComponentType;
+                bool isAssembly = kind == 0 || kind == 3;
                 if (kind != 1 && kind != 4 && kind != 6)
                 {
                     // Descend through subassemblies and weldment containers, but
                     // stop at a part so its design bodies are never treated as instances.
-                    WalkInstances(child, rules, results, visited, scope, depth + 1, label, report);
-                    continue;
+                    WalkInstances(child, rules, results, visited, scope, depth + 1, label, report, matchAssemblies);
+                    if (!isAssembly || !matchAssemblies) continue;
                 }
-                string file = ModelFile(child);
+                string file = ModelFile(child, isAssembly);
                 if (file == null)
                 {
                     string basename = Path.GetFileName((string)child.FileName);
@@ -128,8 +144,8 @@ namespace PartDisplay
                 if (!visited.Add(key)) continue;
                 string name = child.ComponentName;
                 foreach (Engine.Target source in rules[file])
-                    if (!String.Equals(key, source.Key, StringComparison.OrdinalIgnoreCase))
-                        results.Add(new Engine.Target { Key = key, Member = child, PartName = name, Expanded = true,
+                    if (source.IsAssembly == isAssembly && !String.Equals(key, source.Key, StringComparison.OrdinalIgnoreCase))
+                        results.Add(new Engine.Target { Key = key, Member = child, PartName = name, Expanded = true, IsAssembly = isAssembly,
                             Source = source.Source, Rule = source.Rule, Label = label + ", " + name + " (all instances from " + source.Label + ")" });
             }
         }

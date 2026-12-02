@@ -19,11 +19,13 @@ foreach ($file in (Get-ChildItem -LiteralPath $source -Recurse -File)) {
 # Load a portable copy so the reload test can edit its workbook without
 # interfering with the user's settings or with another running macro.
 $toolFolder = [IO.Directory]::CreateDirectory((Join-Path $trial 'tool')).FullName
-$exe = 'Part Display v1.7.exe'
+$exe = 'Part Display v1.8.exe'
 Copy-Item -LiteralPath (Join-Path $project "Compiled Executables\$exe") -Destination $toolFolder
 $settings = Join-Path $toolFolder 'settings.xlsx'
 Copy-Item -LiteralPath (Join-Path $project 'settings.xlsx') -Destination $settings
+Copy-Item -LiteralPath (Join-Path $project 'REF example.png') -Destination $toolFolder
 $binary = [Reflection.Assembly]::LoadFrom((Join-Path $toolFolder $exe))
+$messageFilter = [Activator]::CreateInstance($binary.GetType('Hammill.Automation.OleMessageFilter'))
 $run = $binary.GetType('PartDisplay.Engine').GetMethod('Run', [Reflection.BindingFlags]'Static,NonPublic')
 Add-Type -Path (Join-Path $PSScriptRoot 'Drive21930Menu.cs') -ReferencedAssemblies System.Windows.Forms,System.Drawing,Accessibility
 $pick = [Drive21930Menu]::Callback($run.GetParameters()[1].ParameterType)
@@ -74,6 +76,16 @@ function Get-Display($document) {
     return $snapshot
 }
 
+function Open-TestDraft($file) {
+    $opened = $app.Documents.Open($file)
+    # Solid Edge can briefly reject automation while laying out a newly opened draft.
+    $deadline = [datetime]::UtcNow.AddSeconds(30)
+    do {
+        try { $app.DoIdle(); $null = $opened.Sheets.Count; return $opened }
+        catch { if ([datetime]::UtcNow -ge $deadline) { throw }; Start-Sleep -Milliseconds 250 }
+    } while ($true)
+}
+
 function Assert-CopiedDisplay($baseline, $actual, [int[]]$selected, [hashtable]$selectedTags = @{}, [switch]$allScrews) {
     if ($actual.Count -ne $baseline.Count) { throw 'The number of display entries changed.' }
     $partTags = @{}
@@ -119,7 +131,7 @@ $path = Join-Path $trial $drawing
 $app = [Runtime.InteropServices.Marshal]::GetActiveObject('SolidEdge.Application')
 $doc = $null
 try {
-    $doc = $app.Documents.Open($path)
+    $doc = Open-TestDraft $path
     $tags = @($doc.Sheets.Item('Sheet1').Balloons | ForEach-Object BalloonText)
     $baseTags = @($tags | Where-Object { $_ -in '%REF','%UC','%HID','%NORM' }).Count
     $before = Get-Display $doc
@@ -169,7 +181,7 @@ try {
     $doc.Save()
     $doc.Close($false)
     $doc = $null
-    $doc = $app.Documents.Open($path)
+    $doc = Open-TestDraft $path
     Test-Run $doc 0 $baseTags
     $after = Get-Display $doc
     if ($after.Count -ne $before.Count) { throw 'The number of display entries changed.' }
@@ -198,6 +210,8 @@ try {
     $part.DisplayAsReference = $false
     $part.DeriveDisplayAsReferenceFromAsm = $true
     Test-Run $doc 1 ($baseTags - 1) ($baseTags + 1)
+    Test-Run $doc -1 -1 ($baseTags + 1) 'Duplicates' ($baseTags + 1)
+    Assert-CopiedDisplay $after (Get-Display $doc) @() @{4='%REF'}
 
     # Exercise UC from an actual section leader as well as the principal-view
     # screw leader. Give each segment a known starting style for this test.
@@ -264,6 +278,7 @@ try {
         try { $stream.SetLength(0); $xml.Save($stream) } finally { $stream.Close() }
     } finally { $zip.Dispose() }
     $sectionNote.BalloonText='%TRIAL'
+    Copy-Item -LiteralPath (Join-Path $toolFolder 'REF example.png') -Destination (Join-Path $toolFolder 'TRIAL example.png')
     Test-Run $doc 2 ($baseTags - 2) ($baseTags + 1) 'Workbook'
     foreach ($leaf in $part.ModelMembers) {
         if ($leaf.VisibleEdgeStyleName -ne 'Dotted') { throw 'The edited UC setting was not reloaded.' }
@@ -281,7 +296,7 @@ try {
     $doc.Close($false)
     $doc = $null
     Copy-Item -LiteralPath (Join-Path $project 'settings.xlsx') -Destination $settings -Force
-    $doc = $app.Documents.Open($path)
+    $doc = Open-TestDraft $path
     Test-Run $doc -1 -1 $baseTags 'Subset' ($baseTags + 2)
     Assert-CopiedDisplay $after (Get-Display $doc) @() @{ 1='%UC'; 4='%REF' }
     Write-Output "Verified only UC in the isometric view and REF in both cut segments of B-B."
@@ -289,7 +304,7 @@ try {
     $doc.Save()
     $doc.Close($false)
     $doc = $null
-    $doc = $app.Documents.Open($path)
+    $doc = Open-TestDraft $path
     Assert-CopiedDisplay $after (Get-Display $doc) @(1,2,3,4)
     Test-Run $doc 0 (4 * $baseTags) $baseTags 'All'
     Write-Output "Verified Select all after reopening, all $($after.Count) display entries, and a repeat run with zero edits."
@@ -302,12 +317,13 @@ try {
     $doc.Save()
     $doc.Close($false)
     $doc = $null
-    $doc = $app.Documents.Open($path)
+    $doc = Open-TestDraft $path
     Assert-CopiedDisplay $onePerView (Get-Display $doc) @() @{ 2='%UC'; 4='%UC' } -allScrews
     Test-Run $doc 0 $instancePairs $baseTags 'Instances'
     Write-Output "Verified all six screws only in the leader view and both B-B cut segments, save/reopen and a no-edit rerun."
     Write-Output $path
 } finally {
-    if ($doc) { $doc.Close($false) }
+    if ($doc) { try { $doc.Close($false) } catch { Write-Warning $_.Exception.Message } }
+    $messageFilter.Dispose()
     Copy-Item -LiteralPath (Join-Path $project 'settings.xlsx') -Destination $settings -Force
 }

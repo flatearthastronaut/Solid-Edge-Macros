@@ -60,14 +60,14 @@ namespace PartDisplay
 
         internal DisplayRule Match(params string[] fields)
         {
-            DisplayRule winner = null;
+            return Matches(fields).OrderByDescending(rule => rule.Column).FirstOrDefault();
+        }
+
+        internal IEnumerable<DisplayRule> Matches(params string[] fields)
+        {
             foreach (string field in fields)
                 foreach (Match hit in tokens.Matches(field ?? ""))
-                {
-                    DisplayRule found = rules[hit.Value];
-                    if (winner == null || found.Column > winner.Column) winner = found;
-                }
-            return winner;
+                    yield return rules[hit.Value];
         }
 
         internal static WorkbookRules Load(string path)

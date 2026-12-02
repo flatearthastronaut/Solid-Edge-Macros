@@ -44,6 +44,9 @@ namespace PartDisplay
             internal object Member;
             internal string Label, Key, PartName, ModelFile, Position;
             internal bool AllInstances, Expanded;
+            internal Target ParentAssembly;
+            internal bool UseAssembly, IsAssembly;
+            internal Target Effective { get { return UseAssembly && ParentAssembly != null ? ParentAssembly : this; } }
             internal ViewPlan Source;
             internal DisplayRule Rule;
         }
@@ -58,30 +61,30 @@ namespace PartDisplay
             public int Index { get; internal set; }
             public string Description { get; internal set; }
             public string Model { get; internal set; }
-            internal readonly HashSet<DisplayRule> Available = new HashSet<DisplayRule>();
-            internal readonly HashSet<DisplayRule> Selected = new HashSet<DisplayRule>();
+            internal readonly HashSet<Target> Available = new HashSet<Target>();
+            internal readonly HashSet<Target> Selected = new HashSet<Target>();
 
             internal void FindAvailable(IEnumerable<Target> sources)
             {
                 // A local leader already decides this occurrence's display. A
                 // checkbox is useful only if another occurrence can receive the tag.
-                var localParts = new HashSet<string>(Targets.Select(t => t.Key), StringComparer.OrdinalIgnoreCase);
+                var localParts = new HashSet<string>(Targets.Select(t => t.Effective.Key), StringComparer.OrdinalIgnoreCase);
                 Available.Clear();
-                Available.UnionWith(sources.Where(t => t.Source != this && (t.AllInstances || !localParts.Contains(t.Key))).Select(t => t.Rule));
+                Available.UnionWith(sources.Where(t => t.Source != this && (t.Effective.AllInstances || !localParts.Contains(t.Effective.Key))));
             }
 
             internal IEnumerable<Target> Candidates(IEnumerable<Target> sources)
             {
-                if (Selected.Count == 0) return Targets;
-                return Targets.Concat(sources.Where(t => t.Source != this && Selected.Contains(t.Rule) && Available.Contains(t.Rule)));
+                return Targets.Concat(sources.Where(t => Selected.Contains(t) && Available.Contains(t))).Select(t => t.Effective);
             }
         }
 
-        internal static Report Run(object draft, Func<List<ViewPlan>, List<DisplayRule>, bool> selectViews)
+        internal static Report Run(object draft, Func<List<ViewPlan>, List<Target>, string, bool> selectViews)
         {
             WorkbookRules rules = WorkbookRules.LoadInstalled();
             var report = new Report { SettingsPath = rules.PathName };
             var views = new List<ViewPlan>();
+            var detected = new List<Target>();
             // Keep model members alive until all callouts are resolved. Updating
             // a parent view can regenerate projected geometry in dependent views.
             using (var owned = new ComScope())
@@ -124,11 +127,17 @@ namespace PartDisplay
                             {
                                 dynamic note = noteScope.Own(notes.Item(i));
                                 if ((int)note.Callout == 0) continue;
-                                DisplayRule rule = rules.Match((string)note.BalloonText, (string)note.BalloonTextLower,
-                                    (string)note.BalloonTextPrefix, (string)note.BalloonTextSuffix);
-                                if (rule == null) continue;
+                                var markers = rules.Matches((string)note.BalloonText, (string)note.BalloonTextLower,
+                                    (string)note.BalloonTextPrefix, (string)note.BalloonTextSuffix).ToList();
+                                if (markers.Count == 0) continue;
                                 report.Tagged++;
-                                Resolve((object)note, rule, i, sheetViews, owned);
+                                foreach (var rule in markers)
+                                {
+                                    var target = new Target { Rule = rule, Label = noteLabel };
+                                    detected.Add(target); // Detached tags still appear in the review, with no selectable destinations.
+                                    try { Resolve((object)note, target, i, sheetViews, owned); }
+                                    catch (Exception error) { report.Issues.Add(noteLabel + " " + rule.Tag + " - " + error.Message); }
+                                }
                             }
                             catch (Exception error) { report.Issues.Add(noteLabel + " - " + error.Message); }
                         }
@@ -142,7 +151,7 @@ namespace PartDisplay
 
                 // The review above only reads the draft. Cancel and the window's
                 // close button exit before any member setters or view updates.
-                if (!selectViews(views, rules.InColumnOrder.ToList())) return null;
+                if (!selectViews(views, detected.OrderBy(t => t.Rule.Column).ToList(), Path.GetDirectoryName(rules.PathName))) return null;
                 var knownStyles = new Dictionary<string,bool>(StringComparer.OrdinalIgnoreCase);
                 foreach (ViewPlan plan in views)
                 {
@@ -230,7 +239,12 @@ namespace PartDisplay
                         using (var segments = new ComScope())
                         {
                             var members = SectionMembers.ForOccurrence(plan.View, target.Member, segments, fromOther);
-                            changed = DisplaySettings.Apply(members, target.Rule);
+                            // Where a selected assembly contains a more specific tagged
+                            // occurrence, leave that entire branch to its own winner.
+                            var excluded = target.IsAssembly ? new HashSet<string>(targets.Where(t =>
+                                t.Key.StartsWith(target.Key + "\n", StringComparison.OrdinalIgnoreCase)).Select(t => t.Key),
+                                StringComparer.OrdinalIgnoreCase) : null;
+                            changed = DisplaySettings.Apply(members, target.Rule, excluded);
                         }
                         if (changed) { plan.Changed = true; report.Changed++; }
                         else report.Already++;
@@ -262,7 +276,7 @@ namespace PartDisplay
             if (!exists) throw new InvalidOperationException("The draft has no edge style named " + name + ".");
         }
 
-        private static void Resolve(object note, DisplayRule rule, int noteIndex, Dictionary<int, ViewPlan> views, ComScope owned)
+        private static void Resolve(object note, Target target, int noteIndex, Dictionary<int, ViewPlan> views, ComScope owned)
         {
             if (!(bool)((dynamic)note).IsTerminatorAttachedToEntity)
                 throw new InvalidOperationException("The leader is detached.");
@@ -286,12 +300,28 @@ namespace PartDisplay
             ViewPlan plan;
             if (!views.TryGetValue((int)view.Index, out plan))
                 throw new InvalidOperationException("The leader's drawing view is unavailable.");
-            string name = member.ComponentName;
+            string location = plan.Label + ", callout " + noteIndex + " - ";
+            SetMember(target, member, plan, location, owned);
+            plan.Targets.Add(target);
+            dynamic parent = SectionMembers.ContainingAssembly(member, owned);
+            if (parent != null)
+            {
+                var assembly = new Target { Rule = target.Rule, IsAssembly = true };
+                SetMember(assembly, parent, plan, location, owned);
+                target.ParentAssembly = assembly;
+            }
+        }
+
+        private static void SetMember(Target target, dynamic member, ViewPlan plan, string location, ComScope owned)
+        {
             string position;
-            string key = SectionMembers.OccurrenceKey(member, owned, out position);
-            plan.Targets.Add(new Target { Member = member, Source = plan, PartName = name, Rule = rule,
-                Key = key, Position = position, ModelFile = SectionMembers.ModelFile(member),
-                Label = plan.Label + ", callout " + noteIndex + " - " + name });
+            target.Key = SectionMembers.OccurrenceKey(member, owned, out position);
+            target.Position = position;
+            target.ModelFile = SectionMembers.ModelFile(member, target.IsAssembly);
+            target.Member = member;
+            target.Source = plan;
+            target.PartName = member.ComponentName;
+            target.Label = location + target.PartName;
         }
 
         internal static object OwningPart(object first, ComScope owned)
