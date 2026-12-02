@@ -1,8 +1,10 @@
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
 using Part=SolidEdge.Part.Interop;
 using SE=SolidEdge.Framework.Interop;
 using Geometry=SolidEdge.Geometry.Interop;
+using Support=SolidEdge.FrameworkSupport.Interop;
 using BoltCircleHoles;
 class VerifyNativeThreads
 {
@@ -34,6 +36,49 @@ class VerifyNativeThreads
         for(int i=1;i<=part.RefPlanes.Count;i++)
             if(part.RefPlanes.Item(i).Global)count++;
         return count;
+    }
+
+    static void VerifyPatternCenter(Part.Pattern pattern)
+    {
+        var layout=pattern.Profile;
+        var definition=layout.CircularPatterns2d.Item(1);
+        object curve=definition.GetGeometry();
+        var arc=curve as Support.Arc2d;
+        double u,v,x,y,z;
+        if(arc!=null)arc.GetCenterPoint(out u,out v);
+        else ((Support.Circle2d)curve).GetCenterPoint(out u,out v);
+        layout.Convert2DCoordinate(u,v,out x,out y,out z);
+        if(Math.Abs(x)+Math.Abs(y)>1e-9)throw new Exception("Pattern center moved off the model Z axis");
+
+        // Read the persisted parents. A fixed center or two coincident coordinates
+        // cannot pass: the center must participate in point-on relations to BOTH axes.
+        bool onX=false,onY=false;
+        var relations=(Support.Relations2d)layout.Relations2d;
+        for(int i=1;i<=relations.Count;i++)
+        {
+            var rel=relations.Item(i);
+            if(rel.Type!=(int)SE.ObjectType.igPointOnRelation2d)continue;
+            int count;
+            rel.GetRelatedObjectCount(out count);
+            bool ownsCenter=false;
+            Support.Line2d line=null;
+            for(int j=1;j<=count;j++)
+            {
+                object item;int key;
+                rel.GetRelatedObject(j,out item,out key);
+                if(Object.ReferenceEquals(item,curve) && key==0)ownsCenter=true;
+                if(item is Support.Line2d)line=(Support.Line2d)item;
+            }
+            if(!ownsCenter || line==null)continue;
+            double sx,sy,ex,ey;
+            line.GetStartPoint(out u,out v);layout.Convert2DCoordinate(u,v,out sx,out sy,out z);
+            line.GetEndPoint(out u,out v);layout.Convert2DCoordinate(u,v,out ex,out ey,out z);
+            onX |= Math.Abs(sy)+Math.Abs(ey)<1e-9 && Math.Abs(ex-sx)>1e-9;
+            onY |= Math.Abs(sx)+Math.Abs(ex)<1e-9 && Math.Abs(ey-sy)>1e-9;
+        }
+        if(!onX || !onY)throw new Exception("Pattern is missing a center relationship to a model axis: X="+onX+" Y="+onY);
+        object desc=null;
+        if(pattern.get_Status(out desc)!=Part.FeatureStatusConstants.igFeatureOK)throw new Exception("Invalid pattern: "+desc);
     }
 
     static void CheckFacePlacement(Part.PartDocument part,Part.Model model)
@@ -79,6 +124,7 @@ class VerifyNativeThreads
     [STAThread] static int Main()
     {
         Part.PartDocument part=null;
+        string scratchPath=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"pattern-center-"+Guid.NewGuid().ToString("N")+".par");
         try
         {
             var app=(SE.Application)Marshal.GetActiveObject("SolidEdge.Application");
@@ -153,9 +199,29 @@ class VerifyNativeThreads
                 throw new Exception("Failed layout did not cleanly roll back");
             Console.WriteLine("PASS ROLLBACK: off-body layout rejected; existing groups and body preserved");
             CheckFacePlacement(part,model);
+            var pattern=model.Patterns.Item(1);
+            VerifyPatternCenter(pattern);
+            // Exercise a real change to the pattern sketch before persisting it.
+            const double testSpacing=Math.PI*.6;
+            pattern.Profile.CircularPatterns2d.Item(1).AngularSpacing=testSpacing;
+            part.Recompute();
+            VerifyPatternCenter(pattern);
+            part.SaveAs(scratchPath);
+            part.Close(false);
+            part=null;
+            part=(Part.PartDocument)app.Documents.Open(scratchPath);
+            pattern=part.Models.Item(1).Patterns.Item(1);
+            VerifyPatternCenter(pattern);
+            if(Math.Abs(pattern.Profile.CircularPatterns2d.Item(1).AngularSpacing-testSpacing)>1e-9)
+                throw new Exception("The pattern spacing edit did not persist");
+            Console.WriteLine("PASS PATTERN: center constrained to both base-plane projections before and after editing, recomputing, saving and reopening");
             return 0;
         }
         catch(Exception ex){Console.WriteLine(ex);return 1;}
-        finally{if(part!=null){part.Close(false);Console.WriteLine("Scratch part closed without saving.");}}
+        finally
+        {
+            if(part!=null)part.Close(false);
+            if(File.Exists(scratchPath))File.Delete(scratchPath);
+        }
     }
 }

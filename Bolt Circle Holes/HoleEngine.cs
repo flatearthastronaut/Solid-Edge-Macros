@@ -126,9 +126,10 @@ namespace BoltCircleHoles
             AddPositionDimensions(part,profile,line,u,v,tu,tv,normal);
             RunLog.Write("CONSTRUCTION.complete","Construction line starts at the hole center and ends at base CSYS Z. Hole endpoint is coincident; axis endpoint is fixed in profile coordinates.");
         }
-        static Part.RefPlane FindBaseRightPlane(Part.PartDocument part)
+        static Part.RefPlane FindBasePlane(Part.PartDocument part,int normalAxis)
         {
-            // Identify the base YZ plane geometrically; never assume a plane index or locale.
+            // Only the three principal planes qualify. Select by their model normal
+            // and offset so a localized name or coincident user plane cannot match.
             for(int i=1;i<=Math.Min(3,part.RefPlanes.Count);i++)
             {
                 var plane=part.RefPlanes.Item(i);
@@ -136,15 +137,15 @@ namespace BoltCircleHoles
                 plane.GetRootPoint(ref root);plane.GetNormal(ref normal);
                 var r=Vector(root);var n=Vector(normal);
                 double length=Math.Sqrt(Dot(n,n));
-                if(length>1e-12 && Math.Abs(n[0])/length>1-1e-8 && Math.Abs(r[0])<1e-6)
+                if(length>1e-12 && Math.Abs(n[normalAxis])/length>1-1e-8 && Math.Abs(r[normalAxis])<1e-6)
                     return plane;
             }
-            throw new InvalidOperationException("Cannot identify the part's base Right (YZ) reference plane.");
+            throw new InvalidOperationException("Cannot identify the base plane normal to the model's "+"XYZ"[normalAxis]+" axis.");
         }
         static void AddPositionDimensions(Part.PartDocument part,Part.Profile profile,Support.Line2d line,
             double u,double v,double tu,double tv,double[] normal)
         {
-            var right=RunLog.Call("DIMENSION.find-Right",delegate {return FindBaseRightPlane(part);});
+            var right=RunLog.Call("DIMENSION.find-Right",delegate {return FindBasePlane(part,0);});
             // ProjectRefPlane supports only orthogonal planes. Do not substitute a free line
             // that merely looks like a reference to the actual Right plane.
             if(Math.Abs(normal[0])/Math.Sqrt(Dot(normal,normal))>1e-8)
@@ -193,17 +194,33 @@ namespace BoltCircleHoles
             if(count<1 || count>999)throw new ArgumentOutOfRangeException("count","Enter a whole number of holes from 1 to 999.");
             return 2*Math.PI/count;
         }
-        static Part.RefPlane FindBaseXYPlane(Part.PartDocument part)
+        static void ConnectPatternCenter(Part.PartDocument part,Part.Profile layout)
         {
-            for(int i=1;i<=Math.Min(3,part.RefPlanes.Count);i++)
+            // Constrain the geometry that actually drives the pattern. In its base
+            // XY sketch, the projected YZ and XZ planes intersect on the model Z axis.
+            if(layout==null || layout.CircularPatterns2d.Count!=1)
+                throw new InvalidOperationException("Cannot identify the new circular pattern's sketch.");
+            var definition=layout.CircularPatterns2d.Item(1);
+            object circle=definition.GetGeometry();
+            if(!(circle is Support.Circle2d) && !(circle is Support.Arc2d))
+                throw new InvalidOperationException("Cannot identify the pattern's center keypoint on geometry "+definition.GeometryType+" ("+RunLog.Value(circle)+").");
+            const int circleCenter=0; // Solid Edge igCircleCenter and igArcCenter.
+            var relations=(Support.Relations2d)layout.Relations2d;
+            for(int axis=0;axis<2;axis++)
             {
-                var plane=part.RefPlanes.Item(i);
-                Array root=new double[3],normal=new double[3];
-                plane.GetRootPoint(ref root);plane.GetNormal(ref normal);
-                var r=Vector(root);var n=Vector(normal);double length=Math.Sqrt(Dot(n,n));
-                if(length>1e-12 && Math.Abs(n[2])/length>1-1e-8 && Math.Abs(r[2])<1e-6)return plane;
+                var reference=layout.ProjectRefPlane(FindBasePlane(part,axis)) as Support.Line2d;
+                if(reference==null)throw new InvalidOperationException("Cannot project the base plane into the circular pattern sketch.");
+                var constraint=relations.AddPointOn(circle,circleCenter,reference);
+                if(constraint==null || constraint.Type!=(int)SolidEdge.Framework.Interop.ObjectType.igPointOnRelation2d)
+                    throw new InvalidOperationException("Solid Edge did not retain the pattern center's point-on relationship.");
             }
-            throw new InvalidOperationException("Cannot identify the base XY plane for a pattern around Z.");
+            double u,v;
+            var arc=circle as Support.Arc2d;
+            if(arc!=null)arc.GetCenterPoint(out u,out v);
+            else ((Support.Circle2d)circle).GetCenterPoint(out u,out v);
+            var center=OnProfile(layout,u,v);
+            if(!(center[0]*center[0]+center[1]*center[1]<=1e-16))
+                throw new InvalidOperationException("The constrained circular pattern center is off the model Z axis.");
         }
         public static double[] A2Center(double[] clicked,double[] normal,double radiusInches)
         {
@@ -441,7 +458,7 @@ namespace BoltCircleHoles
                     // Counterbores and A2 button holes retain the requested editable
                     // native circular pattern. Threads use explicit chart-driven centers
                     // in one Hole group above, without a separate circular Pattern.
-                    var patternPlane=RunLog.Call("PATTERN.base-XY",delegate {return FindBaseXYPlane(part);});
+                    var patternPlane=RunLog.Call("PATTERN.base-XY",delegate {return FindBasePlane(part,2);});
                     Array features=new object[]{hole};Array axisPoint=new double[]{0,0,0};
                     double seedVolume=after.Volume;
                     RunLog.Write("PATTERN.request","total_holes="+totalHoles+" spacing_deg="+RunLog.Value(360.0/totalHoles)+" axis=base Z axis_point_m=[0,0,0]");
@@ -450,6 +467,7 @@ namespace BoltCircleHoles
                         Support.PatternOffsetTypeConstants.sePatternFixedOffset,
                         Part.PatternCurveAnchorSideConstants.sePatternCurveLeftSide,false,
                         Part.PatternTypeConstants.seSmartPattern);});
+                    RunLog.Call("PATTERN.constrain-center-to-base-Z",delegate {ConnectPatternCenter(part,pattern.Profile);});
                     object patternDescription=null;
                     var patternStatus=RunLog.Call("PATTERN.status",delegate {return pattern.get_Status(out patternDescription);});
                     RunLog.Write("PATTERN.status-result",patternStatus+" description="+RunLog.Value(patternDescription));

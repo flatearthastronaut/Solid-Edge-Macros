@@ -1,3 +1,9 @@
+# Bolt Circle Holes v0.22
+
+Run `Compiled Executables\BoltCircleHoles-v0.22.exe` with the supplied `C'bore Chart.xls`. New circular patterns for counterbores and A2 holes constrain the center of the pattern sketch to the part's base Z axis. In that sketch, the center has a native point-on relationship to each of the projected base YZ and XZ planes. You can edit pattern spacing while keeping the center on the axis.
+
+The Solid Edge regression changes the spacing of a three-hole pattern, recomputes the part, saves it, and reopens it. It checks both relationships on the actual pattern geometry and measures the center in model coordinates.
+
 # Bolt Circle Holes v0.21
 
 Run `Compiled Executables\BoltCircleHoles-v0.21.exe` with the supplied `C'bore Chart.xls` beside it. Pick a flat face to use it as the hole feature's coincident plane. The profile stays linked to that face at zero offset, and placement adds no standalone reference plane to Pathfinder. Picking an existing reference plane still uses it directly.
