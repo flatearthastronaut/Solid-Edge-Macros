@@ -5,7 +5,7 @@ using System.Windows.Forms;
 using Hammill.Automation;
 
 [assembly: AssemblyTitle("Part Display")]
-[assembly: AssemblyVersion("1.10.0.0")]
+[assembly: AssemblyVersion("1.11.0.0")]
 
 namespace PartDisplay
 {

@@ -43,8 +43,14 @@ public static class Drive21930Menu
                     foreach (string tag in new[] { "%REF", "%UC", "%HID", "%NORM" })
                         if (!legend.ContainsKey(tag) || String.IsNullOrWhiteSpace(legend[tag].Controls["Description"].Text))
                             throw new Exception("Missing tag or description in the full key: " + tag);
-                    if (((PictureBox)legend["%REF"].Controls["Example"]).Image == null)
-                        throw new Exception("The supplied REF example is missing.");
+                    foreach (string tag in new[] { "%REF", "%UC", "%HID", "%NORM" })
+                        if (!(legend[tag].Controls["Example"] is PictureBox) || ((PictureBox)legend[tag].Controls["Example"]).Image == null)
+                            throw new Exception("The supplied example is missing for " + tag);
+                    if (legend.Count == 4 && (legend["%UC"].Left <= legend["%REF"].Right ||
+                        legend["%UC"].Top != legend["%REF"].Top || legend["%HID"].Top <= legend["%REF"].Bottom ||
+                        legend["%HID"].Left != legend["%REF"].Left || legend["%NORM"].Top != legend["%HID"].Top ||
+                        legend["%NORM"].Left != legend["%UC"].Left))
+                        throw new Exception("Expected REF and UC above HID and NORM.");
                     if (grid.Columns.Count != callouts.Count + 1)
                         throw new Exception("Expected one destination column per detected callout tag.");
                     if (Mode == "Untagged")

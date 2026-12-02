@@ -282,6 +282,7 @@ internal static class Tests
             Check(grid.Columns.Count == 1 && key.Controls.Count == workbook.InColumnOrder.Count(),
                 "Untagged drawing shows the full key and no destination checkboxes");
             Check(((PictureBox)key.Controls["%REF"].Controls["Example"]).Image != null, "The REF example appears even without a REF callout");
+            Check(((PictureBox)key.Controls["%HID"].Controls["Example"]).Image != null, "The supplied HID example appears on an untagged drawing");
         }
         var duplicate = new Engine.Target { Source = detail, Rule = Phantom, Key = otherPart.Key,
             PartName = otherPart.PartName, ModelFile = otherPart.ModelFile };
@@ -312,8 +313,7 @@ internal static class Tests
         var rules = Enumerable.Range(1, 12).Select(i => new DisplayRule { Tag = "%TEST" + i,
             Description = "Show visible and hidden edges, including edges hidden by other parts." }).ToList();
         using (var picture = new Bitmap(90, 140))
-        using (var bold = new Font(SystemFonts.MessageBoxFont, FontStyle.Bold))
-        using (var key = new TagKey(rules, rule => picture, bold, delegate { }))
+        using (var key = new TagKey(rules, rule => picture, SystemFonts.MessageBoxFont, delegate { }))
         {
             foreach (var available in new[] { new Size(780, 360), new Size(1220, 440) })
             {
@@ -324,11 +324,40 @@ internal static class Tests
                 Check(height <= available.Height && entries.Count == rules.Count &&
                     entries.All(entry => key.ClientRectangle.Contains(entry.Bounds) &&
                         entry.Controls.Cast<Control>().All(c => entry.ClientRectangle.Contains(c.Bounds))),
-                    "All 12 example pictures and descriptions fit without scrolling at " + available.Width);
+                    String.Format("All 12 examples and descriptions fit at {0} pixels wide (required {1}, available {2})",
+                        available.Width, height, available.Height));
                 Check(entries.All(entry => entries.All(other => entry == other || !entry.Bounds.IntersectsWith(other.Bounds))) &&
                     entries.All(entry => { var label = entry.Controls["Description"];
                         return label.Height >= label.GetPreferredSize(new Size(label.Width, 0)).Height; }),
                     "Tag key entries do not overlap or clip wrapped descriptions at " + available.Width);
+            }
+        }
+
+        using (var picture = new Bitmap(176, 112))
+        using (var key = new TagKey(rules.Take(4), rule => picture, SystemFonts.MessageBoxFont, delegate { }))
+        {
+            foreach (int width in new[] { 500, 884, 1550 })
+            {
+                key.Size = new Size(width, key.RequiredHeight(width, 340));
+                key.PerformLayout();
+                var cells = key.Controls.Cast<Control>().ToArray();
+                var first = cells[0].Bounds;
+                Check(first.Left == 1 && first.Top == 1 &&
+                    cells[1].Top == first.Top && cells[1].Left == first.Right + 1 &&
+                    cells[2].Left == first.Left && cells[2].Top == first.Bottom + 1 &&
+                    cells[3].Left == cells[1].Left && cells[3].Top == cells[2].Top &&
+                    cells[3].Right == key.Width - 1 && cells[3].Bottom == key.Height - 1,
+                    "Four workbook tags occupy a bordered 2-by-2 grid at width " + width);
+                using (var snapshot = new Bitmap(key.Width, key.Height))
+                {
+                    key.DrawToBitmap(snapshot, key.ClientRectangle);
+                    int line = SystemColors.ControlDark.ToArgb();
+                    Check(snapshot.GetPixel(0, 0).ToArgb() == line &&
+                        snapshot.GetPixel(first.Right, first.Height / 2).ToArgb() == line &&
+                        snapshot.GetPixel(first.Width / 2, first.Bottom).ToArgb() == line &&
+                        snapshot.GetPixel(key.Width - 1, key.Height - 1).ToArgb() == line,
+                        "Shared horizontal and vertical grid lines are visible at width " + width);
+                }
             }
         }
     }

@@ -28,7 +28,7 @@ namespace PartDisplay
             // Use the same workbook snapshot for scanning and for the full reference key.
             var rules = workbook.InColumnOrder.ToList();
             string folder = Path.GetDirectoryName(workbook.PathName);
-            var key = new TagKey(rules, r => ReadExample(folder, r.Tag), bold, ShowExample);
+            var key = new TagKey(rules, r => ReadExample(folder, r.Tag), Font, ShowExample);
             var screen = Screen.FromControl(this).WorkingArea;
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(10) };
