@@ -1,3 +1,11 @@
+# Bolt Circle Holes v0.24
+
+Run `Compiled Executables\BoltCircleHoles-v0.24.exe` with the supplied `C'bore Chart.xls`. New counterbore and A2 circular patterns use Solid Edge's full-circle definition. The occurrence count determines equal spacing over 360 degrees. The pattern center stays on the part's base Z axis, and the reference occurrence follows the original hole.
+
+Each selector shows its hole picture to the left of its label. **Simple Hole** creates one editable, untapped .250-inch diameter hole with .50 inch of full-diameter depth and a 120-degree drill point. Pick the support and center as for a counterbore. The same radial and angular dimensions drive off-axis placement. Quantity stays at one for this preset. Choosing another hole type restores the previous quantity.
+
+Live tests changed a three-hole circle to four holes and checked physical positions and both relationships after saving and reopening the part. They also checked two- and six-hole patterns and redefined a simple hole as a counterbore in place.
+
 # Bolt Circle Holes v0.23
 
 Run `Compiled Executables\BoltCircleHoles-v0.23.exe` with the supplied `C'bore Chart.xls`. New circular patterns for counterbores and A2 holes connect the reference occurrence to the center of the original hole. Moving the original hole updates the reference occurrence and the patterned holes. The pattern center stays on the part's base Z axis, and angular spacing remains editable.

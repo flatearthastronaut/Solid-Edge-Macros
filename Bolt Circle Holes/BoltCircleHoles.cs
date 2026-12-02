@@ -15,7 +15,7 @@ namespace BoltCircleHoles
 {
     public sealed class HoleSize
     {
-        // Shared selection record for all five dropdowns. Linear dimensions are inches,
+        // Shared selection record for the hole dropdowns. Linear dimensions are inches,
         // including metric screw rows; conversion to Solid Edge's meters happens in
         // HoleEngine/ThreadChart. Null Depth/Radius means the source omitted a value,
         // not zero. Unavailable explains why a visible chart entry cannot be created.
@@ -24,8 +24,13 @@ namespace BoltCircleHoles
         public double Drill, Bore;
         public double? Depth, Radius;
         public string Adapter, Unavailable;
-        public bool ButtonHole;
+        public bool ButtonHole, SimpleHole;
         public ThreadSpec Thread;
+        public bool IsCounterbore { get { return !ButtonHole && !SimpleHole && Thread==null; } }
+        public static HoleSize NewSimpleHole()
+        {
+            return new HoleSize { Screw=".250 in dia., .50 in deep", SimpleHole=true, Drill=.250, Depth=.50 };
+        }
         public override string ToString() { return Adapter==null ? Screw : Adapter+ (ButtonHole ? " - Button Hole" : " - Counterbore"); }
     }
 
@@ -101,15 +106,16 @@ namespace BoltCircleHoles
         // custom command -> build geometry. Retain the original document and support
         // throughout; a new active document must not redirect a pending placement.
         readonly ComboBox sizes = new ComboBox(), metricSizes = new ComboBox(), a2Sizes = new ComboBox();
-        readonly ComboBox metricThreads=new ComboBox(), inchThreads=new ComboBox();
+        readonly ComboBox metricThreads=new ComboBox(), inchThreads=new ComboBox(), simpleHoles=new ComboBox();
         readonly HoleSymbol a2Symbol=new HoleSymbol();
         bool updatingSelection;
-        HoleSize SelectedSize {get {return (metricThreads.SelectedItem ?? inchThreads.SelectedItem ?? a2Sizes.SelectedItem ?? metricSizes.SelectedItem ?? sizes.SelectedItem) as HoleSize;}}
+        decimal? previousPatternCount;
+        HoleSize SelectedSize {get {return (simpleHoles.SelectedItem ?? metricThreads.SelectedItem ?? inchThreads.SelectedItem ?? a2Sizes.SelectedItem ?? metricSizes.SelectedItem ?? sizes.SelectedItem) as HoleSize;}}
         readonly NumericUpDown holeCount = new NumericUpDown { Minimum=1, Maximum=999, Value=1, DecimalPlaces=0 };
         readonly Label spacing = new Label();
         readonly Label dimensions = new Label(), status = new Label(), partName = new Label();
         readonly Button pick = new Button(), back = new Button(), six = new Button();
-        readonly CheckBox reverse = new CheckBox { Text = "Reverse cutting direction", Left=24, Top=352, Width=450, Height=26 };
+        readonly CheckBox reverse = new CheckBox { Text = "Reverse cutting direction", Left=24, Top=386, Width=450, Height=26 };
         LogWindow logWindow;
         SE.Application edge;
         Part.PartDocument part;
@@ -127,7 +133,7 @@ namespace BoltCircleHoles
         public MainWindow(bool previewOnly)
         {
             preview = previewOnly;
-            Text = "Bolt Circle Holes v0.23";
+            Text = "Bolt Circle Holes v0.24";
             // The window uses the executable's embedded icon, so copied macros do
             // not depend on an external ICO. Release the owned GDI object on close.
             Icon windowIcon;
@@ -137,7 +143,7 @@ namespace BoltCircleHoles
             Disposed+=delegate {if(windowIcon!=null)windowIcon.Dispose();};
             Font = new Font("Segoe UI", 10);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(510, 574);
+            ClientSize = new Size(510, 608);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -146,60 +152,55 @@ namespace BoltCircleHoles
             partName.SetBounds(24, 46, 460, 26);
             partName.AutoEllipsis = true;
 
-            var sizeLabel = new Label { Text = "Inch C'bores", Left = 24, Top = 86, Width = 128, Height = 26 };
-            sizes.SetBounds(155, 82, 278, 30);
-            sizes.DropDownStyle = ComboBoxStyle.DropDownList;
-                        sizes.SelectedIndexChanged += delegate { SelectSize(sizes); };
-            metricSizes.SetBounds(155,116,278,30);metricSizes.DropDownStyle=ComboBoxStyle.DropDownList;
-            a2Sizes.SetBounds(155,150,278,30);a2Sizes.DropDownStyle=ComboBoxStyle.DropDownList;
-            metricSizes.SelectedIndexChanged+=delegate {SelectSize(metricSizes);};
+            AddHoleRow("Inch C'bores", sizes, new HoleSymbol { Kind="Counterbore" },82);
+            AddHoleRow("Metric C'bores", metricSizes, new HoleSymbol { Kind="Counterbore" },116);
+            AddHoleRow("A2 Holes", a2Sizes, a2Symbol,150);
+            AddHoleRow("Metric Threads", metricThreads, new HoleSymbol { Kind="Thread" },184);
+            AddHoleRow("Inch Threads", inchThreads, new HoleSymbol { Kind="Thread" },218);
+            AddHoleRow("Simple Hole", simpleHoles, new HoleSymbol { Kind="Simple" },252);
+            // Choosing the already-highlighted metric size also exits an A2 preset.
             metricSizes.SelectionChangeCommitted+=delegate {SelectSize(metricSizes);};
-            a2Sizes.SelectedIndexChanged+=delegate {SelectSize(a2Sizes);};
-            Controls.AddRange(new Control[]{metricSizes,a2Sizes,
-                new Label {Text="Metric C'bores",Left=24,Top=120,Width=128,Height=26},
-                new Label {Text="A2 Holes",Left=24,Top=154,Width=110,Height=26}});
-            foreach(var list in new[]{metricThreads,inchThreads})
-            {
-                list.DropDownStyle=ComboBoxStyle.DropDownList;
-                var selectedList=list;
-                list.SelectedIndexChanged+=delegate {SelectSize(selectedList);};
-            }
-            metricThreads.SetBounds(155,184,278,30);inchThreads.SetBounds(155,218,278,30);
-            Controls.AddRange(new Control[]{metricThreads,inchThreads,
-                new Label {Text="Metric Threads",Left=24,Top=188,Width=128,Height=26},
-                new Label {Text="Inch Threads",Left=24,Top=222,Width=128,Height=26}});
-            a2Symbol.SetBounds(441,150,42,28);a2Symbol.Kind="Counterbore";
-            Controls.AddRange(new Control[]{a2Symbol,
-                new HoleSymbol {Left=441,Top=82,Kind="Counterbore"},
-                new HoleSymbol {Left=441,Top=116,Kind="Counterbore"},
-                new HoleSymbol {Left=441,Top=184,Kind="Thread"},
-                new HoleSymbol {Left=441,Top=218,Kind="Thread"}});
-            dimensions.SetBounds(24, 260, 455, 86);
-            var countLabel=new Label {Text="Number of holes",Left=24,Top=386,Width=155,Height=26};
-            holeCount.SetBounds(185,383,100,30);
-            six.SetBounds(295,383,42,28);six.Text="6";six.AccessibleName="Set quantity to six";
+            dimensions.SetBounds(24, 294, 455, 86);
+            var countLabel=new Label {Text="Number of holes",Left=24,Top=420,Width=155,Height=26};
+            holeCount.SetBounds(185,417,100,30);
+            six.SetBounds(295,417,42,28);six.Text="6";six.AccessibleName="Set quantity to six";
             six.Click+=delegate {holeCount.Value=6;};Controls.Add(six);
-            spacing.SetBounds(24,418,455,28);
+            spacing.SetBounds(24,452,455,28);
             holeCount.ValueChanged+=delegate {UpdateSpacing();};
             UpdateSpacing();
             Controls.AddRange(new Control[]{countLabel,holeCount,spacing});
-            status.SetBounds(24, 450, 455, 62);
-            pick.SetBounds(286, 522, 195, 36);
+            status.SetBounds(24, 484, 455, 62);
+            pick.SetBounds(286, 556, 195, 36);
             pick.Text = "Select face / plane";
             pick.Click += delegate { BeginPick(); };
-            back.SetBounds(24, 522, 126, 36);
+            back.SetBounds(24, 556, 126, 36);
             back.Text = "Close";
             back.Click += delegate { if (picking || selectedSupport != null) Reset(); else Close(); };
-            var logButton=new Button {Text="View log",Left=165,Top=522,Width=105,Height=36};
+            var logButton=new Button {Text="View log",Left=165,Top=556,Width=105,Height=36};
             logButton.Click+=delegate
             {
                 if(logWindow==null || logWindow.IsDisposed) logWindow=new LogWindow();
                 logWindow.Show(this);logWindow.BringToFront();
             };
             Controls.Add(logButton);
-            Controls.AddRange(new Control[] { title, partName, sizeLabel, sizes, dimensions, reverse, status, pick, back });
+            Controls.AddRange(new Control[] { title, partName, dimensions, reverse, status, pick, back });
             Shown += delegate { Initialize(); };
             FormClosing += delegate { RunLog.Write("UI.close","Closing macro");closing = true; StopPick(); };
+        }
+        void AddHoleRow(string label,ComboBox selector,HoleSymbol picture,int top)
+        {
+            picture.SetBounds(24,top,42,28);
+            var caption=new Label { Text=label,Left=76,Top=top+4,Width=125,Height=26 };
+            selector.SetBounds(205,top,278,30);
+            selector.AccessibleName=label;
+            selector.DropDownStyle=ComboBoxStyle.DropDownList;
+            selector.SelectedIndexChanged+=delegate {SelectSize(selector);};
+            Controls.AddRange(new Control[]{picture,caption,selector});
+        }
+        void SetSelectorsEnabled(bool enabled)
+        {
+            sizes.Enabled=metricSizes.Enabled=a2Sizes.Enabled=metricThreads.Enabled=inchThreads.Enabled=simpleHoles.Enabled=enabled;
+            six.Enabled=holeCount.Enabled=enabled && !previousPatternCount.HasValue;
         }
         void UpdateSpacing()
         {
@@ -228,13 +229,14 @@ namespace BoltCircleHoles
                 foreach(var size in A2Chart.Load(chart))a2Sizes.Items.Add(size);
                 foreach(var size in ThreadChart.Load(true))metricThreads.Items.Add(size);
                 foreach(var size in ThreadChart.Load(false))inchThreads.Items.Add(size);
+                simpleHoles.Items.Add(HoleSize.NewSimpleHole());
                 RunLog.Write("CHART.loaded","rows="+(sizes.Items.Count+metricSizes.Items.Count)+" last_write_utc="+File.GetLastWriteTimeUtc(chartPath).ToString("o"));
                 sizes.SelectedIndex = -1;
                 pick.Enabled = false;
-                status.Text = "Select a screw size, then choose its Create From face or plane.";
+                status.Text = "Select a hole, then choose its Create From face or plane.";
                 if(RunLog.WriteFailure!=null) status.Text="Run log could not be written: "+RunLog.WriteFailure;
             }
-            catch (Exception ex) { Fail(ex); sizes.Enabled = metricSizes.Enabled = a2Sizes.Enabled = metricThreads.Enabled = inchThreads.Enabled = six.Enabled = pick.Enabled = false; }
+            catch (Exception ex) { Fail(ex); SetSelectorsEnabled(false); pick.Enabled=false; }
         }
         void SelectSize(ComboBox changed)
         {
@@ -246,7 +248,7 @@ namespace BoltCircleHoles
             updatingSelection=true;
             try
             {
-                foreach(var list in new[]{sizes,metricSizes,a2Sizes,metricThreads,inchThreads})
+                foreach(var list in new[]{sizes,metricSizes,a2Sizes,metricThreads,inchThreads,simpleHoles})
                     if(list!=changed)list.SelectedIndex=-1;
                 if(changed==a2Sizes)
                 {
@@ -256,6 +258,19 @@ namespace BoltCircleHoles
                 }
             }
             finally{updatingSelection=false;}
+            // The single-hole preset always shows one. Restore the user's pattern
+            // quantity when they return to one of the other selectors.
+            if(simpleHoles.SelectedIndex>=0 && !previousPatternCount.HasValue)
+            {
+                previousPatternCount=holeCount.Value;
+                holeCount.Value=1;
+            }
+            else if(simpleHoles.SelectedIndex<0 && previousPatternCount.HasValue)
+            {
+                holeCount.Value=previousPatternCount.Value;
+                previousPatternCount=null;
+            }
+            SetSelectorsEnabled(true);
             UpdateSize();
         }
         void UpdateSize()
@@ -264,6 +279,13 @@ namespace BoltCircleHoles
             a2Symbol.Kind=size!=null && size.ButtonHole ? "Button" : "Counterbore";
             pick.Enabled = size != null && size.Depth.HasValue && size.Unavailable==null;
             if (size == null) {dimensions.Text="";return;}
+            if(size.SimpleHole)
+            {
+                dimensions.Text="Simple blind hole, 120-degree drill point\r\nDiameter  .250 in     Depth to full diameter  .50 in";
+                status.ForeColor=SystemColors.ControlText;
+                status.Text="Select the face or plane, then click the hole center.";
+                return;
+            }
             RunLog.Write("SIZE.selected","screw="+size.Screw+" drill_in="+RunLog.Value(size.Drill)+" cbore_in="+RunLog.Value(size.Bore)+" depth_in="+RunLog.Value(size.Depth));
             dimensions.Text = "Drill dia.  " + Format(size.Drill) + "     Counterbore dia.  " + Format(size.Bore) +
                 "\r\nCounterbore depth  " + (size.Depth.HasValue ? Format(size.Depth.Value) : "Not specified in chart");
@@ -322,13 +344,13 @@ namespace BoltCircleHoles
                 mouse.ClearLocateFilter();
                 mouse.AddToLocateFilter(30); // seLocateRefPlane
                 mouse.AddToLocateFilter(32); // seLocateFace; reject nonplanar geometry below.
-                sizes.Enabled = metricSizes.Enabled = a2Sizes.Enabled = metricThreads.Enabled = inchThreads.Enabled = six.Enabled = holeCount.Enabled = false;
+                SetSelectorsEnabled(false);
                 pick.Enabled = false;
                 back.Text = "Back";
                 status.ForeColor = SystemColors.ControlText;
                 status.Text = "Click a flat face or reference plane in Solid Edge for the hole's Create From support.\r\nRight-click to cancel selection.";
             }
-            catch (Exception ex) { StopPick(); sizes.Enabled = metricSizes.Enabled = a2Sizes.Enabled = metricThreads.Enabled = inchThreads.Enabled = six.Enabled = holeCount.Enabled = true; pick.Enabled = SelectedSize != null; Fail(ex); }
+            catch (Exception ex) { StopPick(); SetSelectorsEnabled(true); pick.Enabled = SelectedSize != null; Fail(ex); }
         }
         void Queue(Action action)
         {
@@ -372,11 +394,11 @@ namespace BoltCircleHoles
                             HoleEngine.Create(part,selectedModel,selectedSupport,center,SelectedSize,reverse.Checked,(int)holeCount.Value);
                             selectedSupport = null;
                             status.ForeColor = Color.DarkGreen;
-                            status.Text = SelectedSize.Thread!=null ? holeCount.Value+" threaded holes created in one Hole feature. No dimensions.\r\nThe part has not been saved." : (holeCount.Value==1 ? "Hole created." : holeCount.Value+" holes created in a circular pattern.")+(SelectedSize.ButtonHole ? " Blind depth: "+Format(SelectedSize.Depth.Value) : " Drill: Through All.")+"\r\nThe part has not been saved.";
+                            status.Text = SelectedSize.Thread!=null ? holeCount.Value+" threaded holes created in one Hole feature. No dimensions.\r\nThe part has not been saved." : (holeCount.Value==1 ? "Hole created." : holeCount.Value+" holes created in a circular pattern.")+(SelectedSize.IsCounterbore ? " Drill: Through All." : " Blind depth: "+Format(SelectedSize.Depth.Value))+"\r\nThe part has not been saved.";
                             pick.Text = "Create another";
                             back.Text = "Close";
                         }
-                        finally { pick.Enabled = back.Enabled = reverse.Enabled = sizes.Enabled = metricSizes.Enabled = a2Sizes.Enabled = metricThreads.Enabled = inchThreads.Enabled = six.Enabled = holeCount.Enabled = true; }
+                        finally { pick.Enabled = back.Enabled = reverse.Enabled = true; SetSelectorsEnabled(true); }
                         return;
                     }
                     var plane = graphic as Part.RefPlane;
@@ -422,7 +444,7 @@ namespace BoltCircleHoles
                     awaitingCenter=true;
                     mouse.PathfinderLocate=false;
                     status.ForeColor = SystemColors.ControlText;
-                    status.Text = "Create From: " + name + "\r\nClick on this support to place the first hole (A2: click sets angle; chart sets radius). Right-click to cancel.";
+                    status.Text = "Create From: " + name + "\r\n"+(SelectedSize.Adapter!=null ? "Click to set the angle at the A2 chart radius." : "Click on this support to place the hole center.")+" Right-click to cancel.";
                     back.Text = "Cancel";
                 }
                 catch (Exception ex) { Fail(ex); }
@@ -482,7 +504,7 @@ namespace BoltCircleHoles
         void Reset()
         {
             StopPick(); selectedSupport = null; selectedModel=null;
-            sizes.Enabled = metricSizes.Enabled = a2Sizes.Enabled = metricThreads.Enabled = inchThreads.Enabled = six.Enabled = holeCount.Enabled = true;
+            SetSelectorsEnabled(true);
             pick.Text = "Select face / plane";
             back.Text = "Close";
             UpdateSize();
@@ -548,7 +570,7 @@ namespace BoltCircleHoles
             using (var mutex = new System.Threading.Mutex(true, "Local\\SolidEdgeBoltCircleHoles", out first))
             {
                 if (!first) { MessageBox.Show("Bolt Circle Holes is already open."); return 1; }
-                RunLog.Write("SESSION.start","version=0.23 exe="+typeof(Program).Assembly.Location+" 64bit="+Environment.Is64BitProcess+" CLR="+Environment.Version);
+                RunLog.Write("SESSION.start","version=0.24 exe="+typeof(Program).Assembly.Location+" 64bit="+Environment.Is64BitProcess+" CLR="+Environment.Version);
                 IMessageFilter previous;
                 var filter = new BusyFilter();
                 BusyFilter.CoRegisterMessageFilter(filter, out previous);

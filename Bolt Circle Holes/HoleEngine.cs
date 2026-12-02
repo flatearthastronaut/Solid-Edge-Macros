@@ -19,11 +19,11 @@ namespace BoltCircleHoles
             if(size!=null && size.Unavailable!=null)throw new InvalidOperationException(size.Unavailable);
             if (size == null || !size.Depth.HasValue)
                 throw new InvalidOperationException("This screw size has no counterbore depth in the chart. Enter its depth in C'bore Chart.xls and restart the macro.");
-            double[] values = { size.Drill * 0.0254, (size.ButtonHole || size.Thread!=null ? size.Drill : size.Bore) * 0.0254, size.Depth.Value * 0.0254 };
+            double[] values = { size.Drill * 0.0254, (size.IsCounterbore ? size.Bore : size.Drill) * 0.0254, size.Depth.Value * 0.0254 };
             foreach (double value in values)
                 if (double.IsNaN(value) || double.IsInfinity(value) || value <= 0)
                     throw new InvalidOperationException("All hole dimensions must be positive finite values.");
-            if (!size.ButtonHole && size.Thread==null && values[1] <= values[0]) throw new InvalidOperationException("The counterbore diameter must exceed the drill diameter.");
+            if (size.IsCounterbore && values[1] <= values[0]) throw new InvalidOperationException("The counterbore diameter must exceed the drill diameter.");
             if(size.Thread!=null && (size.Thread.FullDepthInches<=0 || size.Thread.FullDepthInches>=size.Depth.Value))
                 throw new InvalidOperationException("Thread depth must be positive and shorter than drill shoulder depth.");
             return values;
@@ -226,14 +226,18 @@ namespace BoltCircleHoles
             double cu,cv,su,sv;
             layout.Convert3DCoordinate(0,0,0,out cu,out cv);
             layout.Convert3DCoordinate(seedCenter[0],seedCenter[1],seedCenter[2],out su,out sv);
-            // A full-circle sketch locks the step to 2*pi/count on recompute.
-            // The arc spans the first through last hole, leaving spacing editable.
-            var definition=layout.CircularPatterns2d.AddByArc(cu,cv,su,sv,(count-1)*spacing,
+            // Solid Edge owns the full turn. Changing the count redistributes the
+            // occurrences while keeping the same reference point and center axis.
+            var definition=layout.CircularPatterns2d.AddByCircle(cu,cv,su,sv,
                 Support.Geom2dOrientationConstants.igGeom2dOrientCounterClockwise,
-                Support.PatternOffsetTypeConstants.sePatternFixedOffset,count,spacing);
+                Support.PatternOffsetTypeConstants.sePatternFitOffset,count,spacing);
             var arc=definition.GetGeometry() as Support.Arc2d;
             if(arc==null || definition.ReferenceOccurrence!=0)
                 throw new InvalidOperationException("Cannot identify the reference occurrence on the new circular pattern.");
+            // The sketch API exposes the full circle as an arc with a tiny seam
+            // at its reference occurrence, including after a save and reopen.
+            if(!(Math.Abs(Math.Abs(arc.SweepAngle)-2*Math.PI)<=1e-5))
+                throw new InvalidOperationException("Solid Edge did not retain a full-circle pattern.");
             const int arcCenter=0; // igArcCenter.
             var relations=(Support.Relations2d)layout.Relations2d;
             for(int axis=0;axis<2;axis++)
@@ -304,6 +308,9 @@ namespace BoltCircleHoles
                 RunLog.Write("A2.center","adapter="+size.Adapter+" radius_in="+RunLog.Value(size.Radius)+
                     " clicked_m="+RunLog.Value(clicked)+" resolved_m="+RunLog.Value(center));
             }
+            // Simple Hole is a single editable feature, even if a caller retained
+            // a pattern quantity from a previous selection.
+            if(size!=null && size.SimpleHole)totalHoles=1;
             double angularSpacing=PatternSpacing(totalHoles);
             if(totalHoles>1 && center[0]*center[0]+center[1]*center[1]<1e-16) throw new InvalidOperationException("Choose a hole center away from the Z axis for a circular pattern.");
             double[] dims = Dimensions(size);
@@ -406,7 +413,7 @@ namespace BoltCircleHoles
                 }
                 if (reverse) side = side==Part.FeaturePropertyConstants.igRight ? Part.FeaturePropertyConstants.igLeft : Part.FeaturePropertyConstants.igRight;
                 RunLog.Write("DIRECTION.chosen",side+" numeric="+(int)side+" reversed="+reverse);
-                var expectedType=size.ButtonHole || size.Thread!=null ? Part.FeaturePropertyConstants.igRegularHole : Part.FeaturePropertyConstants.igCounterboreHole;
+                var expectedType=size.IsCounterbore ? Part.FeaturePropertyConstants.igCounterboreHole : Part.FeaturePropertyConstants.igRegularHole;
                 var expectedTreatment=size.Thread!=null ? Part.FeaturePropertyConstants.igTappedHole : Part.FeaturePropertyConstants.igNone;
                 if(size.Thread!=null)
                 {
@@ -414,9 +421,8 @@ namespace BoltCircleHoles
                     RunLog.Call("HOLEDATA.thread-configure",delegate {ThreadChart.Configure(data,size);});
                     dims[0]=data.HoleDiameter; // Native nominal thread diameter; tap-drill option controls cutting size.
                 }
-                else
-                if(size.ButtonHole)
-                    data=RunLog.Call("HOLEDATA.button",delegate {return part.HoleDataCollection.Add(expectedType,dims[0],
+                else if(!size.IsCounterbore)
+                    data=RunLog.Call("HOLEDATA.blind-drill",delegate {return part.HoleDataCollection.Add(expectedType,dims[0],
                         BottomAngle:120.0,VBottomDimType:Part.FeaturePropertyConstants.igVBottomDimToFlat,TreatmentType:Part.FeaturePropertyConstants.igNone,IgnoreSavedDefaultValues:true);});
                 else
                 data=RunLog.Call("HOLEDATA.add",delegate {return part.HoleDataCollection.Add(Part.FeaturePropertyConstants.igCounterboreHole,dims[0],
@@ -426,11 +432,11 @@ namespace BoltCircleHoles
                     TreatmentType:Part.FeaturePropertyConstants.igNone,
                     CounterboreProfileLocationType:Part.FeaturePropertyConstants.igCounterboreProfileIsAtTop,
                     IgnoreSavedDefaultValues:true);});
-                if(size.ButtonHole || size.Thread!=null) RunLog.Write("HOLEDATA.readback","type="+data.HoleType+" treatment="+data.TreatmentType+" diameter_m="+RunLog.Value(data.HoleDiameter));
+                if(!size.IsCounterbore) RunLog.Write("HOLEDATA.readback","type="+data.HoleType+" treatment="+data.TreatmentType+" diameter_m="+RunLog.Value(data.HoleDiameter));
                 else RunLog.Write("HOLEDATA.readback","type="+data.HoleType+" treatment="+data.TreatmentType+" treatment_numeric="+(int)data.TreatmentType+" drill_m="+RunLog.Value(data.HoleDiameter)+" cbore_m="+RunLog.Value(data.CounterboreDiameter)+" depth_m="+RunLog.Value(data.CounterboreDepth)+" profile_location="+data.CounterboreProfileLocationType);
                 if(data.HoleType!=expectedType || data.TreatmentType!=expectedTreatment)
                     throw new InvalidOperationException("Solid Edge did not retain the requested hole type/treatment settings. See HOLEDATA.readback in the log.");
-                if(size.ButtonHole || size.Thread!=null) hole=RunLog.Call(size.Thread!=null ? "HOLE.AddFinite.threads" : "HOLE.AddFinite.button",delegate {return model.Holes.AddFinite(profile,side,dims[2],data);});
+                if(!size.IsCounterbore) hole=RunLog.Call("HOLE.AddFinite",delegate {return model.Holes.AddFinite(profile,side,dims[2],data);});
                 else hole=RunLog.Call("HOLE.AddThroughAll",delegate {return model.Holes.AddThroughAll(profile,side,data);});
                 object description=null;
                 var featureStatus=RunLog.Call("HOLE.get_Status",delegate {return hole.get_Status(out description);});
@@ -445,15 +451,15 @@ namespace BoltCircleHoles
                 if (!after.IsSolid || after.Volume<=0 || before-after.Volume<=Math.Max(1e-16,before*1e-10))
                     throw new InvalidOperationException("The hole did not remove material from a valid solid. Try reversing direction or choosing another center.");
                 var actual=(Part.HoleData)hole.HoleData;
-                if(size.ButtonHole || size.Thread!=null) RunLog.Write("HOLE.readback","diameter_m="+RunLog.Value(actual.HoleDiameter));
+                if(!size.IsCounterbore) RunLog.Write("HOLE.readback","diameter_m="+RunLog.Value(actual.HoleDiameter));
                 else RunLog.Write("HOLE.readback","drill_m="+RunLog.Value(actual.HoleDiameter)+" cbore_m="+RunLog.Value(actual.CounterboreDiameter)+" depth_m="+RunLog.Value(actual.CounterboreDepth));
-                if (Math.Abs(actual.HoleDiameter-dims[0])>1e-9 || (!size.ButtonHole && size.Thread==null && (Math.Abs(actual.CounterboreDiameter-dims[1])>1e-9 || Math.Abs(actual.CounterboreDepth-dims[2])>1e-9)))
+                if (Math.Abs(actual.HoleDiameter-dims[0])>1e-9 || (size.IsCounterbore && (Math.Abs(actual.CounterboreDiameter-dims[1])>1e-9 || Math.Abs(actual.CounterboreDepth-dims[2])>1e-9)))
                     throw new InvalidOperationException("The created hole dimensions do not match the chart.");
-                if(size.ButtonHole)
+                if(size.ButtonHole || size.SimpleHole)
                 {
-                    RunLog.Write("HOLE.button-readback","extent="+hole.ExtentType+" depth_m="+RunLog.Value(hole.Depth)+" bottom_angle="+RunLog.Value(actual.BottomAngle));
+                    RunLog.Write("HOLE.blind-drill-readback","extent="+hole.ExtentType+" depth_m="+RunLog.Value(hole.Depth)+" bottom_angle="+RunLog.Value(actual.BottomAngle));
                     if(hole.ExtentType!=Part.FeaturePropertyConstants.igFinite || Math.Abs(hole.Depth-dims[2])>1e-9 || Math.Abs(actual.BottomAngle-120.0)>1e-9)
-                        throw new InvalidOperationException("The button-hole blind depth or 120-degree V bottom does not match the chart settings.");
+                        throw new InvalidOperationException("The blind-hole depth or 120-degree drill point does not match the selected preset.");
                 }
                 if(size.Thread!=null)
                 {
@@ -516,8 +522,7 @@ namespace BoltCircleHoles
                     layoutSet=RunLog.Call("PATTERN.profile-set",delegate {return part.ProfileSets.Add();});
                     var layout=layoutSet.Profiles.Add(patternPlane);
                     RunLog.Call("PATTERN.define",delegate {DefinePattern(part,layout,seedRim,center,totalHoles,angularSpacing);});
-                    // Patterns.Add consumes the angular layout directly, as in the
-                    // SDK example. It is an open pattern arc, not a closed solid profile.
+                    // Patterns.Add consumes the linked full-circle layout directly.
                     pattern=RunLog.Call("PATTERN.Add",delegate {return model.Patterns.Add(1,ref features,layout,Part.PatternTypeConstants.seSmartPattern);});
                     layout.Visible=false;
                     object patternDescription=null;

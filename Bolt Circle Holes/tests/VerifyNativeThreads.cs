@@ -44,6 +44,8 @@ class VerifyNativeThreads
         var definition=layout.CircularPatterns2d.Item(1);
         object curve=definition.GetGeometry();
         var arc=curve as Support.Arc2d;
+        if(arc!=null && Math.Abs(Math.Abs(arc.SweepAngle)-2*Math.PI)>1e-5)
+            throw new Exception("Expected a full-circle pattern sweep; actual radians: "+arc.SweepAngle);
         double u,v,x,y,z;
         if(arc!=null)arc.GetCenterPoint(out u,out v);
         else ((Support.Circle2d)curve).GetCenterPoint(out u,out v);
@@ -184,6 +186,55 @@ class VerifyNativeThreads
         Console.WriteLine("PASS BUTTON: verified seed link, axis link and every machined entry in two- and six-hole A2 patterns");
     }
 
+    static void CheckSimpleHole(Part.PartDocument part,Part.Model model)
+    {
+        int holes=model.Holes.Count,patterns=model.Patterns.Count,groups=model.UserDefinedPatterns.Count;
+        int planes=GlobalPlaneCount(part),geometries=model.HoleGeometries.Count;
+        double z;
+        var face=EndFace(model,true,out z);
+        var pick=new[]{.018,-.014,z};
+        // Use a stale quantity of six to exercise the engine guard independently of the UI.
+        var hole=(Part.Hole)HoleEngine.Create(part,model,face,pick,HoleSize.NewSimpleHole(),false,6);
+        if(model.Holes.Count!=holes+1 || model.HoleGeometries.Count!=geometries+1 ||
+            model.Patterns.Count!=patterns || model.UserDefinedPatterns.Count!=groups || GlobalPlaneCount(part)!=planes)
+            throw new Exception("Simple hole did not create exactly one independent hole on the selected face");
+        var data=(Part.HoleData)hole.HoleData;
+        if(hole.ExtentType!=Part.FeaturePropertyConstants.igFinite || data.HoleType!=Part.FeaturePropertyConstants.igRegularHole ||
+            data.TreatmentType!=Part.FeaturePropertyConstants.igNone || data.VBottomDimType!=Part.FeaturePropertyConstants.igVBottomDimToFlat ||
+            Math.Abs(data.HoleDiameter-.250*.0254)>1e-9 || Math.Abs(hole.Depth-.50*.0254)>1e-9)
+            throw new Exception("Incorrect simple-hole diameter, depth or type");
+        var delta=HoleEngine.Difference(SeedPosition(hole),pick);
+        var dims=(Support.Dimensions)((Part.Profile)hole.Profile).Dimensions;
+        double radius=Math.Sqrt(pick[0]*pick[0]+pick[1]*pick[1]);
+        double angle=Math.Atan2(Math.Abs(pick[0]),Math.Abs(pick[1]));
+        bool drivesRadius=false,drivesAngle=false;
+        // Solid Edge may also expose automatic Hole dimensions through this collection.
+        // Check the two actual placement measurements independent of ordering.
+        for(int i=1;i<=dims.Count;i++)
+        {
+            var dim=dims.Item(i);
+            if(!dim.Constraint)continue;
+            drivesRadius |= Math.Abs(dim.Value-radius)<1e-8;
+            drivesAngle |= Math.Abs(dim.Value-angle)<1e-8;
+        }
+        if(HoleEngine.Dot(delta,delta)>1e-16 || !drivesRadius || !drivesAngle)
+            throw new Exception("Simple hole placement mismatch: delta="+String.Join(", ",delta)+" driving radius="+drivesRadius+" angle="+drivesAngle);
+        MoveOriginalHole(part,hole);
+        var before=SeedPosition(hole);
+        // Redefine the same feature as a counterbore, just as the user intends.
+        hole.HoleData=part.HoleDataCollection.Add(Part.FeaturePropertyConstants.igCounterboreHole,.250*.0254,
+            CounterboreDiameter:.375*.0254,CounterboreDepth:.125*.0254,TreatmentType:Part.FeaturePropertyConstants.igNone,
+            CounterboreProfileLocationType:Part.FeaturePropertyConstants.igCounterboreProfileIsAtTop,IgnoreSavedDefaultValues:true);
+        part.Recompute();
+        data=(Part.HoleData)hole.HoleData;
+        delta=HoleEngine.Difference(SeedPosition(hole),before);
+        object description=null;
+        if(data.HoleType!=Part.FeaturePropertyConstants.igCounterboreHole || Math.Abs(data.CounterboreDiameter-.375*.0254)>1e-9 ||
+            hole.get_Status(out description)!=Part.FeatureStatusConstants.igFeatureOK || HoleEngine.Dot(delta,delta)>1e-16)
+            throw new Exception("Could not redefine the simple hole in place");
+        Console.WriteLine("PASS SIMPLE HOLE: one .250 x .50 blind hole, driving placement, and redefinition as a counterbore");
+    }
+
     static void CheckFacePlacement(Part.PartDocument part,Part.Model model)
     {
         int planes=GlobalPlaneCount(part);
@@ -311,9 +362,9 @@ class VerifyNativeThreads
             VerifyReferenceOccurrence(pattern,seed);
             VerifyMachinedRing(model,seed,.41*.0254/2,3);
             VerifyPatternCenter(pattern);
-            // Exercise a real change to the pattern sketch before persisting it.
-            const double testSpacing=Math.PI*.6;
-            pattern.Profile.CircularPatterns2d.Item(1).AngularSpacing=testSpacing;
+            // A full circle fits the requested count around one complete turn.
+            const int editedCount=4;
+            pattern.Profile.CircularPatterns2d.Item(1).Count=editedCount;
             part.Recompute();
             VerifyPatternCenter(pattern);
             VerifyReferenceOccurrence(pattern,seed);
@@ -324,12 +375,12 @@ class VerifyNativeThreads
             pattern=part.Models.Item(1).Patterns.Item(1);
             VerifyPatternCenter(pattern);
             VerifyReferenceOccurrence(pattern,part.Models.Item(1).Holes.Item(seedIndex));
-            double savedSpacing=pattern.Profile.CircularPatterns2d.Item(1).AngularSpacing;
-            if(Math.Abs(savedSpacing-testSpacing)>1e-9)
-                throw new Exception("The pattern spacing edit did not persist: expected "+testSpacing+" read "+savedSpacing);
-            Console.WriteLine("PASS PATTERN: center constrained to both base-plane projections before and after editing, recomputing, saving and reopening");
-            Console.WriteLine("PASS REFERENCE: occurrence follows original hole radius edit and stays linked after spacing change and save/reopen");
+            var savedPattern=pattern.Profile.CircularPatterns2d.Item(1);
+            if(savedPattern.Count!=editedCount)throw new Exception("The full-circle count edit did not persist");
+            VerifyMachinedRing(part.Models.Item(1),part.Models.Item(1).Holes.Item(seedIndex),.41*.0254/2,editedCount);
+            Console.WriteLine("PASS FULL CIRCLE: count edit redistributes holes evenly through 360 degrees and preserves axis and seed links after save/reopen");
             CheckButtonPatterns(part,part.Models.Item(1));
+            CheckSimpleHole(part,part.Models.Item(1));
             return 0;
         }
         catch(Exception ex){Console.WriteLine(ex);return 1;}
