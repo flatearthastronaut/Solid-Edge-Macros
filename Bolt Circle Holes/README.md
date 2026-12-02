@@ -1,3 +1,7 @@
+# Bolt Circle Holes v0.26
+
+Run `Compiled Executables\BoltCircleHoles-v0.26.exe` with the supplied `C'bore Chart.xls`. After placing and constraining a **Single Hole**, the macro finds **Edit Definition** on Solid Edge's current feature toolbar. If the toolbar disappears, the macro reselects the existing hole, checks its feature name in the Hole panel, and opens **Hole Options**. Click **OK** and then **Finish** to apply your changes.
+
 # Bolt Circle Holes v0.25
 
 Run `Compiled Executables\BoltCircleHoles-v0.25.exe` with the supplied `C'bore Chart.xls`. **Single Hole** places one constrained .250-inch diameter hole with .50 inch of full-diameter depth. After placement the macro minimizes and opens the new feature's native **Hole Options** dialog. Choose a hole type or saved setting, click **OK**, then **Finish** in Solid Edge.

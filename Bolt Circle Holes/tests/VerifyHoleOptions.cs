@@ -11,7 +11,7 @@ using SE=SolidEdge.Framework.Interop;
 
 class VerifyHoleOptions
 {
-    [STAThread] static int Main()
+    [STAThread] static int Main(string[] args)
     {
         var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"hole-options-"+Guid.NewGuid().ToString("N")+".par");
         SE.Application owned=null;
@@ -51,14 +51,17 @@ class VerifyHoleOptions
             var face=VerifyNativeThreads.EndFace(model,true,out z);
             HoleEngine.Create(part,model,face,new[]{-.015,-.022,z},HoleSize.NewSimpleHole(),false,1);
             face=VerifyNativeThreads.EndFace(model,true,out z);
-            var center=new[]{.017,.023,z};
+            bool dismissToolbar=Array.IndexOf(args,"--dismiss-toolbar")>=0;
+            var center=dismissToolbar ? new[]{.017,.023,z} : new[]{.0103763073773088,.0240952357176423,z};
             var placement=app.CreateCommand(2);
             placement.Start();
             placement.Done=true;
             var hole=(Part.Hole)HoleEngine.Create(part,model,face,center,HoleSize.NewSimpleHole(),false,1);
             var name=hole.Name;
             app.DisplayAlerts=true;
-            HoleEditor.Open(app,part,hole,center);
+            if(dismissToolbar)
+                OpenWithFirstToolbarDismissed(app,part,hole,center,pid);
+            else HoleEditor.Open(app,part,hole,center);
             var dialog=Wait(delegate{return FindWindowInSession(pid,"Hole Options");});
             if(dialog==IntPtr.Zero)throw new Exception("The native Hole Options dialog did not open.");
             var diameter=Field(dialog,1654);
@@ -108,6 +111,38 @@ class VerifyHoleOptions
     }
 
     // Inspect and change only controls within the isolated instance.
+    static void OpenWithFirstToolbarDismissed(SE.Application app,Part.PartDocument part,Part.Hole hole,double[] center,uint pid)
+    {
+        // Hide the first native QuickBar as soon as it appears. This exercises
+        // recovery from a real disappearing window while retaining the seed.
+        bool dismissed=false;
+        using(var stop=new ManualResetEvent(false))
+        {
+            var watcher=new Thread(delegate(){
+                while(!stop.WaitOne(2))
+                {
+                    IntPtr toolbar=IntPtr.Zero;
+                    EnumWindows(delegate(IntPtr win,IntPtr u){
+                        if(!OwnedVisible(win,pid))return true;
+                        var name=new StringBuilder(80);GetClassName(win,name,name.Capacity);
+                        if(name.ToString()!="XTPToolBar")return true;
+                        toolbar=win;return false;
+                    },IntPtr.Zero);
+                    if(toolbar!=IntPtr.Zero && ShowWindowAsync(toolbar,0))
+                    {
+                        dismissed=WaitUntil(delegate{return !IsWindowVisible(toolbar);});
+                        return;
+                    }
+                }
+            });
+            watcher.Start();
+            try{HoleEditor.Open(app,part,hole,center);}
+            finally{stop.Set();watcher.Join();Console.WriteLine("First scratch toolbar dismissed: "+dismissed);}
+        }
+        if(!dismissed)throw new Exception("The first scratch feature toolbar was not dismissed during the test.");
+        Console.WriteLine("PASS: recovered after the first Edit Definition toolbar disappeared.");
+    }
+
     static ValuePattern Field(IntPtr dialog,int id)
     {
         var edit=GetDlgItem(GetDlgItem(dialog,id),1001);
@@ -154,6 +189,8 @@ class VerifyHoleOptions
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h,Visitor visit,IntPtr u);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h,int command);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder b,int n);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder b,int n);
     [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
     [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr h,int id);
