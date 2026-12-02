@@ -1,5 +1,9 @@
 # Hammill shared build sources
 
+New interactive macros using `MacroHost.Run` get single-instance handling automatically. Use a stable title across releases. For a custom entry point, call `Hammill.Automation.SingleInstanceWindow.Run` from `ComSupport.cs` with a stable mutex name and window-title prefix, and create the form and CAD connection inside the callback.
+
+Run `tests/VerifyWindowShutdown.ps1` on disposable Macro Manager installations to exercise the stable and versioned executable paths, minimized-window recovery, duplicate exit, close, file replacement, and relaunch.
+
 These source files are compiled into Add Sketch, Occurrence Viewer, Batch Approval Export, and the combined Hammill add-in. They are not a separately distributed DLL or installed add-in. O-Ring Finder remains its already-built independent macro.
 
 ## Automatic video conversion during packaging

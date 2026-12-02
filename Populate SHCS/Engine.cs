@@ -122,6 +122,7 @@ namespace PopulateSHCS
                 }catch(Exception error){
                     var failed=new List<string>();for(int i=created.Count-1;i>=0;i--)try{created[i].Delete();}catch(Exception ex){failed.Add(ex.Message);}
                     if(failed.Count>0 || occurrences.Count!=before)throw new InvalidOperationException("Insertion failed; some newly inserted screws could not be removed. Inspect the assembly before retrying. "+error.Message+" / "+String.Join(";",failed),error);
+                    if(error is OperationCanceledException)throw;
                     throw new InvalidOperationException("Insertion cancelled or failed. All screws from this batch were removed. "+error.Message,error);
                 }
             }

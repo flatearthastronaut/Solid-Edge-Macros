@@ -1,10 +1,12 @@
-# Sketch to Models v2.36 — recognize alternate paths to the same part
+# Sketch to Models v2.37
+
+Launching the macro again restores its existing window or active prompt. Close the main window to exit the macro and release the executable for a Macro Manager update.
 
 Verifies a reopened part by its document type and complete Windows path, allowing mapped-drive, UNC and short-name aliases that resolve to the same file. This addresses the strict path comparison found while investigating the sandbox v2.32 error; the actual sandbox drive mapping still needs an operator test. Standard, Bushing Style and O-ring workflows, closing completed parts, optional graphical selection, color rules, the embedded icon, and the end-of-batch COM cleanup are retained. The maintained source folder is still named SketchToModels-v2.32; older versioned executables remain available.
 
 ## Run
 
-Close older macro instances. With a saved assembly active in Solid Edge 2026, run `Compiled Executables/SketchToModels-v2.36.exe`. Update the ribbon button to this executable if it points at an earlier version. Its matching PNG is included.
+Close older macro instances. With a saved assembly active in Solid Edge 2026, run `Compiled Executables/SketchToModels-v2.37.exe`. Update the ribbon button to this executable if it points at an earlier version. Its matching PNG is included.
 
 The assembly filename must contain exactly one isolated five-digit drawing number. Output remains `<sketch name> <number>.par` beside the assembly. Existing files are blocked, never overwritten.
 
@@ -22,7 +24,7 @@ Standard, Bushing Style and O-ring parts all close automatically after their mod
 
 ## Optional automatic selection
 
-**Try automatic sketch selection for revolves** is unchecked at each launch. With it off, use the established manual Project to Sketch / Wireframe Chain workflow. With it on, v2.36 waits until Wireframe Chain is selected, computes a point on a non-construction curve of the newly copied sketch, and sends one graphical click to Solid Edge's drawing window. This replaces v2.33's ineffective SelectSet preselection.
+**Try automatic sketch selection for revolves** is unchecked at each launch. With it off, use the established manual Project to Sketch / Wireframe Chain workflow. With it on, the macro waits until Wireframe Chain is selected, computes a point on a non-construction curve of the newly copied sketch, and sends one graphical click to Solid Edge's drawing window. This replaces v2.33's ineffective SelectSet preselection.
 
 The instruction popup briefly hides to uncover the drawing. Model coordinates are converted using the current view; the target window, owning process, visible bounds and active command are checked before clicking. Physical-pixel coordinates are used on scaled monitors. Covered/offscreen curves and the predefined Z axis are avoided. There are no repeated click attempts after an input failure. Keep the outline visible and allow the short automatic pick to finish before moving the pointer.
 
@@ -52,7 +54,7 @@ Only templates used by selected rows are required. An O-ring-only batch can use 
 
 ## Source, build and validation
 
-C#/.NET Framework, x64 Windows Forms. Run `Build.cmd` on Windows with Solid Edge 2026 installed. It compiles `SketchToModels.cs`, `ComSupport.cs`, `ORingWorkflow.cs`, `AutoSketchSelection.cs`, and `DocumentPaths.cs`; runnable files go in **Compiled Executables**. `SketchToModels-Commented.cs` mirrors the documented main source; do not compile both together. The shared packaging script creates the portable runtime ZIP beside the executable; maintained source and tests are in this repository.
+C#/.NET Framework, x64 Windows Forms. Run `Build.cmd` on Windows with Solid Edge 2026 installed. It compiles `SketchToModels.cs`, `ComSupport.cs`, `ORingWorkflow.cs`, `AutoSketchSelection.cs`, and `DocumentPaths.cs` with the shared `Hammill Common/ComSupport.cs` instance guard; runnable files go in **Compiled Executables**. `SketchToModels-Commented.cs` mirrors the documented main source; do not compile both together. The shared packaging script creates the portable runtime ZIP beside the executable; maintained source and tests are in this repository.
 
 Run `Test.ps1` for thirteen regression programs. Document-opening tests cover normalized paths, simulated mapped-drive/UNC and short-path equivalence, rejecting other folders/servers and assembly documents, null/failed opens, diagnostic contents, and restoring prior alerts. Native Windows checks resolve a local fixture and verify that the metadata handle is released without modifying its contents. Other tests cover the default-off option, source selection after Wireframe Chain, single-attempt/manual handoff, template preflight, selection exclusivity, the O-ring create/copy/reopen/reorder/save/close path, feature validation, COM/thread guards, colors, and native dropdown selection. Tests use simulated CAD objects and real Windows controls; they do not validate live Solid Edge geometry, the sandbox share, or the user's actual template.
 

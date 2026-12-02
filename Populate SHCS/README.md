@@ -1,6 +1,8 @@
-# Populate SHCS v1.0
+# Populate SHCS v1.1
 
-Run **Compiled Executables/PopulateSHCS-v1.0.exe** with the main assembly active in Solid Edge 2026. This standalone 64-bit macro does not need add-in registration.
+A second launch restores the existing window. Closing during a scan or insertion requests cancellation and exits after cleanup. The Cancel button keeps the window open.
+
+Run **Compiled Executables/PopulateSHCS-v1.1.exe** with the main assembly active in Solid Edge 2026. This standalone 64-bit macro does not need add-in registration.
 
 ## Use
 

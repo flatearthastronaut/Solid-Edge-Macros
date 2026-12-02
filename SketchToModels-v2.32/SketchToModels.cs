@@ -1,5 +1,5 @@
 /* EXPLANATORY NOTE
-SKETCH TO MODELS -- DOCUMENTED v2.36 SOURCE
+SKETCH TO MODELS -- DOCUMENTED v2.37 SOURCE
 Updated November 19, 2026. Verifies opened parts across Windows path aliases; closes completed parts.
 SketchToModels.cs and SketchToModels-Commented.cs contain the same documented source.
 
@@ -39,7 +39,7 @@ reviews/accepts source geometry and finishes features. A feature's internal Prof
 is expected; a second standalone Sketch is not.
 
 BUILDING
-Build.cmd compiles SketchToModels.cs, ComSupport.cs, ORingWorkflow.cs, AutoSketchSelection.cs and DocumentPaths.cs together.
+Build.cmd compiles the main and support sources with the shared Hammill Common/ComSupport.cs instance guard.
 To compile the alternate copy, substitute its input filename and a
 different output EXE name. Do not compile both source copies together: they define
 the same classes. Earlier versioned executables and ZIP files remain available.
@@ -54,6 +54,8 @@ using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using Microsoft.Win32;
 using System.Windows.Automation;
+
+[assembly: System.Reflection.AssemblyFileVersion("2.37.0.0")]
 
 namespace SketchToModels
 {
@@ -1252,7 +1254,7 @@ Disable this form during a batch to prevent competing processing requests.
         string assemblyPath;
         public MainWindow()
         {
-            Text = "Sketch to Models v2.36 | Solid Edge 2026";
+            Text = "Sketch to Models v2.37 | Solid Edge 2026";
             Size = new Size(940, 650); MinimumSize = new Size(840, 580);
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Segoe UI", 10);
@@ -1387,7 +1389,7 @@ including both saves. An exception stops the batch; later rows do not run.
             catch (Exception e)
             {
                 // Preflight errors previously bypassed the detailed error log entirely.
-                try { File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SketchToModels-error.txt"), "\r\n" + DateTime.Now.ToString("s") + " v2.36 ProcessSelection\r\n" + e.ToString() + "\r\n"); } catch { }
+                try { File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SketchToModels-error.txt"), "\r\n" + DateTime.Now.ToString("s") + " v2.37 ProcessSelection\r\n" + e.ToString() + "\r\n"); } catch { }
                 status.Text = "Stopped: " + e.Message;
                 MessageBox.Show(this, e.Message + "\n\nPreviously completed parts remain saved. Existing filenames are blocked on retry.", "Processing stopped", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
@@ -1475,10 +1477,8 @@ document. Restore the previous COM message filter when the program exits.
     {
         [STAThread] static void Main()
         {
-            bool first;
-            using (var mutex = new System.Threading.Mutex(true, "Local\\SolidEdgeSketchToModels", out first))
+            Hammill.Automation.SingleInstanceWindow.Run(@"Local\SolidEdgeSketchToModels", "Sketch to Models v", delegate
             {
-                if (!first) { MessageBox.Show("Sketch to Models is already open."); return; }
                 try {
                     using(var filter=new MessageFilterScope()) {
                         Application.EnableVisualStyles();
@@ -1488,7 +1488,7 @@ document. Restore the previous COM message filter when the program exits.
                 } catch(Exception error) {
                     MessageBox.Show(error.Message,"Sketch to Models could not continue",MessageBoxButtons.OK,MessageBoxIcon.Error);
                 }
-            }
+            });
         }
     }
 }

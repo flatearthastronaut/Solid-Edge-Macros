@@ -35,15 +35,18 @@ namespace Hammill.Automation
     {
         public static void Run(string title, int[] documentTypes, Func<SeConnection, Form> create)
         {
-            System.Windows.Forms.Application.EnableVisualStyles();
-            System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
-            try
+            SingleInstanceWindow.Run(@"Local\Hammill.Macros." + title, title, delegate
             {
-                using (var filter = new OleMessageFilter())
-                using (var connection = new SeConnection(documentTypes))
-                using (var form = create(connection)) System.Windows.Forms.Application.Run(form);
-            }
-            catch (Exception error) { MessageBox.Show(error.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Error); }
+                System.Windows.Forms.Application.EnableVisualStyles();
+                System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
+                try
+                {
+                    using (var filter = new OleMessageFilter())
+                    using (var connection = new SeConnection(documentTypes))
+                    using (var form = create(connection)) System.Windows.Forms.Application.Run(form);
+                }
+                catch (Exception error) { MessageBox.Show(error.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            });
         }
         public static void Style(Form form, string title, Size size)
         {

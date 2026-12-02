@@ -4,9 +4,10 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Windows.Forms;
 using System.Xml;
+
+[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
 
 namespace PopulateSHCS
 {
@@ -14,11 +15,11 @@ namespace PopulateSHCS
     {
         [STAThread]static void Main()
         {
-            bool first;using(var guard=new Mutex(true,"Local\\PopulateSHCS-v1",out first)){
-                if(!first){MessageBox.Show("Populate SHCS is already running.");return;}
+            Hammill.Automation.SingleInstanceWindow.Run(@"Local\PopulateSHCS-v1","Populate SHCS v",delegate {
                 Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-                using(var filter=new BusyFilter())Application.Run(new MainWindow());
-            }
+                using(var filter=new BusyFilter())
+                using(var window=new MainWindow())Application.Run(window);
+            });
         }
     }
     public class MainWindow:Form
@@ -29,11 +30,11 @@ namespace PopulateSHCS
         readonly Label status=new Label{AutoSize=true,Text="Select your Standard Parts folder, then scan the main assembly."};
         readonly FlowLayoutPanel actions=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true};
         readonly Button stop=new Button{Text="Cancel",Enabled=false,AutoSize=true};
-        List<CatalogPart> catalog=new List<CatalogPart>();Scan scan;Engine engine;bool busy,cancel;DateTime lastPaint;
+        List<CatalogPart> catalog=new List<CatalogPart>();Scan scan;Engine engine;bool busy,cancel,closeRequested;DateTime lastPaint;
         string mappedFile{get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RememberedParts.xml");}}
         public MainWindow()
         {
-            Text="Populate SHCS v1.0 — Solid Edge";Size=new System.Drawing.Size(1180,760);MinimumSize=new System.Drawing.Size(850,560);StartPosition=FormStartPosition.CenterScreen;Font=new Font("Segoe UI",10);
+            Text="Populate SHCS v1.1 — Solid Edge";Size=new System.Drawing.Size(1180,760);MinimumSize=new System.Drawing.Size(850,560);StartPosition=FormStartPosition.CenterScreen;Font=new Font("Segoe UI",10);
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(14),ColumnCount=1,RowCount=6};
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));layout.RowStyles.Add(new RowStyle(SizeType.Percent,75));layout.RowStyles.Add(new RowStyle(SizeType.Percent,25));layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));Controls.Add(layout);
             layout.Controls.Add(new Label{AutoSize=true,MaximumSize=new System.Drawing.Size(1100,0),Text="Populate empty counterbores using Standard Parts SHCS. Length = 1.5 × nominal screw diameter + cylinder length below the shoulder, rounded UP to the next available part. Inch sizes win chart ties. All lengths below are inches."},0,0);
@@ -46,14 +47,22 @@ namespace PopulateSHCS
             grid.CurrentCellDirtyStateChanged+=delegate{if(grid.IsCurrentCellDirty)grid.CommitEdit(DataGridViewDataErrorContexts.Commit);};
             grid.CellValueChanged+=delegate(object sender,DataGridViewCellEventArgs e){if(e.RowIndex>=0 && e.ColumnIndex==0){var row=grid.Rows[e.RowIndex];var h=row.Tag as Hole;if(h!=null && h.Status!="Ready")row.Cells[0].Value=false;}};
             grid.SelectionChanged+=delegate{ShowDetails();};layout.Controls.Add(grid,0,3);layout.Controls.Add(detail,0,4);layout.Controls.Add(status,0,5);
-            FormClosing+=delegate(object sender,FormClosingEventArgs e){if(busy){cancel=true;e.Cancel=true;}else if(engine!=null)engine.Dispose();};
+            FormClosing+=delegate(object sender,FormClosingEventArgs e){
+                if(busy){closeRequested=true;cancel=true;e.Cancel=true;}
+                else if(engine!=null){engine.Dispose();engine=null;}
+            };
         }
         void AddButton(string text,Action action){var b=new Button{Text=text,AutoSize=true,Margin=new Padding(0,8,10,8)};b.Click+=delegate{Run(action);};actions.Controls.Add(b);}
         void Run(Action action)
         {
             if(busy)return;busy=true;cancel=false;stop.Enabled=true;folder.Enabled=false;grid.Enabled=false;foreach(Control c in actions.Controls)if(c!=stop)c.Enabled=false;
             try{action();}catch(OperationCanceledException){status.Text="Cancelled.";}catch(Exception ex){Log(ex.ToString());status.Text="Stopped: "+ex.Message;MessageBox.Show(this,ex.Message,"Populate SHCS",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
-            finally{busy=false;stop.Enabled=false;folder.Enabled=true;grid.Enabled=true;foreach(Control c in actions.Controls)if(c!=stop)c.Enabled=true;}
+            finally{
+                busy=false;stop.Enabled=false;folder.Enabled=true;grid.Enabled=true;foreach(Control c in actions.Controls)if(c!=stop)c.Enabled=true;
+                // A title-bar close during a scan or insertion waits for cleanup.
+                // The Cancel button alone leaves the window available for another scan.
+                if(closeRequested)Close();
+            }
         }
         void Progress(string text){status.Text=text;if((DateTime.UtcNow-lastPaint).TotalMilliseconds>100){lastPaint=DateTime.UtcNow;Application.DoEvents();}if(cancel)throw new OperationCanceledException();}
         void Connect(){if(engine!=null){engine.Dispose();engine=null;}engine=new Engine{Progress=Progress,Cancel=()=>cancel};}
