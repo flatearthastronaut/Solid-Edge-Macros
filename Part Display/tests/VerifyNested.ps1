@@ -7,7 +7,7 @@ $trial = [IO.Directory]::CreateDirectory((Join-Path $project ('.work\Nested-' + 
 $draftPath = Join-Path $trial 'Review.dft'
 Copy-Item -LiteralPath $DraftFile -Destination $draftPath
 foreach ($name in 'Target','Sibling','Outside') { Copy-Item -LiteralPath $PartFile -Destination (Join-Path $trial "$name.par") }
-$binary = [Reflection.Assembly]::LoadFrom((Join-Path $project 'Compiled Executables\Part Display v1.9.exe'))
+$binary = [Reflection.Assembly]::LoadFrom((Join-Path $project 'Compiled Executables\Part Display v1.10.exe'))
 $filter = [Activator]::CreateInstance($binary.GetType('Hammill.Automation.OleMessageFilter'))
 $engine = $binary.GetType('PartDisplay.Engine').GetMethod('Run',[Reflection.BindingFlags]'Static,NonPublic')
 Add-Type -Path (Join-Path $PSScriptRoot 'Drive21930Menu.cs') -ReferencedAssemblies System.Windows.Forms,System.Drawing,Accessibility

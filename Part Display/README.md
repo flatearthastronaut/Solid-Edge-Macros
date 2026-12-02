@@ -1,17 +1,17 @@
 # Part Display
 
-Open the assembly draft in Solid Edge and run **Compiled Executables/Part Display v1.9.exe**. The macro reads the saved **settings.xlsx** on each launch, then follows tagged callout leaders on all working sheets to the corresponding part occurrences. In section views the macro applies the settings in every cut segment. Review the drawing and save it in Solid Edge.
+Open the assembly draft in Solid Edge and run **Compiled Executables/Part Display v1.10.exe**. The macro reads the saved **settings.xlsx** on each launch, then follows tagged callout leaders on all working sheets to the corresponding part occurrences. In section views the macro applies the settings in every cut segment. Review the drawing and save it in Solid Edge.
 
 ## Choose drawing views
 
-After scanning the draft, Part Display groups drawing views by sheet. Each detected tag occurrence gets its own column, in workbook order. Repeated tags appear as `%REF (1)`, `%REF (2)` and so on, even when their leaders point to the same part. Each column has independent destinations, target and instance choices. The tag key lists every tag from row 2 of the workbook once, in column order, with its description and any example picture. The full key is available even in a drawing with no tagged callouts. A detached tag appears with **Unresolved leader** and is listed in the results.
+After scanning the draft, Part Display groups drawing views by sheet. Each detected tag occurrence gets its own column, in workbook order. Repeated tags appear as `%REF (1)`, `%REF (2)` and so on, even when their leaders point to the same part. Each column has independent destinations, target and instance choices. The tag key lists every tag from row 2 of the workbook once, in column order, with its description and any example picture. The key arranges entries across the window and fits the thumbnails to the available space so every description is visible at once, even in a drawing with no tagged callouts. A detached tag appears with **Unresolved leader** and is listed in the results.
 
 The **Referenced part** row shows the leader-connected occurrence, including its `:number`. Under **Instances**, **Leader instance** is the default. Select **All instances** to apply the tag to every placement of that same model file in the callout's view and any views checked for the tag, including every cut segment. Different linked occurrences under the same tag have separate controls. Hover over a part name for its source callouts and file path. If Solid Edge cannot identify the model file, the leader instance can still be used.
 
 **Apply to** defaults to **Part**. If the part sits inside a subassembly, the dropdown also lists that subassembly by occurrence name. Select it to apply the settings across that assembly placement. **All instances** then refers to placements of the subassembly file. A more specific tag on a child occurrence controls that child's display.
 
 - Leave all boxes clear and click **Apply** to use each callout only in its own view.
-- Check a box where a tag column meets a drawing view to copy just that tag to matching parts in that view. For example, you can check `%UC` for the isometric view and `%REF` for section B‑B. **Select all** and **Clear** act on every eligible checkbox.
+- Check a box where a tag column meets a drawing view to copy just that tag to matching parts in that view. For example, you can check `%UC` for the isometric view and `%REF` for section B‑B. Use **Select all** or **Clear** beneath a callout column to change its eligible views across all sheets. Each repeated tag has its own button pair.
 - **Local** identifies the view containing that column's callout. A dash means the column cannot be applied to that view.
 - Click **Cancel** or close the menu to leave the draft as it was before the scan.
 

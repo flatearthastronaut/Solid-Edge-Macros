@@ -33,13 +33,17 @@ public static class Drive21930Menu
                 try
                 {
                     var grid = (DataGridView)menu.Controls.Find("DrawingViews", true)[0];
-                    var key = (DataGridView)menu.Controls.Find("TagKey", true)[0];
-                    var legend = new Dictionary<string,DataGridViewRow>();
-                    foreach (DataGridViewRow row in key.Rows) legend.Add((string)row.Cells["Tag"].Value, row);
+                    var key = (Panel)menu.Controls.Find("TagKey", true)[0];
+                    var legend = new Dictionary<string,Control>();
+                    foreach (Control entry in key.Controls)
+                    {
+                        legend.Add(entry.Name, entry);
+                        if (!key.ClientRectangle.Contains(entry.Bounds)) throw new Exception("Clipped key entry: " + entry.Name);
+                    }
                     foreach (string tag in new[] { "%REF", "%UC", "%HID", "%NORM" })
-                        if (!legend.ContainsKey(tag) || String.IsNullOrWhiteSpace((string)legend[tag].Cells["Description"].Value))
+                        if (!legend.ContainsKey(tag) || String.IsNullOrWhiteSpace(legend[tag].Controls["Description"].Text))
                             throw new Exception("Missing tag or description in the full key: " + tag);
-                    if (!(legend["%REF"].Cells["Example"].Value is Image))
+                    if (((PictureBox)legend["%REF"].Controls["Example"]).Image == null)
                         throw new Exception("The supplied REF example is missing.");
                     if (grid.Columns.Count != callouts.Count + 1)
                         throw new Exception("Expected one destination column per detected callout tag.");
@@ -62,16 +66,16 @@ public static class Drive21930Menu
                             ((ComboBox)grid.EditingControl).SelectedIndex = 1;
                             grid.NotifyCurrentCellDirty(true);
                             grid.EndEdit();
-                            ((Button)menu.Controls.Find("SelectAll", true)[0]).PerformClick();
+                            SetColumns(menu, grid, true);
                             if (Preview != null) SavePreview(menu);
                         }
                         menu.AcceptButton.PerformClick();
                         return;
                     }
                     if (Mode == "Workbook" && (!legend.ContainsKey("%TRIAL") ||
-                        (string)legend["%TRIAL"].Cells[1].Value != "Trial description" ||
-                        !(legend["%TRIAL"].Cells["Example"].Value is Image) ||
-                        !((string)legend["%UC"].Cells[1].Value).Contains("Dotted"))) throw new Exception("The menu did not reload workbook settings.");
+                        legend["%TRIAL"].Controls["Description"].Text != "Trial description" ||
+                        ((PictureBox)legend["%TRIAL"].Controls["Example"]).Image == null ||
+                        !legend["%UC"].Controls["Description"].Text.Contains("Dotted"))) throw new Exception("The menu did not reload workbook settings.");
                     string[] labels = { "Isometric", "Principal", "A-A", "B-B" };
                     int sheet = grid.Rows.Count - labels.Length - 1;
                     if (sheet != 3 || (string)grid.Rows[sheet].Cells[0].Value != "Sheet1" ||
@@ -86,15 +90,23 @@ public static class Drive21930Menu
                     for (int i = 0; i < labels.Length; i++)
                         if (!((string)grid.Rows[sheet+i+1].Cells[0].Value).Contains(labels[i])) throw new Exception("Unexpected view " + i);
                     if (CheckCells(grid, false) == 0) throw new Exception("Expected checkboxes for other views.");
-                    ((Button)menu.Controls.Find("SelectAll", true)[0]).PerformClick();
+                    SetColumns(menu, grid, true);
                     CheckCells(grid, true);
-                    ((Button)menu.Controls.Find("Clear", true)[0]).PerformClick();
+                    SetColumns(menu, grid, false);
                     CheckCells(grid, false);
                     if (Mode == "Duplicates")
                     {
                         var a = grid.Columns["%REF (1)"];
                         var b = grid.Columns["%REF (2)"];
                         if (a == null || b == null) throw new Exception("Missing independent REF columns.");
+                        ColumnButton(menu, a, true).PerformClick();
+                        ColumnButton(menu, b, true).PerformClick();
+                        ColumnButton(menu, b, false).PerformClick();
+                        foreach (DataGridViewRow row in grid.Rows)
+                            foreach (DataGridViewCell cell in row.Cells)
+                                if (cell is DataGridViewCheckBoxCell && !Object.Equals(cell.Value, cell.ColumnIndex == a.Index))
+                                    throw new Exception("Bulk selection affected another column.");
+                        ColumnButton(menu, a, false).PerformClick();
                         var body = (string)grid.Rows[0].Cells[a.Index].Value == "body 21930.par:1" ? a : b;
                         Toggle(grid, grid.Rows[sheet+4].Cells[body.Index]);
                         if (Object.Equals(grid.Rows[sheet+4].Cells[body == a ? b.Index : a.Index].Value, true))
@@ -119,7 +131,7 @@ public static class Drive21930Menu
                         if (!Object.Equals(grid.Rows[sheet+4].Cells["%UC"].Value, true))
                             throw new Exception("Changing instance scope lost a checked destination.");
                     }
-                    else if (Mode != "Default" && Mode != "Workbook") ((Button)menu.Controls.Find("SelectAll", true)[0]).PerformClick();
+                    else if (Mode != "Default" && Mode != "Workbook") SetColumns(menu, grid, true);
                     if (Mode == "Cancel" || Mode == "Close") scope.Value = "All instances";
                     if (Preview != null && Mode == "Duplicates") SavePreview(menu);
                     if (Mode == "Close") menu.Close();
@@ -132,6 +144,16 @@ public static class Drive21930Menu
             if (failure != null) throw failure;
             return answer == DialogResult.OK;
         }
+    }
+
+    private static Button ColumnButton(Form menu, DataGridViewColumn column, bool select)
+    {
+        return (Button)menu.Controls.Find((select ? "SelectAll" : "Clear") + column.Index, true)[0];
+    }
+
+    private static void SetColumns(Form menu, DataGridView grid, bool select)
+    {
+        for (int c = 1; c < grid.Columns.Count; c++) ColumnButton(menu, grid.Columns[c], select).PerformClick();
     }
 
     private static void SavePreview(Form menu)

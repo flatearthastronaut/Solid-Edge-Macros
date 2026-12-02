@@ -28,17 +28,15 @@ namespace PartDisplay
             // Use the same workbook snapshot for scanning and for the full reference key.
             var rules = workbook.InColumnOrder.ToList();
             string folder = Path.GetDirectoryName(workbook.PathName);
-            var examples = rules.ToDictionary(r => r, r => ReadExample(folder, r.Tag));
-            int keyHeight = rules.Count == 0 ? 0 : Math.Min(246, 40 + rules.Sum(r => examples[r] == null ? 24 : 118));
-            ClientSize = new Size(900, Math.Min(Screen.FromControl(this).WorkingArea.Height - 64,
-                225 + keyHeight + 25 * Math.Min(12, Math.Max(4, sheets.Count + views.Count))));
-            MinimumSize = new Size(510, 320);
+            var key = new TagKey(rules, r => ReadExample(folder, r.Tag), bold, ShowExample);
+            var screen = Screen.FromControl(this).WorkingArea;
 
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(10) };
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(10) };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, keyHeight));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 0)); // column buttons
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 0)); // full tag key
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             Controls.Add(layout);
             layout.Controls.Add(new Label { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8),
@@ -67,8 +65,6 @@ namespace PartDisplay
             }
             if (tags.Count > 0) AddPartRows(tags);
             int desiredWidth = grid.Columns[0].Width + grid.Columns.Cast<DataGridViewColumn>().Skip(1).Sum(c => c.MinimumWidth) + 50;
-            ClientSize = new Size(Math.Min(Screen.FromControl(this).WorkingArea.Width - 40,
-                Math.Max(ClientSize.Width, desiredWidth)), ClientSize.Height);
             foreach (var sheet in sheets)
             {
                 var heading = grid.Rows[grid.Rows.Add()];
@@ -109,70 +105,115 @@ namespace PartDisplay
             };
             grid.CurrentCell = null;
             layout.Controls.Add(grid, 0, 1);
+            var actions = AddColumnButtons(layout);
+            Action updateActions = delegate {
+                for (int i = 0; i < tags.Count; i++)
+                    actions.Controls[i].Enabled = views.Any(v => v.Available.Contains(tags[i]));
+            };
+            grid.CellValueChanged += delegate(object sender, DataGridViewCellEventArgs e) {
+                if (!refreshing && e.ColumnIndex > 0 && (e.RowIndex == 1 || e.RowIndex == 2)) updateActions();
+            };
+            updateActions();
 
             var keyBox = new GroupBox { Text = "Tag key", Dock = DockStyle.Fill, Padding = new Padding(5, 2, 5, 3) };
-            var key = NewGrid("TagKey");
-            key.AccessibleName = "Tag descriptions";
-            key.ReadOnly = true;
-            key.ColumnHeadersVisible = false;
-            key.BorderStyle = BorderStyle.None;
-            key.CellBorderStyle = DataGridViewCellBorderStyle.None;
-            key.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
-            key.DefaultCellStyle.SelectionBackColor = SystemColors.Window;
-            key.DefaultCellStyle.SelectionForeColor = SystemColors.WindowText;
-            key.Columns.Add(new DataGridViewTextBoxColumn { Name = "Tag", AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells,
-                DefaultCellStyle = new DataGridViewCellStyle { Font = bold, Padding = new Padding(4, 2, 10, 2) } });
-            key.Columns.Add(new DataGridViewTextBoxColumn { Name = "Description", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
-            if (pictures.Count > 0)
-            {
-                key.Columns.Add(new DataGridViewImageColumn { Name = "Example", Width = 146, ImageLayout = DataGridViewImageCellLayout.Zoom,
-                    DefaultCellStyle = new DataGridViewCellStyle { NullValue = null, Padding = new Padding(3) } });
-                key.Columns["Example"].DisplayIndex = 1;
-            }
-            foreach (DisplayRule rule in rules)
-            {
-                var row = key.Rows[key.Rows.Add(rule.Tag, rule.KeyText)];
-                row.Cells["Description"].ToolTipText = rule.KeyText;
-                if (examples[rule] != null)
-                {
-                    row.Cells["Example"].Value = examples[rule];
-                    row.Cells["Example"].ToolTipText = "Click to enlarge the " + rule.Tag + " example.";
-                    row.Height = 118;
-                }
-            }
-            key.CellClick += delegate(object sender, DataGridViewCellEventArgs e) {
-                if (e.RowIndex < 0 || e.ColumnIndex < 0 || key.Columns[e.ColumnIndex].Name != "Example") return;
-                var image = key.Rows[e.RowIndex].Cells[e.ColumnIndex].Value as Image;
-                if (image == null) return;
-                using (var preview = new Form { Text = key.Rows[e.RowIndex].Cells["Tag"].Value + " example",
-                    StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, Icon = Icon,
-                    ClientSize = new Size(Math.Min(Math.Max(260, image.Width), Screen.FromControl(this).WorkingArea.Width - 80),
-                        Math.Min(Math.Max(240, image.Height), Screen.FromControl(this).WorkingArea.Height - 80)) })
-                {
-                    preview.Controls.Add(new PictureBox { Image = image, SizeMode = PictureBoxSizeMode.Zoom, Dock = DockStyle.Fill });
-                    preview.ShowDialog(this);
-                }
-            };
-            key.CurrentCell = null;
             keyBox.Controls.Add(key);
-            layout.Controls.Add(keyBox, 0, 2);
+            layout.Controls.Add(keyBox, 0, 3);
 
-            var buttons = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 5, Margin = new Padding(0, 6, 0, 0) };
-            for (int i = 0; i < 5; i++) buttons.ColumnStyles.Add(i == 2
-                ? new ColumnStyle(SizeType.Percent, 100) : new ColumnStyle(SizeType.AutoSize));
-            var all = new Button { Name = "SelectAll", Text = "Select all", AutoSize = true };
-            var clear = new Button { Name = "Clear", Text = "Clear", AutoSize = true };
+            var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false,
+                FlowDirection = FlowDirection.RightToLeft, Margin = new Padding(0, 4, 0, 0) };
             var apply = new Button { Name = "Apply", Text = "Apply", AutoSize = true, DialogResult = DialogResult.OK };
             var cancel = new Button { Name = "Cancel", Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
-            all.Click += delegate { CheckAll(true); };
-            clear.Click += delegate { CheckAll(false); };
-            buttons.Controls.Add(all, 0, 0);
-            buttons.Controls.Add(clear, 1, 0);
-            buttons.Controls.Add(apply, 3, 0);
-            buttons.Controls.Add(cancel, 4, 0);
-            layout.Controls.Add(buttons, 0, 3);
+            buttons.Controls.AddRange(new Control[] { cancel, apply });
+            layout.Controls.Add(buttons, 0, 4);
             AcceptButton = apply;
             CancelButton = cancel;
+
+            int maxWidth = screen.Width - (Width - ClientSize.Width);
+            int maxHeight = screen.Height - (Height - ClientSize.Height);
+            int initialWidth = Math.Min(maxWidth, Math.Max(900, desiredWidth));
+            int viewHeight = 170 + 25 * Math.Min(12, Math.Max(3, sheets.Count + views.Count));
+            int keyFrame = keyBox.Font.Height + keyBox.Padding.Vertical + keyBox.Margin.Vertical;
+            int nonKey = layout.Padding.Vertical + layout.GetControlFromPosition(0, 0).PreferredSize.Height + 12 +
+                buttons.PreferredSize.Height + buttons.Margin.Vertical + (int)layout.RowStyles[2].Height;
+            // Measure the key against the same width its docked panel receives.
+            Func<int, int> keyWidth = w => Math.Max(1, w - layout.Padding.Horizontal - keyBox.Margin.Horizontal - keyBox.Padding.Horizontal);
+            int budget = maxHeight - nonKey - viewHeight - keyFrame;
+            int keyHeight = key.RequiredHeight(keyWidth(initialWidth), budget);
+            if (keyHeight > budget && initialWidth < maxWidth)
+            {
+                initialWidth = maxWidth;
+                keyHeight = key.RequiredHeight(keyWidth(initialWidth), budget);
+            }
+            Action fitKey = delegate {
+                int width = keyWidth(ClientSize.Width);
+                int height = key.RequiredHeight(width, Math.Max(1, ClientSize.Height - nonKey - 130 - keyFrame));
+                layout.RowStyles[3].Height = height + keyFrame;
+                // Keep enough space to read all descriptions when the window is resized.
+                int minimum = nonKey + 110 + keyFrame + key.RequiredHeight(width, 1);
+                var size = SizeFromClientSize(new Size(Math.Min(510, maxWidth), Math.Min(maxHeight, Math.Max(320, minimum))));
+                if (MinimumSize != size) MinimumSize = size;
+            };
+            ClientSize = new Size(initialWidth, Math.Min(maxHeight, nonKey + viewHeight + keyHeight + keyFrame));
+            ClientSizeChanged += delegate { fitKey(); };
+            fitKey();
+        }
+
+        private Panel AddColumnButtons(TableLayoutPanel layout)
+        {
+            var strip = new Panel { Dock = DockStyle.Fill, Margin = new Padding(grid.Margin.Left, 0, grid.Margin.Right, 0) };
+            var clip = new Panel();
+            strip.Controls.Add(clip);
+            layout.Controls.Add(strip, 0, 2);
+            int height = 0;
+            foreach (DataGridViewColumn column in grid.Columns.Cast<DataGridViewColumn>().Skip(1))
+            {
+                var pair = new FlowLayoutPanel { WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+                foreach (bool select in new[] { true, false })
+                {
+                    string caption = select ? "Select all" : "Clear";
+                    var button = new Button { Name = (select ? "SelectAll" : "Clear") + column.Index,
+                        Text = caption, AccessibleName = caption + " " + column.HeaderText, AutoSize = true,
+                        AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(2, 1, 2, 1) };
+                    button.Click += delegate { CheckColumn(column.Index, select); };
+                    pair.Controls.Add(button);
+                }
+                clip.Controls.Add(pair);
+                height = Math.Max(height, pair.PreferredSize.Height + 2);
+                column.MinimumWidth = Math.Max(column.MinimumWidth, pair.PreferredSize.Width + 4);
+            }
+            layout.RowStyles[2].Height = height;
+            // Mirror the grid's horizontal scroll while clipping controls beneath
+            // the frozen view-name column. Vertical scrolling leaves the buttons in place.
+            Action align = delegate {
+                int left = grid.Columns[0].Width + 1;
+                clip.SetBounds(left, 0, Math.Max(0, strip.ClientSize.Width - left - 1), strip.ClientSize.Height);
+                int x = -grid.HorizontalScrollingOffset;
+                for (int c = 1; c < grid.Columns.Count; c++)
+                {
+                    var pair = clip.Controls[c - 1];
+                    int width = grid.Columns[c].Width;
+                    pair.Location = new Point(x + (width - pair.Width) / 2, 0);
+                    x += width;
+                }
+            };
+            strip.Resize += delegate { align(); };
+            grid.ColumnWidthChanged += delegate { align(); };
+            grid.Scroll += delegate { align(); };
+            align();
+            return clip;
+        }
+
+        private void ShowExample(string tag, Image image)
+        {
+            var screen = Screen.FromControl(this).WorkingArea;
+            using (var preview = new Form { Text = tag + " example", Icon = Icon,
+                StartPosition = FormStartPosition.CenterParent, MinimizeBox = false,
+                ClientSize = new Size(Math.Min(Math.Max(260, image.Width), screen.Width - 80),
+                    Math.Min(Math.Max(240, image.Height), screen.Height - 80)) })
+            {
+                preview.Controls.Add(new PictureBox { Image = image, SizeMode = PictureBoxSizeMode.Zoom, Dock = DockStyle.Fill });
+                preview.ShowDialog(this);
+            }
         }
 
         private Image ReadExample(string folder, string tag)
@@ -285,12 +326,12 @@ namespace PartDisplay
                 "No matching tag to copy from another view of this assembly.");
         }
 
-        private void CheckAll(bool check)
+        private void CheckColumn(int column, bool check)
         {
             grid.EndEdit();
             foreach (DataGridViewRow row in grid.Rows)
-                foreach (DataGridViewCell cell in row.Cells)
-                    if (cell is DataGridViewCheckBoxCell) cell.Value = check;
+                if (row.Tag is Engine.ViewPlan && row.Cells[column] is DataGridViewCheckBoxCell)
+                    row.Cells[column].Value = check;
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)

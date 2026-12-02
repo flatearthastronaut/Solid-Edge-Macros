@@ -134,6 +134,7 @@ internal static class Tests
         Reference = rules.Match("%REF");
         Phantom = rules.Match("%UC");
         TestTagGrid(rules);
+        TestKeyLayout();
         TestInstances();
         Check(Reference != null && rules.Match(null, "", "NOTE (%ref)", null) == Reference, "Read prefix");
         Check(Phantom != null && rules.Match("%REF", "PART\r\n%UC.") == Phantom, "Combined markers");
@@ -221,7 +222,7 @@ internal static class Tests
         using (var form = new ViewPicker(views, sources.ToList(), workbook, null))
         {
             var grid = (DataGridView)form.Controls.Find("DrawingViews", true)[0];
-            var key = (DataGridView)form.Controls.Find("TagKey", true)[0];
+            var key = (TagKey)form.Controls.Find("TagKey", true)[0];
             Check(grid.Rows.Count == 9 && (string)grid.Rows[3].Cells[0].Value == "Assembly" &&
                 grid.Rows[4].Tag == home && grid.Rows[5].Tag == section && (string)grid.Rows[6].Cells[0].Value == "Details" &&
                 grid.Rows[7].Tag == detail && grid.Rows[8].Tag == other, "Views grouped by sheet even with repeated view indices");
@@ -242,19 +243,45 @@ internal static class Tests
                 "Subassembly changes target identity and refreshes the other views");
             Check(grid.Columns.Count == 4 && !grid.Columns.Contains("%HID") && !grid.Columns.Contains("%NORM"),
                 "Unused tags do not get view checkboxes");
-            Check(key.Rows.Cast<DataGridViewRow>().Select(row => (string)row.Cells["Tag"].Value)
+            Check(key.Controls.Cast<Control>().Select(entry => entry.Name)
                 .SequenceEqual(workbook.InColumnOrder.Select(rule => rule.Tag)), "All workbook tags appear once in workbook order");
-            Check(key.Rows.Cast<DataGridViewRow>().Select(row => (string)row.Cells["Description"].Value)
+            Check(key.Controls.Cast<Control>().Select(entry => entry.Controls["Description"].Text)
                 .SequenceEqual(workbook.InColumnOrder.Select(rule => rule.KeyText)), "Unused and detected tags have their workbook descriptions");
+            // Exercise the frozen view column and a horizontally scrolled set of
+            // callouts. Compare native screen coordinates across the two panels.
+            form.ShowInTaskbar = false;
+            form.Opacity = 0;
+            form.Show();
+            form.ClientSize = new Size(540, 430);
+            grid.FirstDisplayedScrollingColumnIndex = grid.Columns.Count - 1;
+            int last = grid.Columns.Count - 1;
+            var pair = form.Controls.Find("SelectAll" + last, true)[0].Parent;
+            var column = grid.GetColumnDisplayRectangle(last, false);
+            var pairCenter = pair.PointToScreen(new Point(pair.Width / 2, 0));
+            var columnCenter = grid.PointToScreen(new Point(column.Left + column.Width / 2, grid.Height));
+            Check(grid.HorizontalScrollingOffset > 0 && Math.Abs(pairCenter.X - columnCenter.X) <= 2 &&
+                pairCenter.Y >= columnCenter.Y, String.Format("Column buttons stay centered after scrolling by {0}: button {1}, column {2}, bounds {3}",
+                    grid.HorizontalScrollingOffset, pairCenter, columnCenter, column));
+            Check(key.Controls.Cast<Control>().All(entry => key.ClientRectangle.Contains(entry.Bounds)),
+                "Resizing the review window keeps the entire workbook key visible");
+            var second = grid.Columns["%UC (2)"];
+            ((Button)form.Controls.Find("SelectAll" + second.Index, true)[0]).PerformClick();
+            Check(grid.Rows.Cast<DataGridViewRow>().SelectMany(row => row.Cells.Cast<DataGridViewCell>())
+                .OfType<DataGridViewCheckBoxCell>().All(cell => Object.Equals(cell.Value, cell.ColumnIndex == second.Index)),
+                "Select all checks only eligible views for this occurrence across sheets");
+            ((Button)form.Controls.Find("SelectAll1", true)[0]).PerformClick();
+            ((Button)form.Controls.Find("Clear" + second.Index, true)[0]).PerformClick();
+            Check(grid.Rows.Cast<DataGridViewRow>().SelectMany(row => row.Cells.Cast<DataGridViewCell>())
+                .OfType<DataGridViewCheckBoxCell>().All(cell => Object.Equals(cell.Value, cell.ColumnIndex == 1)),
+                "Clearing one occurrence preserves the checked views in the other column");
         }
         using (var empty = new ViewPicker(views, new List<Engine.Target>(), workbook, null))
         {
             var grid = (DataGridView)empty.Controls.Find("DrawingViews", true)[0];
-            var key = (DataGridView)empty.Controls.Find("TagKey", true)[0];
-            Check(grid.Columns.Count == 1 && key.Rows.Count == workbook.InColumnOrder.Count(),
+            var key = (TagKey)empty.Controls.Find("TagKey", true)[0];
+            Check(grid.Columns.Count == 1 && key.Controls.Count == workbook.InColumnOrder.Count(),
                 "Untagged drawing shows the full key and no destination checkboxes");
-            var referenceRow = key.Rows.Cast<DataGridViewRow>().Single(row => (string)row.Cells["Tag"].Value == "%REF");
-            Check(referenceRow.Cells["Example"].Value is Image, "The REF example appears even without a REF callout");
+            Check(((PictureBox)key.Controls["%REF"].Controls["Example"]).Image != null, "The REF example appears even without a REF callout");
         }
         var duplicate = new Engine.Target { Source = detail, Rule = Phantom, Key = otherPart.Key,
             PartName = otherPart.PartName, ModelFile = otherPart.ModelFile };
@@ -267,6 +294,8 @@ internal static class Tests
         using (var form = new ViewPicker(views, repeated, workbook, null))
         {
             var grid = (DataGridView)form.Controls.Find("DrawingViews",true)[0];
+            Check(!form.Controls.Find("SelectAll1", true)[0].Enabled && !form.Controls.Find("Clear1", true)[0].Enabled,
+                "Unresolved callouts have no eligible views for their buttons");
             Check((string)grid.Rows[0].Cells["%REF"].Value == "Unresolved leader" &&
                 !(grid.Rows[0].Cells["%REF"] is DataGridViewComboBoxCell) &&
                 grid.Columns["%UC (1)"].Tag == otherPart && grid.Columns["%UC (2)"].Tag == duplicate,
@@ -276,6 +305,32 @@ internal static class Tests
         Check(Reference.KeyText.Contains("VisibleReference") && Phantom.KeyText.Contains("Phantom") &&
             workbook.Match("%HID").KeyText.Contains("behind other parts") && workbook.Match("%NORM").KeyText.Contains("visible edges only"),
             "Key describes the four supplied workbook configurations");
+    }
+
+    private static void TestKeyLayout()
+    {
+        var rules = Enumerable.Range(1, 12).Select(i => new DisplayRule { Tag = "%TEST" + i,
+            Description = "Show visible and hidden edges, including edges hidden by other parts." }).ToList();
+        using (var picture = new Bitmap(90, 140))
+        using (var bold = new Font(SystemFonts.MessageBoxFont, FontStyle.Bold))
+        using (var key = new TagKey(rules, rule => picture, bold, delegate { }))
+        {
+            foreach (var available in new[] { new Size(780, 360), new Size(1220, 440) })
+            {
+                int height = key.RequiredHeight(available.Width, available.Height);
+                key.Size = new Size(available.Width, height);
+                key.PerformLayout();
+                var entries = key.Controls.Cast<Control>().ToList();
+                Check(height <= available.Height && entries.Count == rules.Count &&
+                    entries.All(entry => key.ClientRectangle.Contains(entry.Bounds) &&
+                        entry.Controls.Cast<Control>().All(c => entry.ClientRectangle.Contains(c.Bounds))),
+                    "All 12 example pictures and descriptions fit without scrolling at " + available.Width);
+                Check(entries.All(entry => entries.All(other => entry == other || !entry.Bounds.IntersectsWith(other.Bounds))) &&
+                    entries.All(entry => { var label = entry.Controls["Description"];
+                        return label.Height >= label.GetPreferredSize(new Size(label.Width, 0)).Height; }),
+                    "Tag key entries do not overlap or clip wrapped descriptions at " + available.Width);
+            }
+        }
     }
 
     private static void TestInstances()
