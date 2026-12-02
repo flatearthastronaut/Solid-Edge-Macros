@@ -1,7 +1,7 @@
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $project=Split-Path $PSScriptRoot
-$a=[Reflection.Assembly]::LoadFrom((Join-Path $project 'Compiled Executables\BoltCircleHoles-v0.22.exe'))
+$a=[Reflection.Assembly]::LoadFrom((Join-Path $project 'Compiled Executables\BoltCircleHoles-v0.23.exe'))
 $metric=[BoltCircleHoles.ThreadChart]::Load($true);$inch=[BoltCircleHoles.ThreadChart]::Load($false)
 if($metric.Count -ne 15 -or $inch.Count -ne 13){throw 'Missing chart sizes'}
 # Independently calculate the revised 2026-10-07 PDF rule for every inch-column

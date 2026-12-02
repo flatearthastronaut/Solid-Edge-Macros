@@ -1,3 +1,11 @@
+# Bolt Circle Holes v0.23
+
+Run `Compiled Executables\BoltCircleHoles-v0.23.exe` with the supplied `C'bore Chart.xls`. New circular patterns for counterbores and A2 holes connect the reference occurrence to the center of the original hole. Moving the original hole updates the reference occurrence and the patterned holes. The pattern center stays on the part's base Z axis, and angular spacing remains editable.
+
+The macro projects a circular rim from the original hole into the pattern sketch and adds a native keypoint relationship at the start of the pattern arc. If the original hole has no identifiable rim at its projected center, the macro reports the placement failure and rolls back the operation.
+
+Live Solid Edge tests checked the machined positions in two-, three-, and six-hole patterns. The three-hole test moved the original hole, edited pattern spacing, saved and reopened the part, then verified both the seed-hole and base-axis relationships.
+
 # Bolt Circle Holes v0.22
 
 Run `Compiled Executables\BoltCircleHoles-v0.22.exe` with the supplied `C'bore Chart.xls`. New circular patterns for counterbores and A2 holes constrain the center of the pattern sketch to the part's base Z axis. In that sketch, the center has a native point-on relationship to each of the projected base YZ and XZ planes. You can edit pattern spacing while keeping the center on the axis.

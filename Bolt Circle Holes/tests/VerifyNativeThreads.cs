@@ -81,6 +81,109 @@ class VerifyNativeThreads
         if(pattern.get_Status(out desc)!=Part.FeatureStatusConstants.igFeatureOK)throw new Exception("Invalid pattern: "+desc);
     }
 
+    static double[] SeedPosition(Part.Hole seed)
+    {
+        var profile=(Part.Profile)seed.Profile;
+        double u,v,x,y,z;
+        profile.Holes2d.Item(1).GetCenterPoint(out u,out v);
+        profile.Convert2DCoordinate(u,v,out x,out y,out z);
+        return new[]{x,y,z};
+    }
+
+    static void VerifyReferenceOccurrence(Part.Pattern pattern,Part.Hole seed)
+    {
+        var layout=pattern.Profile;
+        var definition=layout.CircularPatterns2d.Item(1);
+        var arc=(Support.Arc2d)definition.GetGeometry();
+        double u,v,x,y,z;
+        arc.GetStartPoint(out u,out v);
+        layout.Convert2DCoordinate(u,v,out x,out y,out z);
+        var center=SeedPosition(seed);
+        if(definition.ReferenceOccurrence!=0 || Math.Abs(x-center[0])+Math.Abs(y-center[1])>1e-8)
+            throw new Exception("Reference occurrence did not follow the original hole center");
+        var relations=(Support.Relations2d)layout.Relations2d;
+        for(int i=1;i<=relations.Count;i++)
+        {
+            var rel=relations.Item(i);
+            if(rel.Type!=(int)SE.ObjectType.igKeyPointRelation2d)continue;
+            int count;
+            rel.GetRelatedObjectCount(out count);
+            bool start=false,rim=false;
+            for(int j=1;j<=count;j++)
+            {
+                object item;int key;
+                rel.GetRelatedObject(j,out item,out key);
+                if(Object.ReferenceEquals(item,arc))start=key==1;
+                else if(item is Support.Circle2d || item is Support.Arc2d)rim=key==0;
+            }
+            if(start && rim)return;
+        }
+        throw new Exception("Missing native keypoint link from reference occurrence to the projected seed rim");
+    }
+
+    static void MoveOriginalHole(Part.PartDocument part,Part.Hole seed)
+    {
+        var original=SeedPosition(seed);
+        double radius=Math.Sqrt(original[0]*original[0]+original[1]*original[1]);
+        var dimensions=(Support.Dimensions)((Part.Profile)seed.Profile).Dimensions;
+        for(int i=1;i<=dimensions.Count;i++)
+        {
+            var dim=dimensions.Item(i);
+            if(!dim.Constraint || Math.Abs(dim.Value-radius)>1e-8)continue;
+            double expected=radius-.004;
+            dim.Value=expected;
+            part.Recompute();
+            var moved=SeedPosition(seed);
+            if(Math.Abs(Math.Sqrt(moved[0]*moved[0]+moved[1]*moved[1])-expected)>1e-8)
+                throw new Exception("Test failed to move the original hole");
+            return;
+        }
+        throw new Exception("Missing seed hole driving radius");
+    }
+
+    static void VerifyMachinedRing(Part.Model model,Part.Hole seed,double rimRadius,int count)
+    {
+        // Inspect physical entry rims, independently of what the pattern sketch says.
+        var start=SeedPosition(seed);
+        var found=new bool[count];
+        var edges=(Geometry.Edges)((Geometry.Body)model.Body).Edges[Geometry.FeatureTopologyQueryTypeConstants.igQueryAll];
+        foreach(Geometry.Edge edge in edges)
+        {
+            var rim=edge.Geometry as Geometry.Circle;
+            if(rim==null || Math.Abs(rim.Radius-rimRadius)>1e-8)continue;
+            Array xyz=new double[3];rim.GetCenterPoint(ref xyz);
+            var center=HoleEngine.Vector(xyz);
+            if(Math.Abs(center[2]-start[2])>1e-8)continue;
+            for(int i=0;i<count;i++)
+            {
+                double angle=2*Math.PI*i/count;
+                double x=start[0]*Math.Cos(angle)-start[1]*Math.Sin(angle);
+                double y=start[0]*Math.Sin(angle)+start[1]*Math.Cos(angle);
+                if(Math.Abs(center[0]-x)+Math.Abs(center[1]-y)<1e-8)found[i]=true;
+            }
+        }
+        if(Array.IndexOf(found,false)>=0)throw new Exception("Missing physical hole in "+count+"-hole pattern");
+    }
+
+    static void CheckButtonPatterns(Part.PartDocument part,Part.Model model)
+    {
+        var chart=Chart.Load(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","C'bore Chart.xls"));
+        var button=A2Chart.Load(chart)[1]; // A2-5 button.
+        foreach(int count in new[]{2,6})
+        {
+            double z;
+            var face=EndFace(model,true,out z);
+            double angle=count==2 ? Math.PI/6 : Math.PI/3;
+            var pick=new[]{.05*Math.Cos(angle),.05*Math.Sin(angle),z};
+            var seed=(Part.Hole)HoleEngine.Create(part,model,face,pick,button,false,count);
+            var pattern=model.Patterns.Item(model.Patterns.Count);
+            VerifyReferenceOccurrence(pattern,seed);
+            VerifyPatternCenter(pattern);
+            VerifyMachinedRing(model,seed,button.Drill*.0254/2,count);
+        }
+        Console.WriteLine("PASS BUTTON: verified seed link, axis link and every machined entry in two- and six-hole A2 patterns");
+    }
+
     static void CheckFacePlacement(Part.PartDocument part,Part.Model model)
     {
         int planes=GlobalPlaneCount(part);
@@ -200,21 +303,33 @@ class VerifyNativeThreads
             Console.WriteLine("PASS ROLLBACK: off-body layout rejected; existing groups and body preserved");
             CheckFacePlacement(part,model);
             var pattern=model.Patterns.Item(1);
+            int seedIndex=model.Holes.Count;
+            var seed=model.Holes.Item(seedIndex);
+            VerifyReferenceOccurrence(pattern,seed);
+            VerifyMachinedRing(model,seed,.41*.0254/2,3);
+            MoveOriginalHole(part,seed);
+            VerifyReferenceOccurrence(pattern,seed);
+            VerifyMachinedRing(model,seed,.41*.0254/2,3);
             VerifyPatternCenter(pattern);
             // Exercise a real change to the pattern sketch before persisting it.
             const double testSpacing=Math.PI*.6;
             pattern.Profile.CircularPatterns2d.Item(1).AngularSpacing=testSpacing;
             part.Recompute();
             VerifyPatternCenter(pattern);
+            VerifyReferenceOccurrence(pattern,seed);
             part.SaveAs(scratchPath);
             part.Close(false);
             part=null;
             part=(Part.PartDocument)app.Documents.Open(scratchPath);
             pattern=part.Models.Item(1).Patterns.Item(1);
             VerifyPatternCenter(pattern);
-            if(Math.Abs(pattern.Profile.CircularPatterns2d.Item(1).AngularSpacing-testSpacing)>1e-9)
-                throw new Exception("The pattern spacing edit did not persist");
+            VerifyReferenceOccurrence(pattern,part.Models.Item(1).Holes.Item(seedIndex));
+            double savedSpacing=pattern.Profile.CircularPatterns2d.Item(1).AngularSpacing;
+            if(Math.Abs(savedSpacing-testSpacing)>1e-9)
+                throw new Exception("The pattern spacing edit did not persist: expected "+testSpacing+" read "+savedSpacing);
             Console.WriteLine("PASS PATTERN: center constrained to both base-plane projections before and after editing, recomputing, saving and reopening");
+            Console.WriteLine("PASS REFERENCE: occurrence follows original hole radius edit and stays linked after spacing change and save/reopen");
+            CheckButtonPatterns(part,part.Models.Item(1));
             return 0;
         }
         catch(Exception ex){Console.WriteLine(ex);return 1;}

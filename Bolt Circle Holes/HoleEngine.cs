@@ -194,33 +194,80 @@ namespace BoltCircleHoles
             if(count<1 || count>999)throw new ArgumentOutOfRangeException("count","Enter a whole number of holes from 1 to 999.");
             return 2*Math.PI/count;
         }
-        static void ConnectPatternCenter(Part.PartDocument part,Part.Profile layout)
+        static Geometry.Edge SeedRim(Part.Hole hole,double[] center)
+        {
+            // Query only the original feature, using current edge handles. Prefer its
+            // entrance. A shoulder or exit with the same projected center also
+            // works when the seed starts on a reference plane outside the material.
+            var edges=(Geometry.Edges)hole.Edges[Geometry.FeatureTopologyQueryTypeConstants.igQueryAll];
+            Geometry.Edge nearest=null;
+            double distance=double.PositiveInfinity;
+            foreach(Geometry.Edge edge in edges)
+            {
+                var rim=edge.Geometry as Geometry.Circle;
+                if(rim==null)continue;
+                Array xyz=new double[3];
+                rim.GetCenterPoint(ref xyz);
+                var d=Difference(Vector(xyz),center);
+                if(d[0]*d[0]+d[1]*d[1]<=1e-16 && Math.Abs(d[2])<distance)
+                {
+                    nearest=edge;
+                    distance=Math.Abs(d[2]);
+                }
+            }
+            if(nearest==null)throw new InvalidOperationException("Cannot identify a circular rim of the original hole at its projected center.");
+            return nearest;
+        }
+
+        static void DefinePattern(Part.PartDocument part,Part.Profile layout,Geometry.Edge seedRim,double[] seedCenter,int count,double spacing)
         {
             // Constrain the geometry that actually drives the pattern. In its base
             // XY sketch, the projected YZ and XZ planes intersect on the model Z axis.
-            if(layout==null || layout.CircularPatterns2d.Count!=1)
-                throw new InvalidOperationException("Cannot identify the new circular pattern's sketch.");
-            var definition=layout.CircularPatterns2d.Item(1);
-            object circle=definition.GetGeometry();
-            if(!(circle is Support.Circle2d) && !(circle is Support.Arc2d))
-                throw new InvalidOperationException("Cannot identify the pattern's center keypoint on geometry "+definition.GeometryType+" ("+RunLog.Value(circle)+").");
-            const int circleCenter=0; // Solid Edge igCircleCenter and igArcCenter.
+            double cu,cv,su,sv;
+            layout.Convert3DCoordinate(0,0,0,out cu,out cv);
+            layout.Convert3DCoordinate(seedCenter[0],seedCenter[1],seedCenter[2],out su,out sv);
+            // A full-circle sketch locks the step to 2*pi/count on recompute.
+            // The arc spans the first through last hole, leaving spacing editable.
+            var definition=layout.CircularPatterns2d.AddByArc(cu,cv,su,sv,(count-1)*spacing,
+                Support.Geom2dOrientationConstants.igGeom2dOrientCounterClockwise,
+                Support.PatternOffsetTypeConstants.sePatternFixedOffset,count,spacing);
+            var arc=definition.GetGeometry() as Support.Arc2d;
+            if(arc==null || definition.ReferenceOccurrence!=0)
+                throw new InvalidOperationException("Cannot identify the reference occurrence on the new circular pattern.");
+            const int arcCenter=0; // igArcCenter.
             var relations=(Support.Relations2d)layout.Relations2d;
             for(int axis=0;axis<2;axis++)
             {
                 var reference=layout.ProjectRefPlane(FindBasePlane(part,axis)) as Support.Line2d;
                 if(reference==null)throw new InvalidOperationException("Cannot project the base plane into the circular pattern sketch.");
-                var constraint=relations.AddPointOn(circle,circleCenter,reference);
+                var constraint=relations.AddPointOn(arc,arcCenter,reference);
                 if(constraint==null || constraint.Type!=(int)SolidEdge.Framework.Interop.ObjectType.igPointOnRelation2d)
                     throw new InvalidOperationException("Solid Edge did not retain the pattern center's point-on relationship.");
             }
+            // The arc start drives occurrence zero. Project the actual seed topology
+            // while the seed is still the last feature, so the link points upstream.
+            object projected=layout.ProjectEdge(seedRim);
+            // A circular rim projects to a circle, ellipse, or edge-on line in XY.
+            // Solid Edge uses keypoint 0 for centers and 2 for a line midpoint.
+            int seedKey=projected is Support.Line2d ? 2 : 0;
+            if(!(projected is Support.Circle2d || projected is Support.Arc2d || projected is Support.Ellipse2d ||
+                 projected is Support.EllipticalArc2d || projected is Support.Line2d))
+                throw new InvalidOperationException("Cannot project the original hole center into the pattern sketch.");
+            const int referenceStart=1; // igArcStart.
+            var link=relations.AddKeypoint(arc,referenceStart,projected,seedKey);
+            if(link==null || link.Type!=(int)SolidEdge.Framework.Interop.ObjectType.igKeyPointRelation2d)
+                throw new InvalidOperationException("Solid Edge did not retain the connection to the original hole.");
             double u,v;
-            var arc=circle as Support.Arc2d;
-            if(arc!=null)arc.GetCenterPoint(out u,out v);
-            else ((Support.Circle2d)circle).GetCenterPoint(out u,out v);
+            arc.GetCenterPoint(out u,out v);
             var center=OnProfile(layout,u,v);
             if(!(center[0]*center[0]+center[1]*center[1]<=1e-16))
                 throw new InvalidOperationException("The constrained circular pattern center is off the model Z axis.");
+            arc.GetStartPoint(out u,out v);
+            var delta=Difference(OnProfile(layout,u,v),seedCenter);
+            if(!(delta[0]*delta[0]+delta[1]*delta[1]<=1e-16))
+                throw new InvalidOperationException("The reference occurrence is off the original hole center.");
+            if(definition.Count!=count || Math.Abs(definition.AngularSpacing-spacing)>1e-9)
+                throw new InvalidOperationException("The constrained circular pattern lost its requested quantity or spacing.");
         }
         public static double[] A2Center(double[] clicked,double[] normal,double radiusInches)
         {
@@ -275,6 +322,8 @@ namespace BoltCircleHoles
             Part.HoleData data = null;
             Part.Hole hole = null;
             Part.Pattern pattern = null;
+            Part.ProfileSet layoutSet = null;
+            int setsBeforeLayout=0;
             Part.UserDefinedPattern threadGroup=null;
             int threadGroupCount=model.UserDefinedPatterns.Count;
             double[][] threadCenters=null;
@@ -459,23 +508,23 @@ namespace BoltCircleHoles
                     // native circular pattern. Threads use explicit chart-driven centers
                     // in one Hole group above, without a separate circular Pattern.
                     var patternPlane=RunLog.Call("PATTERN.base-XY",delegate {return FindBasePlane(part,2);});
-                    Array features=new object[]{hole};Array axisPoint=new double[]{0,0,0};
+                    Array features=new object[]{hole};
                     double seedVolume=after.Volume;
                     RunLog.Write("PATTERN.request","total_holes="+totalHoles+" spacing_deg="+RunLog.Value(360.0/totalHoles)+" axis=base Z axis_point_m=[0,0,0]");
-                    pattern=RunLog.Call("PATTERN.AddByCircularEx",delegate {return model.Patterns.AddByCircularEx(
-                        1,features,patternPlane,totalHoles,angularSpacing,axisPoint,
-                        Support.PatternOffsetTypeConstants.sePatternFixedOffset,
-                        Part.PatternCurveAnchorSideConstants.sePatternCurveLeftSide,false,
-                        Part.PatternTypeConstants.seSmartPattern);});
-                    RunLog.Call("PATTERN.constrain-center-to-base-Z",delegate {ConnectPatternCenter(part,pattern.Profile);});
+                    var seedRim=RunLog.Call("PATTERN.original-hole-rim",delegate {return SeedRim(hole,center);});
+                    setsBeforeLayout=part.ProfileSets.Count;
+                    layoutSet=RunLog.Call("PATTERN.profile-set",delegate {return part.ProfileSets.Add();});
+                    var layout=layoutSet.Profiles.Add(patternPlane);
+                    RunLog.Call("PATTERN.define",delegate {DefinePattern(part,layout,seedRim,center,totalHoles,angularSpacing);});
+                    // Patterns.Add consumes the angular layout directly, as in the
+                    // SDK example. It is an open pattern arc, not a closed solid profile.
+                    pattern=RunLog.Call("PATTERN.Add",delegate {return model.Patterns.Add(1,ref features,layout,Part.PatternTypeConstants.seSmartPattern);});
+                    layout.Visible=false;
                     object patternDescription=null;
                     var patternStatus=RunLog.Call("PATTERN.status",delegate {return pattern.get_Status(out patternDescription);});
                     RunLog.Write("PATTERN.status-result",patternStatus+" description="+RunLog.Value(patternDescription));
                     if(patternStatus!=Part.FeatureStatusConstants.igFeatureOK)
                         throw new InvalidOperationException("Solid Edge could not create all patterned holes: "+patternStatus+" "+Convert.ToString(patternDescription));
-                    // GetCircularPatternData is unsupported for the pattern returned by
-                    // AddByCircularEx in the observed SE 2026 Ordered session (0x80004021).
-                    // Creation already received the count/spacing; retain the validated feature.
                     RunLog.Write("PATTERN.inputs-confirmed","requested_total="+totalHoles+
                         " supplied_spacing_rad="+RunLog.Value(angularSpacing)+" feature_status=OK");
                     var patternedBody=(Geometry.Body)model.Body;
@@ -498,6 +547,7 @@ namespace BoltCircleHoles
                 else if(model.UserDefinedPatterns.Count!=threadGroupCount){cleanup.Add("A Hole group was added without an ownership handle.");safe=false;}
                 if(pattern!=null) safe=RemoveOwned("pattern",delegate {pattern.Delete();},delegate {return model.Patterns.Count==patternCount;},cleanup);
                 else if(model.Patterns.Count!=patternCount){cleanup.Add("The pattern collection changed without returning a feature handle.");safe=false;}
+                if(safe && layoutSet!=null) safe=RemoveOwned("pattern profile set",delegate {layoutSet.Delete();},delegate {return part.ProfileSets.Count==setsBeforeLayout;},cleanup);
                 if(safe && hole!=null) safe=RemoveOwned("hole",delegate {hole.Delete();},delegate {return model.Holes.Count==holeCount;},cleanup);
                 else if(safe && model.Holes.Count!=holeCount) { cleanup.Add("The hole collection changed without returning a feature handle.");safe=false; }
                 if(safe && set!=null) safe=RemoveOwned("profile set",delegate {set.Delete();},delegate {return part.ProfileSets.Count==setCount;},cleanup);
