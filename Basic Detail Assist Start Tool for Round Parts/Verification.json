@@ -1,0 +1,36 @@
+{
+  "Version": "0.10.0",
+  "Date": "2026-12-03",
+  "ExecutableSHA256": "89DC96DF42D66ED3868BBBD78C227B2725F4AEB0AB988A2D9FB8EDE82F0A5055",
+  "NativeCadTests": [
+    {
+      "Fixture": "Body 18111 copy",
+      "Units": "Inch only",
+      "Status": "Completed",
+      "LastSavedStage": 5,
+      "LastApprovedStage": 5,
+      "BaseOriginSegments": 2,
+      "VerifiedDimensions": 5,
+      "Leaders": 5,
+      "MovedApprovedViewPreserved": true,
+      "ManualPrecisionPreserved": true,
+      "SourceHashAfterClose": "3D6525D6A479D4E6CA455780FC71C8BD3933A790A47666E16AF25D4BB2C8CDBD"
+    },
+    {
+      "Fixture": "Body 18111 copy",
+      "Units": "Metric [Inch]",
+      "Status": "Stopped at review",
+      "LastSavedStage": 4,
+      "LastApprovedStage": 3,
+      "BaseOriginSegments": 2,
+      "VerifiedDimensions": 5,
+      "Leaders": 0,
+      "MovedApprovedViewPreserved": true,
+      "ManualPrecisionPreserved": true,
+      "SourceHashAfterClose": "3D6525D6A479D4E6CA455780FC71C8BD3933A790A47666E16AF25D4BB2C8CDBD"
+    }
+  ],
+  "PhysicalProfileReplay": "13 archived Body 18370 profile candidates, all 10 overlapping physical lands preferred",
+  "WindowLifecycle": "Packaged duplicate exits, close releases the executable, copy replacement and relaunch passed",
+  "CompletionTests": 6
+}

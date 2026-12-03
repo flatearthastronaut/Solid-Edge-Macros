@@ -1,0 +1,20 @@
+Basic Detail Assist Start Tool - application icon
+
+Icon designed by Design Circle from Flaticon.
+Title: Drafting
+Asset number: 8004321
+Source: https://www.flaticon.com/free-icon/drafting_8004321
+Author: https://www.flaticon.com/authors/design-circle
+License information: https://www.flaticon.com/license/license.pdf
+Terms: https://www.flaticon.com/legal
+Retrieved: 2026-11-18
+
+The source page identifies this asset as free for personal and commercial
+purposes with attribution. The application includes visible author credit
+and a source link in its About dialog. These files are included as build
+inputs for this application, not offered as a standalone icon collection.
+
+The original transparent PNG is resized without changing the design and
+packed into a Windows ICO at 16, 20, 24, 32, 40, 48, 64, 80, 128, and 256 px.
+The ICO is embedded into the executable as a Windows icon and a managed
+resource. Source images are not required at runtime.

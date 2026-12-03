@@ -1,0 +1,9 @@
+# Imported archives and customer validation jobs are kept in the source drop.
+/Versions/
+/Development/
+/Examples/
+/tests/bin/
+/Template/Coop-New-Design.dft
+/test-progress.txt
+/test-error.txt
+/Source-model-checks.json

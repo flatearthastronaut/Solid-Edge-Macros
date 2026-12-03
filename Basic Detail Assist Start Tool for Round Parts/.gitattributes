@@ -1,0 +1,7 @@
+# Reproducible bytes for the files listed in the release manifest.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.dft binary
+*.exe binary
+*.ico binary
+*.png binary
