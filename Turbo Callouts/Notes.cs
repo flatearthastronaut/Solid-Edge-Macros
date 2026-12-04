@@ -90,6 +90,8 @@ namespace TurboCallout
                     text += saved.Split(new[] { "%RT" }, StringSplitOptions.None).Last();
                 }
             }
+            else if (choice.Family == "Jack-screw hole")
+                text = "%TS %ZT%RT%DI %BS C'DRILL  %BD DP.";
             else if (choice.Category == "Threaded hole")
                 // Standard threads show the saved thread designation and smart
                 // thread depth only. Do not prepend a tap-drill operation.
@@ -128,6 +130,17 @@ namespace TurboCallout
             // finite seat depth; exact seat diameters and fit conflicts still
             // determine recognition, never feature names or a rounded value.
             Decision choice = rules.Match(hole, variableShcsDepth: true, variableDowelDepth: true);
+            // The countersink with head clearance projects as Counterdrill
+            // Threaded. Confirm the conical entrance, cylindrical head recess,
+            // and both through extents. A port-size thread alone is compatible
+            // with a jack screw, while a verified SAE entrance keeps its note.
+            if (choice.Slot==0 && (choice.Reason=="No verified standard-hole match. Leave unchanged." ||
+                choice.Reason=="Port-size thread: entrance/spotface does not match a verified preset. May be an older port.") &&
+                hole.Type==8 && hole.HoleAndThreadThrough && !String.IsNullOrWhiteSpace(hole.Thread) &&
+                PositiveFinite(hole.Diameter) && PositiveFinite(hole.Bore) && hole.Bore>hole.Diameter &&
+                PositiveFinite(hole.BoreDepth) && RuleBook.Near(hole.Sink,hole.Bore.Value) &&
+                PositiveFinite(hole.Angle) && hole.Angle<180)
+                return new Decision { Family="Jack-screw hole", Category="Jack-screw hole", Slot=1 };
             if (choice.Slot == 0 && choice.Reason == "No verified standard-hole match. Leave unchanged." && IsPlainDrill(hole))
                 choice = new Decision { Category = "Simple drilled hole", Family = "Simple drill", Slot = 1 };
             if (choice.Slot == 0) throw new InvalidOperationException(choice.Reason);
@@ -194,7 +207,8 @@ namespace TurboCallout
             // a gap: DIA DRILL must settle at three spaces, not grow on reruns.
             return RewriteLines(text, line =>
             {
-                string spaced = PadWord(PadWord(PadWord(line, "DRILL", 2, true), "DRILL", 2, false), "DIA", 3, false);
+                const string drill = @"(?<!['’])DRILL"; // C'DRILL is one machining label.
+                string spaced = PadWord(PadWord(PadWord(line, drill, 2, true), drill, 2, false), "DIA", 3, false);
                 spaced = PadWord(PadWord(spaced, "THR'D", 2, false), "SPOTFACE", 2, false);
                 // Saved notes spell this C'BORE; also accept CBORE without
                 // changing the user's spelling or apostrophe character.

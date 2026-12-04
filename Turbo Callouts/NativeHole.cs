@@ -61,6 +61,18 @@ namespace TurboCallout
                 if (Int32.TryParse(values[8].Trim(), out count) && count > 0) quantity = count;
                 if (facts.Depth.HasValue && Math.Abs(facts.Depth.Value) < RuleBook.Epsilon) facts.Depth = null;
                 if (facts.ThreadDepth.HasValue && Math.Abs(facts.ThreadDepth.Value) < RuleBook.Epsilon) facts.ThreadDepth = null;
+                if (facts.Type == 8)
+                {
+                    // Query the evaluator on the attached duplicate. Localized
+                    // wording, nominal part thickness and empty %TD are not
+                    // reliable evidence of the hole and thread extent choices.
+                    Property.Set(local, "SmartDepthHoleThru", "HTHRU");
+                    Property.Set(local, "SmartDepthThreadThru", "TTHRU");
+                    Property.Set(local, "SmartDepthHoleFinite", "HFINITE");
+                    Property.Set(local, "SmartDepthThreadFinite", "TFINITE");
+                    ((dynamic)probe).BalloonText = "%ZH|%ZT";
+                    facts.HoleAndThreadThrough = ((string)((dynamic)probe).BalloonDisplayedText).Trim() == "HTHRU|TTHRU";
+                }
                 return facts;
             }
             finally

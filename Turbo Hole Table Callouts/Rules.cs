@@ -13,6 +13,9 @@ namespace HoleTableFormatter
     {
         internal int Type;
         internal double? Diameter, Depth, Bore, BoreDepth, Sink, Angle, ThreadDepth;
+        // Positive evidence from a drawing callout's two Smart Depth fields.
+        // A numeric depth may still be present on a native through-all hole.
+        internal bool HoleAndThreadThrough { get; set; }
         internal string Thread = "";
         internal static HoleFacts Parse(string type, string fields)
         {

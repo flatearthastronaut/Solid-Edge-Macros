@@ -33,7 +33,7 @@ namespace TurboCallout
             if(choice==null||choice.Slot==0)throw new InvalidOperationException("Hole type is not verified.");
             if(choice.IsDowel)return 4;
             if(choice.Family=="Spring pin"||choice.Family=="O-ring face seal"||choice.Family=="Koenig plug"||
-                choice.Family=="SAE port"||choice.Port>0||choice.Category=="Threaded hole")return 3;
+                choice.Family=="SAE port"||choice.Port>0||choice.Category=="Threaded hole"||choice.Family=="Jack-screw hole")return 3;
             if(choice.Family=="SHCS counterbore"||choice.Family=="Simple drill")return 2;
             throw new InvalidOperationException("No B.C precision rule for "+choice.Category+".");
         }

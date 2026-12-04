@@ -1,4 +1,8 @@
-# Turbo Callouts v1.11
+# Turbo Callouts v1.12
+
+v1.12 recognizes threaded-through counterdrills with head clearance as jack-screw holes. The first line shows the thread and its Smart Depth. The second shows the clearance diameter followed by `C'DRILL` and the clearance depth. Both dimensions stay linked at two inch places and one metric place. The selected menu mode supplies the quantity line. On 21998 the inch note reads `M5 x 0.8 THRU` and `Ø .22 C'DRILL  1.00 DP.`. Verified SAE ports retain their saved format.
+
+If a view can evaluate the hole note but cannot supply its model edge for a bolt circle, the results window identifies the affected callout. Use **Update View** in Solid Edge, then rerun **With bolt circles**.
 
 v1.11 supports counterbores patterned together with an OD notch. Scan either the circular pilot or its trimmed counterbore rim. When a verified circle already links other holes on the same pitch in the same part and view, the macro adds the missing counterbores to it and dimensions the callout. On driver 21998 this gives one six-member circle with a 1.80-inch diameter and a 45° angle from the horizontal. A duplicate launch brings the open macro window forward.
 
@@ -24,12 +28,12 @@ Standard threaded-hole notes show only the native thread designation and Smart T
 
 ## Installing on another workstation
 
-Extract the current release ZIP and replace the older executable in the macro manager or shortcut with `Turbo Callouts v1.11.exe`. The EXE contains all recognition and note data; its adjacent ICO/PNG are supplied for macro-manager artwork. Solid Edge and the drawing's linked model files are still required. There is no need to copy or modify Solid Edge's Custom.xml. Earlier releases remain archived under `!OLD-OBS/Turbo Callouts/Compiled Executables`.
+Extract the current release ZIP and replace the older executable in the macro manager or shortcut with `Turbo Callouts v1.12.exe`. The EXE contains all recognition and note data; its adjacent ICO/PNG are supplied for macro-manager artwork. Solid Edge and the drawing's linked model files are still required. There is no need to copy or modify Solid Edge's Custom.xml. Earlier releases remain archived under `!OLD-OBS/Turbo Callouts/Compiled Executables`.
 
 ## Use
 
 1. Activate the drawing in Solid Edge.
-2. Run `Compiled Executables/Turbo Callouts v1.11.exe`.
+2. Run `Compiled Executables/Turbo Callouts v1.12.exe`.
 3. Select **Without bolt circles** or **With bolt circles**.
 4. Select **Inch only** or **Dual (metric [inch])**.
 5. Click **Run Turbo Callouts**.

@@ -20,6 +20,43 @@ internal static class Tests
     static int checks;
     static void Check(bool value,string text){checks++;if(!value)throw new Exception(text);}
     static void Typical(NotePlan note){Check(note.Text.Split('\r').Count(line=>line=="TYP(%QC)")==1,"Generated note has exactly one native TYP quantity line");}
+    static void JackScrews(RuleBook book)
+    {
+        // Include a port-size thread on a different clearance diameter. Its
+        // thread designation alone must not force the separate SAE port note.
+        foreach(string thread in new[]{"M5 x 0.8","1/4-20 UNC","7/16-20 UNF"})
+        foreach(double depth in new[]{.25,1.0,1.75})
+        {
+            var h=new HoleFacts{Type=8,Diameter=.16,Bore=.29,Sink=.29,BoreDepth=depth,Angle=100,
+                Thread=thread,HoleAndThreadThrough=true};
+            Check(BoltCircleDimensions.InchPlaces(Notes.Recognize(book,h))==3,"Jack-screw B.C. follows threaded-hole precision");
+            foreach(bool dual in new[]{false,true})foreach(bool circles in new[]{false,true})
+            {
+                string[] lines=Notes.Build(book,h,dual,circles).Text.Split('\r');
+                string format=dual?"/DU/@1":"/@2";
+                Check(lines.Length==3 && lines[0]=="%TS %ZT" &&
+                    lines[1]=="%DI %{%BS"+format+"} C'DRILL  %{%BD"+format+"} DP.","Linked jack-screw template and precision");
+                Check(lines[2]==(circles?"(%QC)PLC'S EQ. SP. AS SHOWN":"TYP(%QC)"),"Jack-screw quantity follows the menu mode");
+                Check(Notes.OmitSingleTypical(String.Join("\r",lines),1)==String.Join("\r",lines.Take(2)),"Single jack screw omits quantity");
+            }
+        }
+        foreach(Action<HoleFacts> change in new Action<HoleFacts>[]{
+            h=>h.HoleAndThreadThrough=false,h=>h.Type=6,h=>h.Thread="",h=>h.Angle=null,h=>h.Angle=180,
+            h=>h.BoreDepth=0,h=>h.Bore=h.Diameter,h=>h.BoreDepth=Double.PositiveInfinity,h=>h.Sink=.4})
+        {
+            var h=new HoleFacts{Type=8,Diameter=.16,Bore=.22,BoreDepth=.7,Sink=.22,Angle=118,
+                Thread="M5 x 0.8",HoleAndThreadThrough=true};
+            change(h);
+            bool rejected=false;
+            try {Notes.Build(book,h,false);}catch(InvalidOperationException){rejected=true;}
+            Check(rejected,"A jack-screw note requires verified clearance geometry and through threading");
+        }
+        foreach(var preset in book.Presets.Where(p=>p.Family=="SAE port"&&p.Kind=="CounterDrill"))
+        {
+            var port=Facts(preset);port.HoleAndThreadThrough=true;port.Sink=port.Bore;port.Angle=118;
+            Check(Notes.Recognize(book,port).Family=="SAE port","Matched SAE entrance retains its own machining instructions");
+        }
+    }
     static HoleFacts Facts(Preset p)
     {
         int type=p.Kind=="Simple"?1:p.Kind=="CounterBore"?2:p.Kind=="CounterDrill"?7:0;
@@ -251,6 +288,7 @@ internal static class Tests
             Check(NoteAlignment.ForBreakline(false,true,0)==null,"Leaderless note keeps alignment");
             Check(NoteAlignment.ForBreakline(true,false,2)==null,"No-breakline note keeps alignment");
             RuleBook book=TurboCallout.Automation.LoadRules();
+            JackScrews(book);
             RuleBook reference=RuleBook.Load("..\\Turbo Hole Table Callouts\\Custom.xml");
             Check(book.Presets.Count==reference.Presets.Count,"Packaged rules retain every validated preset");
             var presetFields=typeof(Preset).GetFields(System.Reflection.BindingFlags.Instance|

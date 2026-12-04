@@ -207,6 +207,9 @@ namespace TurboCallout
         {
             string file="";Array key=new byte[0];int size=0;
             ((dynamic)graphic).GetReferenceKey(ref file,ref key,ref size);
+            // A stale view can still evaluate a hole note while returning no
+            // model edge key. Never infer its bolt circle from the picture.
+            if(String.IsNullOrWhiteSpace(file) || key==null || size<=0 || key.Length==0)return null;
             if(!String.Equals(Path.GetFullPath(file),Path.GetFullPath((string)((dynamic)part).FullName),StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Projected hole belongs to a different model component.");
             object edge;((IBcPart)part).BindKeyToObject(ref key,out edge);return Keep(edge);
@@ -227,7 +230,9 @@ namespace TurboCallout
                 object circle=Keep(((dynamic)circles).Item(i));
                 try
                 {
-                    object edge=PhysicalEdge(circle,part);long owner=HoleOwner(edge);
+                    object edge=PhysicalEdge(circle,part);
+                    if(edge==null)continue;
+                    long owner=HoleOwner(edge);
                     double x,y;((dynamic)circle).GetCenterPoint(out x,out y);
                     result.Add(new CircleGraphic{Graphic=circle,Owner=owner,Edge=EdgeIdentity(edge),Center=new CirclePoint(x,y),Radius=(double)((dynamic)circle).Radius});
                 }
@@ -256,6 +261,11 @@ namespace TurboCallout
             if((int)((dynamic)part).Type!=1)
             {detail="B.C. needs review: the linked model is not a part document.";return BoltCircleResult.Review;}
             object attachedEdge=PhysicalEdge(graphic,part);
+            if(attachedEdge==null)
+            {
+                detail="B.C. needs review: Solid Edge did not return a model edge for the attached hole. Update the drawing view and rerun.";
+                return BoltCircleResult.Review;
+            }
             var attachment=new CircleGraphic{Owner=HoleOwner(attachedEdge),Edge=EdgeIdentity(attachedEdge)};
             var matches=Groups(part).Where(g=>g.Contains(attachment)).ToList();
             if(matches.Count==0)
@@ -387,7 +397,12 @@ namespace TurboCallout
                 // very same part. Compare the bound body/edge in this member's
                 // projected graphics instead of comparing wrapper identities.
                 string edge;
-                try { edge=EdgeIdentity(PhysicalEdge(graphic,part)); }
+                try
+                {
+                    object physical=PhysicalEdge(graphic,part);
+                    if(physical==null)return false;
+                    edge=EdgeIdentity(physical);
+                }
                 catch(ArgumentException) { return false; }
                 catch(COMException) { return false; }
                 catch(InvalidOperationException) { return false; }
