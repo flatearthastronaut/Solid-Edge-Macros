@@ -1,4 +1,6 @@
-# Turbo Callouts v1.10
+# Turbo Callouts v1.11
+
+v1.11 supports counterbores patterned together with an OD notch. Scan either the circular pilot or its trimmed counterbore rim. When a verified circle already links other holes on the same pitch in the same part and view, the macro adds the missing counterbores to it and dimensions the callout. On driver 21998 this gives one six-member circle with a 1.80-inch diameter and a 45° angle from the horizontal. A duplicate launch brings the open macro window forward.
 
 The application and its current package are named **Turbo Callouts**. Existing drawing styles and native annotation identifiers retain their original spelling so previous notes and bolt-circle annotations remain recognized.
 
@@ -22,12 +24,12 @@ Standard threaded-hole notes show only the native thread designation and Smart T
 
 ## Installing on another workstation
 
-Extract the current release ZIP and replace the older executable in the macro manager or shortcut with `Turbo Callouts v1.10.exe`. The EXE contains all recognition and note data; its adjacent ICO/PNG are supplied for macro-manager artwork. Solid Edge and the drawing's linked model files are still required. There is no need to copy or modify Solid Edge's Custom.xml. Earlier releases remain archived under `!OLD-OBS/Turbo Callouts/Compiled Executables`.
+Extract the current release ZIP and replace the older executable in the macro manager or shortcut with `Turbo Callouts v1.11.exe`. The EXE contains all recognition and note data; its adjacent ICO/PNG are supplied for macro-manager artwork. Solid Edge and the drawing's linked model files are still required. There is no need to copy or modify Solid Edge's Custom.xml. Earlier releases remain archived under `!OLD-OBS/Turbo Callouts/Compiled Executables`.
 
 ## Use
 
 1. Activate the drawing in Solid Edge.
-2. Run `Compiled Executables/Turbo Callouts v1.10.exe`.
+2. Run `Compiled Executables/Turbo Callouts v1.11.exe`.
 3. Select **Without bolt circles** or **With bolt circles**.
 4. Select **Inch only** or **Dual (metric [inch])**.
 5. Click **Run Turbo Callouts**.
@@ -47,7 +49,7 @@ Recognition uses model-feature membership rather than feature names, note wordin
 
 Explicit circular patterns use three or more non-collinear centers, or two centers when the native spacing confirms a diametrically opposite pair. Native multi-profile Hole groups require at least three equally spaced centers on one complete circle. Rectangular patterns, single holes, side views, and isometric views receive no new bolt circle. This initial version resolves pattern ownership in linked part documents; assembly and other model-document types are left for review.
 
-Repeated runs reuse an existing circle with the same geometry and complete member references. An existing circle at the same location with different references is left unchanged and flagged instead of adding a duplicate. Circle creation is independent of saved-note recognition; an unmatched hole note can remain for review while its verified model pattern receives a centerline.
+Repeated runs reuse an existing circle with the same geometry and complete member references. A verified notched pattern can extend an existing circle when its other native references belong to distinct hole positions on the same pitch, in the same part and view. Conflicting references and duplicate circles require review. Circle creation is independent of saved-note recognition; an unmatched hole note can remain for review while its verified model pattern receives a centerline.
 
 Each hole also receives a native two-point center mark with projection lines, matching Greg's manually corrected sample. The mark attaches to the hole center and uses the bolt-circle center as its radial reference. These marks follow the model and view without loose sketch lines. Reruns add missing marks to v0.1 circles, restore disabled projection display, and reuse matching manual marks without duplicating them. Existing marks with different radial references or orientations are left for review. The result window reports projection marks added and restored.
 

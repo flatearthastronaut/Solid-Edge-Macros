@@ -45,7 +45,7 @@ namespace TurboCallout
 
     internal sealed class BoltCircles : IDisposable
     {
-        const int HoleType=462094722, CircleType=-2074243498;
+        const int HoleType=462094722, CutoutType=462094714, CircleType=-2074243498, ArcType=-1804156302;
         readonly object draft;
         readonly List<object> held=new List<object>();
         readonly Dictionary<long,List<HoleGroup>> groups=new Dictionary<long,List<HoleGroup>>();
@@ -58,11 +58,20 @@ namespace TurboCallout
         {
             internal readonly HashSet<long> Owners=new HashSet<long>();
             internal readonly HashSet<string> Edges=new HashSet<string>();
+            // A notch can become the edge's Parent while the same physical
+            // edge still appears in the patterned Hole's own topology.
+            internal readonly Dictionary<string,long> NotchedHoleEdges=new Dictionary<string,long>();
             internal int FastCount;
             internal string Problem;
             internal bool Circular,AllowPair,RegularRequired;
             internal bool Contains(CircleGraphic circle)
-            {return FastCount>0?Edges.Contains(circle.Edge):Owners.Contains(circle.Owner);}
+            {return FastCount>0?Edges.Contains(circle.Edge):OwnerOf(circle)!=0;}
+            internal long OwnerOf(CircleGraphic circle)
+            {
+                long owner;
+                if (NotchedHoleEdges.TryGetValue(circle.Edge,out owner)) return owner;
+                return Owners.Contains(circle.Owner)?circle.Owner:0;
+            }
         }
         sealed class CircleGraphic
         {
@@ -103,6 +112,27 @@ namespace TurboCallout
             for(int i=1;i<=(int)((dynamic)edges).Count;i++)
                 group.Edges.Add(EdgeIdentity(Keep(((dynamic)edges).Item(i))));
         }
+        void AddSmartOccurrence(HoleGroup group, Array features)
+        {
+            AddOwners(group,features);
+            if (features.Length!=2) return;
+            var pair=features.Cast<object>().ToArray();
+            object hole=pair.FirstOrDefault(f=>(int)((dynamic)f).Type==HoleType);
+            if (hole==null || !pair.Any(f=>(int)((dynamic)f).Type==CutoutType)) return;
+
+            // Index only the hole's edges, never the entire cutout or pattern.
+            // This excludes unrelated OD arcs and other holes on the same pitch.
+            long owner=Identity(hole);
+            object edges=Keep(((dynamic)hole).Edges[1]);
+            for(int i=1;i<=(int)((dynamic)edges).Count;i++)
+            {
+                string edge=EdgeIdentity(Keep(((dynamic)edges).Item(i)));
+                long previous;
+                if(group.NotchedHoleEdges.TryGetValue(edge,out previous) && previous!=owner)
+                    group.Problem="B.C. needs review: two patterned holes share the same model edge.";
+                group.NotchedHoleEdges[edge]=owner;
+            }
+        }
         List<HoleGroup> Groups(object part)
         {
             long id=Identity(part);List<HoleGroup> cached;if(groups.TryGetValue(id,out cached))return cached;
@@ -130,7 +160,9 @@ namespace TurboCallout
                         else group.Problem="B.C. needs review: the fast pattern does not have one verified seed hole.";
                     }
                     else for(int n=1;n<=total;n++)
-                    {Array features=new object[0];((IBcPattern)pattern).GetOccurrence(n,ref features);AddOwners(group,features);}
+                    {Array features=new object[0];((IBcPattern)pattern).GetOccurrence(n,ref features);AddSmartOccurrence(group,features);}
+                    if(group.NotchedHoleEdges.Count>0 && group.Owners.Count!=total)
+                        group.Problem="B.C. needs review: the notched pattern does not have one hole per occurrence.";
                     try
                     {
                         int method,count;double angle;((IBcPattern)pattern).GetCircularPatternData(out method,out count,out angle);
@@ -211,7 +243,8 @@ namespace TurboCallout
             object reference;double tx,ty,tz;bool keypoint;
             ((ICalloutTerminator)note).GetTerminator(out reference,out tx,out ty,out tz,out keypoint);Keep(reference);
             object graphic=Keep(((dynamic)reference).Object);
-            if((int)((dynamic)graphic).Type!=CircleType)
+            int graphicType=(int)((dynamic)graphic).Type;
+            if(graphicType!=CircleType && graphicType!=ArcType)
             {detail="B.C. skipped: the referenced hole is not a face-on circular edge.";return BoltCircleResult.Skipped;}
             object view=Keep(((dynamic)graphic).DrawingView);
             double vx,vy,vz,xx,xy,xz;int orientation;
@@ -225,24 +258,42 @@ namespace TurboCallout
             object attachedEdge=PhysicalEdge(graphic,part);
             var attachment=new CircleGraphic{Owner=HoleOwner(attachedEdge),Edge=EdgeIdentity(attachedEdge)};
             var matches=Groups(part).Where(g=>g.Contains(attachment)).ToList();
-            if(matches.Count==0)return BoltCircleResult.Skipped;
+            if(matches.Count==0)
+            {detail="B.C. skipped: the attached edge does not belong to a supported hole pattern.";return BoltCircleResult.Skipped;}
             if(matches.Count!=1)
             {detail="B.C. needs review: the hole belongs to more than one pattern.";return BoltCircleResult.Review;}
             HoleGroup group=matches[0];if(group.Problem!=null){detail=group.Problem;return BoltCircleResult.Review;}
             if(!group.Circular)
             {detail="B.C. skipped: the native pattern is not circular.";return BoltCircleResult.Skipped;}
             object member=Keep(((dynamic)graphic).ModelMember);double radius=(double)((dynamic)graphic).Radius;
-            var candidates=Circles(view,part,member).Where(c=>group.Contains(c)&&Math.Abs(c.Radius-radius)<=BoltCircleGeometry.Tolerance).ToList();
+            var members=Circles(view,part,member).Where(group.Contains).ToList();
+            if(graphicType==ArcType)
+            {
+                // A trimmed counterbore rim has no full circle at its radius.
+                // Use its own occurrence's concentric circular pilot for the
+                // native center reference, then verify every other occurrence.
+                long owner;
+                if(!group.NotchedHoleEdges.TryGetValue(attachment.Edge,out owner))
+                {detail="B.C. skipped: the arc is not a verified notched hole edge.";return BoltCircleResult.Skipped;}
+                double x,y;((dynamic)graphic).GetCenterPoint(out x,out y);
+                var center=new CirclePoint(x,y);
+                var pilots=members.Where(c=>group.OwnerOf(c)==owner &&
+                    BoltCircleGeometry.Distance(c.Center,center)<=BoltCircleGeometry.Tolerance).ToList();
+                if(pilots.Count==0 || pilots.Any(c=>Math.Abs(c.Radius-pilots[0].Radius)>BoltCircleGeometry.Tolerance))
+                {detail="B.C. needs review: the notched rim has no unique concentric pilot.";return BoltCircleResult.Review;}
+                radius=pilots[0].Radius;
+            }
+            var candidates=members.Where(c=>Math.Abs(c.Radius-radius)<=BoltCircleGeometry.Tolerance).ToList();
             var selected=new List<CircleGraphic>();
             foreach(CircleGraphic candidate in candidates)
             {
                 var coincident=selected.FirstOrDefault(c=>BoltCircleGeometry.Distance(c.Center,candidate.Center)<=BoltCircleGeometry.Tolerance);
                 if(coincident==null)selected.Add(candidate);
-                else if(group.FastCount==0&&coincident.Owner!=candidate.Owner)
+                else if(group.FastCount==0&&group.OwnerOf(coincident)!=group.OwnerOf(candidate))
                 {detail="B.C. needs review: different pattern holes overlap in this view.";return BoltCircleResult.Review;}
             }
             if(group.FastCount>0?selected.Count!=group.FastCount:
-                selected.Count!=group.Owners.Count||selected.Select(c=>c.Owner).Distinct().Count()!=group.Owners.Count)
+                selected.Count!=group.Owners.Count||selected.Select(group.OwnerOf).Distinct().Count()!=group.Owners.Count)
             {detail="B.C. needs review: not all pattern holes have a matching face-on edge in this view.";return BoltCircleResult.Review;}
             var points=selected.Select(c=>c.Center).ToList();CircleFit fit=BoltCircleGeometry.Fit(points,group.AllowPair);
             if(fit==null||(group.RegularRequired&&!BoltCircleGeometry.EquallySpaced(points,fit)))
@@ -252,22 +303,49 @@ namespace TurboCallout
             ((dynamic)view).ViewToSheet(fit.X+fit.Radius,fit.Y,out rx,out ry);
             double sheetRadius=Math.Sqrt((rx-sx)*(rx-sx)+(ry-sy)*(ry-sy));
             object collection=Keep(((dynamic)sheet).BoltHoleCircles);
+            object existing=null;
             for(int i=1;i<=(int)((dynamic)collection).Count;i++)
             {
-                object existing=Keep(((dynamic)collection).Item(i));double x,y,r;((dynamic)existing).Circle2d(out x,out y,out r);
-                bool same=Math.Abs(x-sx)<=1e-8&&Math.Abs(y-sy)<=1e-8&&Math.Abs(r-sheetRadius)<=1e-8;
-                if(same)
+                object candidate=Keep(((dynamic)collection).Item(i));double x,y,r;((dynamic)candidate).Circle2d(out x,out y,out r);
+                if(Math.Abs(x-sx)>1e-8||Math.Abs(y-sy)>1e-8||Math.Abs(r-sheetRadius)>1e-8)continue;
+                if(existing!=null)
+                {detail="B.C. needs review: multiple bolt circles occupy the same location.";return BoltCircleResult.Review;}
+                existing=candidate;
+            }
+            if(existing!=null)
+            {
+                var missing=refs.Where(p=>!(bool)((dynamic)existing).IsMember[p,0]).ToList();
+                var original=new List<object>();
+                if(missing.Count>0 && (group.NotchedHoleEdges.Count==0 ||
+                    !CanShareCircle(existing,view,part,member,fit,selected,refs,original)))
                 {
-                    bool linked=refs.All(p=>(bool)((dynamic)existing).IsMember[p,0]);
-                    if(linked)
-                    {
-                        try{EnsureProjectionMarks(sheet,view,existing,selected,refs,sx,sy);}
-                        catch(ProjectionConflict conflict){detail=conflict.Message;return BoltCircleResult.Review;}
-                    }
-                    detail=linked?"B.C. already exists ("+selected.Count+" linked holes).":"B.C. needs review: an existing circle occupies this location with different hole references.";
-                    if(linked)DimensionTarget(note,sheet,existing,view);
-                    return linked?BoltCircleResult.Existing:BoltCircleResult.Review;
+                    detail="B.C. needs review: an existing circle occupies this location with different hole references.";
+                    return BoltCircleResult.Review;
                 }
+                // Preserve the two defining references of a manual circle. If
+                // projection creation fails, remove only members absent at entry.
+                try
+                {
+                    foreach(object referenceToAdd in missing)((dynamic)existing).AddMember(referenceToAdd,0);
+                    if(missing.Count>0 && ((int)((dynamic)existing).Count!=original.Count+missing.Count ||
+                        !original.Concat(refs).All(p=>(bool)((dynamic)existing).IsMember[p,0])))
+                        throw new InvalidOperationException("The shared bolt-circle membership did not verify.");
+                    EnsureProjectionMarks(sheet,view,existing,selected,refs,sx,sy);
+                }
+                catch(Exception error)
+                {
+                    foreach(object p in missing.AsEnumerable().Reverse())
+                        if((bool)((dynamic)existing).IsMember[p,0])((dynamic)existing).RemoveMember(p,0);
+                    if(missing.Count>0 && ((int)((dynamic)existing).Count!=original.Count ||
+                        !original.All(p=>(bool)((dynamic)existing).IsMember[p,0])))
+                        throw new InvalidOperationException("Restoring shared bolt-circle members needs review.",error);
+                    if(error is ProjectionConflict){detail=error.Message;return BoltCircleResult.Review;}
+                    throw;
+                }
+                DimensionTarget(note,sheet,existing,view);
+                detail=missing.Count==0?"B.C. already exists ("+selected.Count+" linked holes).":
+                    "Reused existing B.C. and added "+missing.Count+" linked pattern holes.";
+                return BoltCircleResult.Existing;
             }
             object created=null;int before=(int)((dynamic)collection).Count;
             try
@@ -292,6 +370,37 @@ namespace TurboCallout
                 throw new InvalidOperationException("B.C. creation rolled back: "+error.Message,error);
             }
         }
+        bool CanShareCircle(object circle,object view,object part,object member,CircleFit fit,List<CircleGraphic> holes,
+            List<object> refs,List<object> original)
+        {
+            // Sheet coordinates alone cannot distinguish overlapping views. All
+            // existing native members must share this model member and pitch.
+            for(int i=1;i<=(int)((dynamic)circle).Count;i++)
+            {
+                object reference=Keep(((dynamic)circle).Item(i));
+                object graphic=Keep(((dynamic)reference).Object);
+                if((int)((dynamic)graphic).Type!=CircleType ||
+                    Identity(Keep(((dynamic)graphic).DrawingView))!=Identity(view))return false;
+                double x,y;((dynamic)graphic).GetCenterPoint(out x,out y);
+                var center=new CirclePoint(x,y);
+                // Solid Edge may return a new ModelMember wrapper for the
+                // very same part. Compare the bound body/edge in this member's
+                // projected graphics instead of comparing wrapper identities.
+                string edge;
+                try { edge=EdgeIdentity(PhysicalEdge(graphic,part)); }
+                catch(ArgumentException) { return false; }
+                catch(COMException) { return false; }
+                catch(InvalidOperationException) { return false; }
+                if(!Circles(view,part,member).Any(c=>c.Edge==edge &&
+                    BoltCircleGeometry.Distance(c.Center,center)<=BoltCircleGeometry.Tolerance))return false;
+                if(Math.Abs(BoltCircleGeometry.Distance(center,new CirclePoint(fit.X,fit.Y))-fit.Radius)>BoltCircleGeometry.Tolerance)
+                    return false;
+                int index=holes.FindIndex(h=>BoltCircleGeometry.Distance(h.Center,center)<=BoltCircleGeometry.Tolerance);
+                if(index>=0 && !(bool)((dynamic)circle).IsMember[refs[index],0])return false;
+                original.Add(reference);
+            }
+            return original.Count>=2;
+        }
         void EnsureProjectionMarks(object sheet,object view,object circle,List<CircleGraphic> selected,List<object> refs,double cx,double cy)
         {
             // SE's BoltHoleCircle API only creates the circular chain line.
@@ -310,7 +419,9 @@ namespace TurboCallout
                 try{graphic=Keep(((dynamic)reference).Object);}
                 catch(COMException){continue;} // Free-space/non-view center marks.
                 catch(Microsoft.CSharp.RuntimeBinder.RuntimeBinderException){continue;}
-                if(graphic==null||(int)((dynamic)graphic).Type!=CircleType)continue;
+                if(graphic==null)continue;
+                int graphicType=(int)((dynamic)graphic).Type;
+                if(graphicType!=CircleType && graphicType!=ArcType)continue;
                 object markView=Keep(((dynamic)graphic).DrawingView);
                 if(Identity(markView)!=Identity(view))continue;
                 ((dynamic)graphic).GetCenterPoint(out x,out y);
