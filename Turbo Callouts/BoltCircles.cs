@@ -41,6 +41,7 @@ namespace TurboCallout
         internal string SheetName;
         internal int NoteIndex;
         internal object Circle, View;
+        internal long[] RepeatedHoleGraphics;
     }
 
     internal sealed class BoltCircles : IDisposable
@@ -64,6 +65,7 @@ namespace TurboCallout
             internal int FastCount;
             internal string Problem;
             internal bool Circular,AllowPair,RegularRequired;
+            internal bool SingleHoleSeed=true;
             internal bool Contains(CircleGraphic circle)
             {return FastCount>0?Edges.Contains(circle.Edge):OwnerOf(circle)!=0;}
             internal long OwnerOf(CircleGraphic circle)
@@ -83,12 +85,16 @@ namespace TurboCallout
         }
         internal BoltCircles(object draft) { this.draft=draft; }
         object Keep(object value) { held.Add(value);return value; }
-        void DimensionTarget(object note,object sheet,object circle,object view)
+        void DimensionTarget(object note,object sheet,object circle,object view,HoleGroup group,List<CircleGraphic> holes)
         {
             // Circle/view RCWs are owned by this engine. Reacquire notes by
             // index later: the caller releases its note and sheet each loop.
             DimensionTargets.Add(new BoltCircleTarget { SheetName=(string)((dynamic)sheet).Name,
-                NoteIndex=(int)((dynamic)note).Index,Circle=circle,View=view });
+                NoteIndex=(int)((dynamic)note).Index,Circle=circle,View=view,
+                // Only a pattern repeating one seed hole establishes the same
+                // machining operation for every occurrence from one callout.
+                RepeatedHoleGraphics=group.SingleHoleSeed && !group.RegularRequired
+                    ? holes.Select(h=>Identity(h.Graphic)).ToArray() : new long[0] });
         }
         static long Identity(object value)
         {IntPtr pointer=Marshal.GetIUnknownForObject(value);try{return pointer.ToInt64();}finally{Marshal.Release(pointer);}}
@@ -115,6 +121,7 @@ namespace TurboCallout
         void AddSmartOccurrence(HoleGroup group, Array features)
         {
             AddOwners(group,features);
+            if(features.Cast<object>().Count(f=>(int)((dynamic)f).Type==HoleType)!=1)group.SingleHoleSeed=false;
             if (features.Length!=2) return;
             var pair=features.Cast<object>().ToArray();
             object hole=pair.FirstOrDefault(f=>(int)((dynamic)f).Type==HoleType);
@@ -352,7 +359,7 @@ namespace TurboCallout
                     if(error is ProjectionConflict){detail=error.Message;return BoltCircleResult.Review;}
                     throw;
                 }
-                DimensionTarget(note,sheet,existing,view);
+                DimensionTarget(note,sheet,existing,view,group,selected);
                 detail=missing.Count==0?"B.C. already exists ("+selected.Count+" linked holes).":
                     "Reused existing B.C. and added "+missing.Count+" linked pattern holes.";
                 return BoltCircleResult.Existing;
@@ -369,7 +376,7 @@ namespace TurboCallout
                     (int)((dynamic)created).Count!=refs.Count||!refs.All(p=>(bool)((dynamic)created).IsMember[p,0]))
                     throw new InvalidOperationException("Native bolt-circle geometry or hole references did not verify.");
                 EnsureProjectionMarks(sheet,view,created,selected,refs,sx,sy);
-                DimensionTarget(note,sheet,created,view);
+                DimensionTarget(note,sheet,created,view,group,selected);
                 detail="Created native B.C. centerline through "+refs.Count+" pattern holes.";return BoltCircleResult.Created;
             }
             catch(Exception error)

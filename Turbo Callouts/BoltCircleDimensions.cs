@@ -28,21 +28,50 @@ namespace TurboCallout
 
         // Use the same model facts as note recognition, never the visible note
         // wording or the bolt-circle diameter itself to infer a tolerance class.
-        internal static int InchPlaces(Decision choice)
+        sealed class DiameterFormat
+        {
+            internal readonly string Label;
+            internal readonly int Places;
+            internal DiameterFormat(string label,int places){Label=label;Places=places;}
+        }
+        static readonly Dictionary<string,DiameterFormat> Formats=new Dictionary<string,DiameterFormat> {
+            {"SHCS counterbore",new DiameterFormat("(C'BORES)",2)},
+            {"Simple drill",new DiameterFormat("(DRILLED HOLES)",2)},
+            {"Threaded hole",new DiameterFormat("(THREADS)",3)},
+            {"Jack-screw hole",new DiameterFormat("(JACK SCREW HOLES)",2)},
+            {"Spring pin",new DiameterFormat("(SPRING PIN HOLES)",3)},
+            {"O-ring face seal",new DiameterFormat("(O-RING FACE SEALS)",3)},
+            {"Koenig plug",new DiameterFormat("(CV PLUG HOLES)",3)},
+            {"SAE port",new DiameterFormat("(SAE PORTS)",3)},
+            {"Dowel",new DiameterFormat("(DOWEL PIN HOLES)",4)}
+        };
+        static DiameterFormat FormatFor(Decision choice)
         {
             if(choice==null||choice.Slot==0)throw new InvalidOperationException("Hole type is not verified.");
-            if(choice.IsDowel)return 4;
-            if(choice.Family=="Spring pin"||choice.Family=="O-ring face seal"||choice.Family=="Koenig plug"||
-                choice.Family=="SAE port"||choice.Port>0||choice.Category=="Threaded hole"||choice.Family=="Jack-screw hole")return 3;
-            if(choice.Family=="SHCS counterbore"||choice.Family=="Simple drill")return 2;
+            string family=choice.IsDowel?"Dowel":choice.Port>0?"SAE port":choice.Family??choice.Category;
+            DiameterFormat format;
+            if(family!=null && Formats.TryGetValue(family,out format))return format;
             throw new InvalidOperationException("No B.C precision rule for "+choice.Category+".");
         }
+        internal static int InchPlaces(Decision choice){return FormatFor(choice).Places;}
 
-        internal static int CommonPlaces(IEnumerable<int> values)
+        internal sealed class DiameterPlan
         {
-            int[] distinct=values.Distinct().ToArray();
-            if(distinct.Length!=1)throw new InvalidOperationException("Associated holes require different B.C decimal places.");
-            return distinct[0];
+            internal string Label;
+            internal int Places, Lane;
+            internal object Note, Existing;
+        }
+
+        internal static List<DiameterPlan> PlanDiameters(List<Tuple<Decision,object>> holes)
+        {
+            // Callout-backed entries come first, followed by any additional
+            // native circle members. Repeated occurrences share a family label.
+            var plans=holes.GroupBy(h=>FormatFor(h.Item1)).Select(g=>new DiameterPlan {
+                Label=g.Key.Label,Places=g.Key.Places,Note=g.First().Item2
+            }).ToList();
+            if(plans.All(p=>p.Places==plans[0].Places))
+                return new List<DiameterPlan>{new DiameterPlan{Places=plans[0].Places,Note=plans[0].Note}};
+            return plans;
         }
 
         internal static string WithSuffix(string suffix)
@@ -87,6 +116,138 @@ namespace TurboCallout
             return true;
         }
 
+        static void MatchExisting(List<DiameterPlan> plans,List<object> existing)
+        {
+            if(plans.Count==1)
+            {
+                if(existing.Count>1)throw new InvalidOperationException("Multiple diameters reference a circle requiring a single dimension.");
+                plans[0].Existing=existing.FirstOrDefault();
+                return;
+            }
+            object unassigned=null;
+            foreach(object item in existing)
+            {
+                string subfix=(string)((dynamic)item).SubfixString??"";
+                var labels=Formats.Values.Where(f=>HasLabel(subfix,f.Label)).Select(f=>f.Label).ToList();
+                if(labels.Count>1 || labels.Any(s=>!plans.Any(p=>p.Label==s)))
+                    throw new InvalidOperationException("An existing B.C. family label conflicts with the model.");
+                var matches=plans.Where(p=>labels.Contains(p.Label)).ToList();
+                if(matches.Count==1 && matches[0].Existing==null){matches[0].Existing=item;continue;}
+                if(matches.Count>0 || unassigned!=null)
+                    throw new InvalidOperationException("Duplicate or ambiguous family diameters reference this circle.");
+                unassigned=item;
+            }
+            if(unassigned==null)return;
+            // A pre-split diameter already has a leader. Adopt it for the
+            // nearest associated note and retain its manually positioned elbow.
+            var available=plans.Where(p=>p.Existing==null).ToList();
+            if(available.Count==0)throw new InvalidOperationException("An additional unassigned diameter references this circle.");
+            double x,y,z;int type,handle;
+            ((IBcDimension)unassigned).GetKeyPoint(3,out x,out y,out z,out type,out handle);
+            available.OrderBy(p=>DistanceToNote(p.Note,x,y)).First().Existing=unassigned;
+        }
+
+        static double DistanceToNote(object note,double x,double y)
+        {
+            if(note==null)return Double.PositiveInfinity;
+            double nx,ny,nz;int type,handle;
+            ((IBcNotePosition)note).GetKeyPoint(1,out nx,out ny,out nz,out type,out handle);
+            return (nx-x)*(nx-x)+(ny-y)*(ny-y);
+        }
+
+        sealed class DiameterEdit
+        {
+            internal object Dimension, Style;
+            internal bool Created, Changed;
+            internal string Suffix, Subfix;
+            internal double? Leader;
+            internal readonly Dictionary<string,object> Before=new Dictionary<string,object>();
+
+            internal void SetStyle(string property,object wanted)
+            {
+                object previous=Property.Get(Style,property);
+                if(Property.Equal(previous,wanted))return;
+                Before.Add(property,previous);
+                Property.Set(Style,property,wanted);
+                if(!Property.Equal(Property.Get(Style,property),wanted))
+                    throw new InvalidOperationException("B.C. style setting did not persist: "+property);
+                Changed=true;
+            }
+
+            internal void Restore()
+            {
+                if(Created){((dynamic)Dimension).Delete();return;}
+                if(!Leader.HasValue)return; // No writes before the snapshot is complete.
+                foreach(var p in Before)Property.Set(Style,p.Key,p.Value);
+                ((dynamic)Dimension).SuffixString=Suffix;
+                ((dynamic)Dimension).SubfixString=Subfix;
+                ((dynamic)Dimension).LeaderDistance=Leader.Value;
+            }
+        }
+
+        static void SetExistingUnits(DiameterEdit edit,int places,bool pairMetric)
+        {
+            dynamic style=edit.Style;
+            bool primaryInch=(int)style.PrimaryUnits==5, dual=(bool)style.DualDisplay;
+            if(!primaryInch && !(dual && (int)style.SecondaryUnits==5))
+                throw new InvalidOperationException("Existing diameter has no inch value; retained for review.");
+            edit.SetStyle(primaryInch?"PrimaryDecimalRoundOff":"SecondaryDecimalRoundOff",places+2);
+            edit.SetStyle(primaryInch?"RoundOffType":"SecondaryUnitRoundOff",1);
+            edit.SetStyle(primaryInch?"PrimaryTrailingZeros":"SecondaryTrailingZeros",true);
+            if(pairMetric && dual && (int)(primaryInch?style.SecondaryUnits:style.PrimaryUnits)==3)
+            {
+                edit.SetStyle(primaryInch?"SecondaryDecimalRoundOff":"PrimaryDecimalRoundOff",places+1);
+                edit.SetStyle(primaryInch?"SecondaryUnitRoundOff":"RoundOffType",1);
+                edit.SetStyle(primaryInch?"SecondaryTrailingZeros":"PrimaryTrailingZeros",true);
+            }
+        }
+
+        static void ApplyDiameter(DiameterPlan plan,DiameterEdit edit,object dimensions,BoltCircleTarget target,
+            bool dual,bool pairMetric,double cx,double cy,double radius,double expected,List<object> held)
+        {
+            bool split=plan.Label!=null;
+            if(plan.Existing==null)
+            {
+                edit.Dimension=((dynamic)dimensions).AddRadialDiameter(target.Circle);
+                edit.Created=true;held.Add(edit.Dimension);
+                edit.Style=((dynamic)edit.Dimension).Style;held.Add(edit.Style);
+                ApplyPresentation(edit.Style);
+                new UnitStyle(edit.Style,new NotePlan{Dual=dual,InchPlaces=plan.Places}).Apply(edit.Style);
+                Property.Set(edit.Style,"DimensionScaleMode",1);
+                ((dynamic)edit.Dimension).DisplayType=1;
+                ((dynamic)edit.Dimension).SuffixString="B.C";
+                if(split)((dynamic)edit.Dimension).SubfixString=plan.Label;
+                Place(edit.Dimension,plan.Note,cx,cy,radius,edit.Style,plan.Lane,split);
+            }
+            else
+            {
+                edit.Dimension=plan.Existing;
+                edit.Style=((dynamic)edit.Dimension).Style;held.Add(edit.Style);
+                edit.Suffix=(string)((dynamic)edit.Dimension).SuffixString;
+                edit.Subfix=(string)((dynamic)edit.Dimension).SubfixString;
+                edit.Leader=(double)((dynamic)edit.Dimension).LeaderDistance;
+                SetExistingUnits(edit,plan.Places,pairMetric);
+                string suffix=WithSuffix(edit.Suffix);
+                if(edit.Suffix!=suffix){((dynamic)edit.Dimension).SuffixString=suffix;edit.Changed=true;}
+                if(split && !HasLabel(edit.Subfix,plan.Label))
+                {
+                    // Preserve a custom subfix when upgrading one legacy diameter.
+                    ((dynamic)edit.Dimension).SubfixString=String.IsNullOrWhiteSpace(edit.Subfix)
+                        ?plan.Label:edit.Subfix.TrimEnd()+"\r"+plan.Label;
+                    edit.Changed=true;
+                }
+                if(plan.Lane==0 && MatchBreakDirection(edit.Dimension,plan.Note))edit.Changed=true;
+            }
+            if(!RelatedTo(edit.Dimension,target.Circle)||Math.Abs((double)((dynamic)edit.Dimension).Value-expected)>1e-7 ||
+                (split && !HasLabel((string)((dynamic)edit.Dimension).SubfixString,plan.Label)))
+                throw new InvalidOperationException("The native B.C. attachment, value, or family subfix did not verify.");
+        }
+
+        static bool HasLabel(string text,string label)
+        {
+            return (text??"").Replace("%RT","\n").Split('\r','\n').Any(s=>String.Equals(s.Trim(),label,StringComparison.OrdinalIgnoreCase));
+        }
+
         internal static void Process(object draft,IEnumerable<BoltCircleTarget> targets,RuleBook rules,bool dual,RunReport report,Action<string> progress)
         {
             object sheets=null;
@@ -96,9 +257,7 @@ namespace TurboCallout
                 using(var reader=new NativeHole(draft))
                 foreach(var group in targets.GroupBy(t=>Identity(t.Circle)))
                 {
-                    var held=new List<object>();object created=null,dimension=null,style=null;
-                    Dictionary<string,object> before=null;string oldSuffix=null;
-                    double? oldLeaderLength=null;bool directionChanged=false;
+                    var held=new List<object>();var edits=new List<DiameterEdit>();
                     BoltCircleTarget target=group.First();
                     string label=target.SheetName+", B.C for callout "+target.NoteIndex;
                     try
@@ -106,77 +265,65 @@ namespace TurboCallout
                         if(progress!=null)progress("Dimensioning "+label+"...");
                         object sheet=((dynamic)sheets).Item(target.SheetName);held.Add(sheet);
                         object notes=((dynamic)sheet).Balloons;held.Add(notes);
-                        var associated=new List<object>();var precision=new List<int>();
+                        var holes=new List<Tuple<Decision,object>>();
                         foreach(var t in group)
                         {
-                            object note=((dynamic)notes).Item(t.NoteIndex);held.Add(note);associated.Add(note);
-                            int? count;precision.Add(InchPlaces(Notes.Recognize(rules,reader.Read(note,out count))));
+                            object note=((dynamic)notes).Item(t.NoteIndex);held.Add(note);
+                            holes.Add(Tuple.Create(Notes.Recognize(rules,reader.Read(note)),note));
                         }
-                        int places=CommonPlaces(precision);
+                        object firstNote=holes[0].Item2;
+                        var covered=new HashSet<long>(group.SelectMany(t=>t.RepeatedHoleGraphics));
+                        int members=(int)((dynamic)target.Circle).Count;
+                        if(covered.Count!=members)
+                            for(int i=1;i<=members;i++)
+                            {
+                                object reference=((dynamic)target.Circle).Item(i);held.Add(reference);
+                                object graphic=((dynamic)reference).Object;held.Add(graphic);
+                                if(covered.Contains(Identity(graphic)))continue;
+                                int? quantity;
+                                holes.Add(Tuple.Create(Notes.Recognize(rules,reader.Read(firstNote,reference,out quantity)),(object)null));
+                            }
+                        var plans=PlanDiameters(holes);
+                        bool pairMetric=plans.Count>1 || holes.Any(h=>h.Item1.Family=="Jack-screw hole");
                         object dimensions=((dynamic)sheet).Dimensions;held.Add(dimensions);
                         var existing=new List<object>();
                         for(int i=1;i<=(int)((dynamic)dimensions).Count;i++)
                         {
                             object item=((dynamic)dimensions).Item(i);held.Add(item);
                             int type=(int)((dynamic)item).DimensionType;
-                            if((type==4||type==5)&&RelatedTo(item,target.Circle))existing.Add(item);
+                            if((type!=4 && type!=5) || !RelatedTo(item,target.Circle))continue;
+                            if(!String.IsNullOrEmpty((string)((dynamic)item).OverrideString))
+                                throw new InvalidOperationException("Existing diameter has overridden text; left unchanged.");
+                            existing.Add(item);
                         }
-                        if(existing.Count>1)throw new InvalidOperationException("Multiple diameter dimensions already reference this bolt circle.");
+                        MatchExisting(plans,existing);
                         double cx,cy,r;((dynamic)target.Circle).Circle2d(out cx,out cy,out r);
                         double expected=2*r/(double)((dynamic)target.View).ScaleFactor;
-                        if(existing.Count==0)
+                        int fallbackLane=0;
+                        foreach(var plan in plans)
                         {
-                            created=dimension=((dynamic)dimensions).AddRadialDiameter(target.Circle);held.Add(dimension);
-                            style=((dynamic)dimension).Style;held.Add(style);
-                            ApplyPresentation(style);
-                            new UnitStyle(style,new NotePlan{Dual=dual,InchPlaces=places}).Apply(style);
-                            Property.Set(style,"DimensionScaleMode",1); // native automatic drawing-view scale
-                            ((dynamic)dimension).DisplayType=1; // nominal native value, not inherited limits
-                            ((dynamic)dimension).SuffixString="B.C";
-                            Place(dimension,associated[0],cx,cy,r,style);
+                            if(plan.Note==null){plan.Note=firstNote;plan.Lane=++fallbackLane;}
+                            var edit=new DiameterEdit();edits.Add(edit);
+                            ApplyDiameter(plan,edit,dimensions,target,dual,pairMetric,cx,cy,r,expected,held);
                         }
-                        else
+                        // Publish counts only after every family on this circle
+                        // verifies. A failure restores the entire group.
+                        for(int i=0;i<plans.Count;i++)
                         {
-                            dimension=existing[0];style=((dynamic)dimension).Style;held.Add(style);
-                            // Existing user dimensions retain their unit mode, metric
-                            // precision, tolerances, radial attachment, and elbow.
-                            // Flip only the horizontal segment when it disagrees
-                            // with the associated callout's actual break direction.
-                            if(!String.IsNullOrEmpty((string)((dynamic)dimension).OverrideString))
-                                throw new InvalidOperationException("Existing diameter has overridden text; left unchanged.");
-                            before=new Dictionary<string,object>();oldSuffix=(string)((dynamic)dimension).SuffixString;
-                            string setting=(int)((dynamic)style).PrimaryUnits==5?"PrimaryDecimalRoundOff":
-                                (bool)((dynamic)style).DualDisplay&&(int)((dynamic)style).SecondaryUnits==5?"SecondaryDecimalRoundOff":null;
-                            if(setting==null)throw new InvalidOperationException("Existing diameter has no inch value; retained for review.");
-                            var wanted=new Dictionary<string,object>{{setting,places+2},
-                                {setting=="PrimaryDecimalRoundOff"?"RoundOffType":"SecondaryUnitRoundOff",1},
-                                {setting=="PrimaryDecimalRoundOff"?"PrimaryTrailingZeros":"SecondaryTrailingZeros",true}};
-                            foreach(var p in wanted){before.Add(p.Key,Property.Get(style,p.Key));Property.Set(style,p.Key,p.Value);}
-                            foreach(var p in wanted)if(!Property.Equal(Property.Get(style,p.Key),p.Value))
-                                throw new InvalidOperationException("Existing dimension precision did not persist.");
-                            ((dynamic)dimension).SuffixString=WithSuffix(oldSuffix);
-                            oldLeaderLength=(double)((dynamic)dimension).LeaderDistance;
-                            directionChanged=MatchBreakDirection(dimension,associated[0]);
+                            var edit=edits[i];
+                            if(edit.Created)report.BcDimensionsCreated++;
+                            else if(edit.Changed)report.BcDimensionsUpdated++;
+                            else report.BcDimensionsExisting++;
+                            string source=plans.Count>1?target.SheetName+", shared B.C":label;
+                            report.Details.Add(source+": "+plans[i].Places+"-place inch smart diameter"+
+                                (plans[i].Label==null?"":" "+plans[i].Label)+".");
                         }
-                        if(!RelatedTo(dimension,target.Circle)||Math.Abs((double)((dynamic)dimension).Value-expected)>1e-7)
-                            throw new InvalidOperationException("Native B.C attachment or model diameter did not verify.");
-                        if(created!=null)report.BcDimensionsCreated++;
-                        else if(directionChanged||before.Any(p=>!Property.Equal(p.Value,Property.Get(style,p.Key)))||oldSuffix!=(string)((dynamic)dimension).SuffixString)
-                            report.BcDimensionsUpdated++;
-                        else report.BcDimensionsExisting++;
-                        report.Details.Add(label+": "+places+"-place inch smart diameter"+(created!=null?" placed near the note.":
-                            directionChanged?"; break direction matched to callout, elbow retained.":"; existing placement retained."));
                     }
                     catch(Exception error)
                     {
-                        try
-                        {
-                            if(created!=null)((dynamic)created).Delete();
-                            else if(before!=null)
-                            {foreach(var p in before)Property.Set(style,p.Key,p.Value);((dynamic)dimension).SuffixString=oldSuffix;
-                                if(oldLeaderLength.HasValue)((dynamic)dimension).LeaderDistance=oldLeaderLength.Value;}
-                        }
-                        catch(Exception cleanup){report.Errors++;report.Details.Add(label+": dimension restoration needs review: "+cleanup.Message);}
+                        for(int i=edits.Count-1;i>=0;i--)
+                            try{edits[i].Restore();}
+                            catch(Exception cleanup){report.Errors++;report.Details.Add(label+": dimension restoration needs review: "+cleanup.Message);}
                         report.Review++;report.BcDimensionsReview++;
                         report.Details.Add(label+": dimension left for review: "+error.Message);
                     }
@@ -216,7 +363,7 @@ namespace TurboCallout
             }
         }
 
-        static void Place(object dimension,object note,double cx,double cy,double radius,object style)
+        static void Place(object dimension,object note,double cx,double cy,double radius,object style,int lane,bool labeled)
         {
             double x,y,z;int type,handle;
             // Attached callouts return (0,0) from GetFreeSpacePoint/GetVertex.
@@ -228,7 +375,8 @@ namespace TurboCallout
             double height=(double)((dynamic)style).Height*(double)((dynamic)dimension).TextScale;
             // Outside the entire note's range leaves room for stacked dual text
             // and multiline manufacturing instructions without changing the note.
-            double targetY=y>=cy?Math.Max(y,ymax)+3*height:Math.Min(y,ymin)-3*height;
+            double gap=height*(3+(labeled?2:0)+5*lane);
+            double targetY=y>=cy?Math.Max(y,ymax)+gap:Math.Min(y,ymin)-gap;
             double dx=x-cx,dy=targetY-cy,distance=Math.Sqrt(dx*dx+dy*dy);
             if(!BoltCircleGeometry.Finite(distance)||distance<=radius+height)
                 throw new InvalidOperationException("Callout is too close to the B.C center for a clear outside diameter leader.");

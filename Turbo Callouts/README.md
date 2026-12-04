@@ -1,4 +1,6 @@
-# Turbo Callouts v1.12
+# Turbo Callouts v1.13
+
+v1.13 dimensions a shared bolt circle once per hole family when its members require different decimal places. Jack screws use two inch places. Driver 21998's counterbores and jack screws therefore share one 1.80 B.C diameter, or 45.7 [1.80] in dual mode. A circle shared by jack screws and standard threads gets separate two- and three-place diameters with (JACK SCREW HOLES) and (THREADS) underneath.
 
 v1.12 recognizes threaded-through counterdrills with head clearance as jack-screw holes. The first line shows the thread and its Smart Depth. The second shows the clearance diameter followed by `C'DRILL` and the clearance depth. Both dimensions stay linked at two inch places and one metric place. The selected menu mode supplies the quantity line. On 21998 the inch note reads `M5 x 0.8 THRU` and `Ø .22 C'DRILL  1.00 DP.`. Verified SAE ports retain their saved format.
 
@@ -28,12 +30,12 @@ Standard threaded-hole notes show only the native thread designation and Smart T
 
 ## Installing on another workstation
 
-Extract the current release ZIP and replace the older executable in the macro manager or shortcut with `Turbo Callouts v1.12.exe`. The EXE contains all recognition and note data; its adjacent ICO/PNG are supplied for macro-manager artwork. Solid Edge and the drawing's linked model files are still required. There is no need to copy or modify Solid Edge's Custom.xml. Earlier releases remain archived under `!OLD-OBS/Turbo Callouts/Compiled Executables`.
+Extract the current release ZIP and replace the older executable in the macro manager or shortcut with `Turbo Callouts v1.13.exe`. The EXE contains all recognition and note data; its adjacent ICO/PNG are supplied for macro-manager artwork. Solid Edge and the drawing's linked model files are still required. There is no need to copy or modify Solid Edge's Custom.xml. Earlier releases remain archived under `!OLD-OBS/Turbo Callouts/Compiled Executables`.
 
 ## Use
 
 1. Activate the drawing in Solid Edge.
-2. Run `Compiled Executables/Turbo Callouts v1.12.exe`.
+2. Run `Compiled Executables/Turbo Callouts v1.13.exe`.
 3. Select **Without bolt circles** or **With bolt circles**.
 4. Select **Inch only** or **Dual (metric [inch])**.
 5. Click **Run Turbo Callouts**.
@@ -61,19 +63,19 @@ New circles and projection marks use the CenterLine settings from `DraftingStand
 
 ## Bolt-circle Smart Dimensions (v0.4)
 
-Each verified circle receives one native radial diameter Smart Dimension with `B.C` in its suffix. It references the native bolt circle directly and uses automatic view scale; its value is never typed or overridden. Dimensions remain associative after view movement, scale changes, and save/reopen.
+Each B.C. diameter is a native radial diameter Smart Dimension with `B.C` in its suffix. It references the native bolt circle directly and uses automatic view scale; its value is never typed or overridden. Dimensions remain associative after view movement, scale changes, and save/reopen.
 
 Inch precision comes from the same model-based hole recognition as the callout:
 
 | Hole type | Inch decimal places |
 | --- | --- |
-| Plain drilled hole or SHCS counterbore | 2 |
-| Thread, spring pin, O-ring face seal, CV/Koenig plug, SAE port | 3 |
+| Plain drilled hole, SHCS counterbore, or jack screw | 2 |
+| Standard thread, spring pin, O-ring face seal, CV/Koenig plug, SAE port | 3 |
 | Dowel pin | 4 |
 
-New dimensions use the selected inch/dual mode, with one fewer metric place in dual mode, and the embedded reference dimension presentation (.125-inch Arial text, teal Driven color). No extra named styles are created. The native bent leader matches Greg's manually positioned Smart Dimension. New text is placed just above or below its associated callout's range on the same side of the view. If the same circle has multiple callouts, the first one determines the initial position. Review crowded drawings and adjust positions as needed.
+New dimensions use the selected inch/dual mode, with one fewer metric place in dual mode, and the embedded reference dimension presentation (.125-inch Arial text, teal Driven color). No extra named styles are created. The native bent leader matches Greg's manually positioned Smart Dimension. New text is placed just above or below its associated callout's range on the same side of the view. For a shared circle with different precisions, each family dimension uses its own callout. A family without a leader uses a separate text position beside the first callout. Review crowded drawings and adjust positions as needed.
 
-Existing native diameter dimensions on the circle are reused. The macro retains their units, metric precision, tolerances, and custom suffix wording while applying the requested inch decimal places and B.C suffix. In v0.5, each horizontal break segment points in the same direction as the associated callout. Reruns repair backward v0.4 dimensions by reversing only the signed horizontal leader length; the radial attachment, elbow, break-length magnitude, unit settings, and tolerances remain intact. The text moves to the correct side of the elbow. Correctly directed dimensions retain their positions. An overridden diameter, duplicate dimensions, conflicting precision requirements, an unknown hole family, or an unusable nearby placement is left for review. No unassociated circle receives a guessed dimension. Existing pattern-recognition reviews remain unchanged.
+Existing native diameter dimensions on the circle are reused. For a shared circle, the macro checks the verified hole families, including native members that have no separate leader. If all families use the same precision, it keeps one diameter. If the required precisions differ, each family gets its own diameter and a native subfix line. A legacy diameter is reused near its callout, and existing family labels identify the corresponding dimensions on reruns. Each dual family dimension uses one fewer metric place. It retains the diameter units, tolerances, and custom suffix wording. In v0.5, each horizontal break segment points in the same direction as the associated callout. Reruns repair backward v0.4 dimensions by reversing only the signed horizontal leader length; the radial attachment, elbow, break-length magnitude, unit settings, and tolerances remain intact. The text moves to the correct side of the elbow. Correctly directed dimensions retain their positions. An overridden diameter, ambiguous duplicate dimensions, an unknown hole family, or an unusable nearby placement is left for review. No unassociated circle receives a guessed dimension. Existing pattern-recognition reviews remain unchanged.
 
 `BoltCircleDimensionTest.cmd` tests disposable copies of an open sample with a manual B.C diameter: inch/dual precision, suffix, native attachment, nearby placement on both sides, manual placement preservation, correction of the two backward v0.4 dimensions, matching break directions on both sides, reruns, view scaling/movement, save/reopen, and protection of overridden values. `Test.cmd` covers all family rules and conflicting matches; `SampleTest.cmd` retains the full callout/projection regression checks. Tests restore the original active drawing and do not save it.
 

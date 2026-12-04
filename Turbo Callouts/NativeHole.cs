@@ -21,6 +21,9 @@ namespace TurboCallout
         { int? quantity; return Read(note, out quantity); }
 
         internal HoleFacts Read(object note, out int? quantity)
+        { return Read(note, null, out quantity); }
+
+        internal HoleFacts Read(object note, object memberReference, out int? quantity)
         {
             quantity = null;
             // A projected edge's owning feature can differ from the hole that
@@ -35,9 +38,12 @@ namespace TurboCallout
             {
                 if (!(bool)((dynamic)note).IsTerminatorAttachedToEntity) throw new InvalidOperationException("Leader is not attached to model geometry.");
                 probe = ((dynamic)note).Duplicate(0.0, 0.0);
-                double x, y, z; bool keyPoint;
-                ((ICalloutTerminator)note).GetTerminator(out target, out x, out y, out z, out keyPoint);
-                ((dynamic)probe).SetTerminator(target, x, y, z, keyPoint);
+                double x=0, y=0, z=0; bool keyPoint=false;
+                if(memberReference==null)
+                    ((ICalloutTerminator)note).GetTerminator(out target, out x, out y, out z, out keyPoint);
+                // A shared circle can include a hole with no callout. Attach
+                // only the disposable evaluator to that native member.
+                ((dynamic)probe).SetTerminator(memberReference??target, x, y, z, keyPoint);
                 local = ((dynamic)probe).Style;
                 styles = ((dynamic)draft).DimensionStyles;
                 style = ((dynamic)styles).Add(name, (string)((dynamic)local).Name);

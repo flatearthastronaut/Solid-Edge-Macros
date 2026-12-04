@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -29,7 +30,7 @@ internal static class Tests
         {
             var h=new HoleFacts{Type=8,Diameter=.16,Bore=.29,Sink=.29,BoreDepth=depth,Angle=100,
                 Thread=thread,HoleAndThreadThrough=true};
-            Check(BoltCircleDimensions.InchPlaces(Notes.Recognize(book,h))==3,"Jack-screw B.C. follows threaded-hole precision");
+            Check(BoltCircleDimensions.InchPlaces(Notes.Recognize(book,h))==2,"Jack-screw B.C. uses two inch places");
             foreach(bool dual in new[]{false,true})foreach(bool circles in new[]{false,true})
             {
                 string[] lines=Notes.Build(book,h,dual,circles).Text.Split('\r');
@@ -135,9 +136,23 @@ internal static class Tests
             Check(BoltCircleDimensions.InchPlaces(new Decision{Category="Threaded hole",Slot=1})==3,"Thread B.C uses three inch places");
             foreach(var choice in new[]{Decision.Review("ambiguous"),new Decision{Slot=1,Family="unknown"}})
             {bool failed=false;try{BoltCircleDimensions.InchPlaces(choice);}catch(InvalidOperationException){failed=true;}Check(failed,"Unknown/conflicting B.C families require review");}
-            Check(BoltCircleDimensions.CommonPlaces(new[]{3,3})==3,"Duplicate associated callouts agree on precision");
-            bool conflictPrecision=false;try{BoltCircleDimensions.CommonPlaces(new[]{2,4});}catch(InvalidOperationException){conflictPrecision=true;}
-            Check(conflictPrecision,"Shared circle with conflicting precision remains for review");
+            var counterbore=new Decision{Family="SHCS counterbore",Slot=1};
+            var jackScrew=new Decision{Family="Jack-screw hole",Slot=1};
+            var dowelFamily=new Decision{Family="Dowel",Slot=2};
+            var threadFamily=new Decision{Category="Threaded hole",Slot=1};
+            Func<Decision[],List<BoltCircleDimensions.DiameterPlan>> plans=choices=>BoltCircleDimensions.PlanDiameters(
+                choices.Select(h=>Tuple.Create(h,(object)null)).ToList());
+            var common=plans(new[]{counterbore,jackScrew});
+            Check(common.Count==1 && common[0].Places==2 && common[0].Label==null,"21998 uses one unlabeled two-place B.C.");
+            var mixed=plans(new[]{jackScrew,threadFamily,counterbore,jackScrew,dowelFamily});
+            Check(mixed.Count==4 && mixed.Single(p=>p.Label=="(THREADS)").Places==3 &&
+                mixed.Single(p=>p.Label=="(JACK SCREW HOLES)").Places==2 &&
+                mixed.Single(p=>p.Label=="(C'BORES)").Places==2 &&
+                mixed.Single(p=>p.Label=="(DOWEL PIN HOLES)").Places==4,"Mixed precisions receive one labeled diameter per family");
+            Check(plans(new[]{counterbore,counterbore}).Single().Label==null,"Repeated counterbores keep one unlabeled dimension");
+            bool unknown=false;
+            try{plans(new[]{dowelFamily,Decision.Review("unknown")});}catch(InvalidOperationException){unknown=true;}
+            Check(unknown,"A known four-place member cannot hide an unrecognized member");
             foreach(string suffix in new[]{"", "B.C", " B.C.", "CUSTOM", "CUSTOM B.C"})
             {string applied=BoltCircleDimensions.WithSuffix(suffix);Check(applied==BoltCircleDimensions.WithSuffix(applied),"B.C suffix is idempotent");
                 Check(!suffix.Contains("CUSTOM")||applied.Contains("CUSTOM"),"Custom suffix words preserved");}
