@@ -96,7 +96,7 @@ internal static partial class Tests
             Throws(()=>Installer.Install(Catalog.Scan(s).Single(),s,l,new FakeRegistrar()),"Conflicting equally-versioned executables cannot supply stable copy");
             Assert(!Directory.Exists(Path.Combine(l,"Macro")),"Ambiguous package does not partially install stable copy");
         });
-        foreach(string path in new[]{@"..\Bolt Circle Holes\Compiled Executables\BoltCircleHoles-v0.20.zip",@"..\SketchToModels-v2.32\Compiled Executables\SketchToModels-v2.32.zip"})
+        foreach(string path in new[]{@"..\Bolt Circle Holes\Compiled Executables\BoltCircleHoles-v1.0.zip",@"..\SketchToModels-v2.32\Compiled Executables\SketchToModels-v2.37.zip"})
         {
             if(!File.Exists(path))continue;
             Case("stable-real-"+Path.GetFileNameWithoutExtension(path),(s,l)=>{

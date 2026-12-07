@@ -3,8 +3,9 @@ $root=[string][IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $work=[string](Join-Path $PSScriptRoot ('tests\.work\ap-'+[guid]::NewGuid().ToString('N').Substring(0,8)))
 $source=[string](Join-Path $work 'Source');$local=[string](Join-Path $work 'Installed')
 New-Item -ItemType Directory -Path $source,$local | Out-Null
-$manager=[Reflection.Assembly]::LoadFrom((Join-Path $root 'Macro-Addin-Manager\Compiled Executables\SE Macro Manager v1.14.exe'))
-$folders=@('Turbo Callouts','Turbo Hole Table Callouts','Bolt Circle Holes','Dual Dimension Toggle','Fill Background Toggle','SketchToModels-v2.32','Populate SHCS','Resize Base Planes','RightClickConvert','Add Sketch','Occurrence Viewer','Batch Approval Export','O-Ring Finder','Update Dimension Styles')
+$manager=[Reflection.Assembly]::LoadFrom((Join-Path $root 'Macro-Addin-Manager\Compiled Executables\SE Macro Manager v1.16.exe'))
+$folders=@('Turbo Callouts','Turbo Hole Table Callouts','Bolt Circle Holes','Dual Dimension Toggle','Fill Background Toggle','SketchToModels-v2.32','Populate SHCS','Resize Base Planes','RightClickConvert','Add Sketch','Occurrence Viewer','Design Approval Export','Part Display','O-Ring Finder','Update Dimension Styles')
+if(Test-Path -LiteralPath (Join-Path $root 'Batch Approval Export')){$folders += 'Batch Approval Export'}
 foreach($folder in $folders){
     $output=[string](Join-Path $root ($folder+'\Compiled Executables'))
     $builds=$manager.GetType('CoopManager.BuildCatalog').GetMethod('Scan').Invoke($null,[object[]]@($output))
@@ -21,7 +22,7 @@ foreach($file in @('SketchToModels\template.txt',"BoltCircleHoles\C'bore Chart.x
 }
 $settings=[string](Join-Path $work 'settings.xml')
 $xml=New-Object Xml.XmlDocument;$xml.LoadXml('<settings><local /></settings>');$xml.DocumentElement.SelectSingleNode('local').InnerText=$local;$xml.Save($settings)
-$checker=Join-Path $root 'Add-ins\Hammill-Macro-Launcher\Compiled Executables\Hammill-Macro-Launcher-v0.8\Hammill Macro Catalog Check.exe'
+$checker=Join-Path $root 'Add-ins\Hammill-Macro-Launcher\Compiled Executables\Hammill-Macro-Launcher-v0.9\Hammill Macro Catalog Check.exe'
 $commands=& $checker --settings $settings --documents $work
 if($LASTEXITCODE -ne 0){throw 'Launcher scan failed.'}
 if(-not($commands -match '^Turbo Callouts \|') -or -not($commands -match '^Turbo Hole Table Callouts \|')){throw 'Turbo buttons were not discovered.'}

@@ -214,7 +214,7 @@ internal static partial class Tests
                 Assert(File.ReadAllText(Diagnostics.CurrentPath).Contains("entry=Nested/Assets/actual.ICO"),"Exact selected ZIP icon logged");
             }
         });
-        foreach(var relative in new[]{"../Bolt Circle Holes/Compiled Executables/BoltCircleHoles-v0.20.zip","../SketchToModels-v2.32/Compiled Executables/SketchToModels-v2.32.zip"})
+        foreach(var relative in new[]{"../Bolt Circle Holes/Compiled Executables/BoltCircleHoles-v1.0.zip","../SketchToModels-v2.32/Compiled Executables/SketchToModels-v2.37.zip"})
         {
             string archivePath=Path.GetFullPath(relative);
             if(!File.Exists(archivePath)) continue; // Optional integration fixtures from the parent repository.

@@ -1,7 +1,7 @@
 Basic Detail Assist Start Tool for Round Parts
 Version 0.10.0
 
-Run Compiled Executables\Basic Detail Assist v0.10.0.exe on the Solid Edge 2026 workstation. Keep the Template folder beside the executable. The original shortcut name in this folder also launches this release. The imported 0.9.2 release is preserved locally under Versions\v0.9.2.
+Run Compiled Executables\Basic Detail Assist v0.10.0.exe on the Solid Edge 2026 workstation. Keep the Template folder beside the executable. The original shortcut name in this folder also launches this release. The imported 0.9.2 release is in the project archive at !OLD-OBS\2026-12-07 macro cleanup\Exclude\Basic Detail Assist Start Tool for Round Parts\Versions\v0.9.2.
 
 Choose a saved round .par file, units and drawing name. The starter creates a new .dft beside the model from normal (new design).dft. It starts on B-size at 1:1 with a shaded ISO. During the layout preview you can choose a sheet and scales, move the views, or refresh an optional named ROUND PROFILE.
 

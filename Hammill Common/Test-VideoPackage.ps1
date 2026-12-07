@@ -27,7 +27,7 @@ try {
 $source=[string](Join-Path $work 'Source');$local=[string](Join-Path $work 'Installed')
 New-Item -ItemType Directory -Path $source,$local | Out-Null
 Copy-Item -LiteralPath (Join-Path $project 'Compiled Executables\Demo v1.0.zip') -Destination $source
-$manager=[Reflection.Assembly]::LoadFrom((Join-Path $root 'Macro-Addin-Manager\Compiled Executables\SE Macro Manager v1.14.exe'))
+$manager=[Reflection.Assembly]::LoadFrom((Join-Path $root 'Macro-Addin-Manager\Compiled Executables\SE Macro Manager v1.16.exe'))
 $packages=$manager.GetType('CoopManager.Catalog').GetMethod('Scan').Invoke($null,[object[]]@($source,$true))
 [void]$manager.GetType('CoopManager.Installer').GetMethod('Install').Invoke($null,[object[]]@($packages[0],$source,$local,$null))
 if((Get-FileHash -LiteralPath (Join-Path $local 'Demo\Tooltips\Demo.wmv')).Hash -ne $originalHash -or (Get-FileHash -LiteralPath $wmv).Hash -ne $originalHash){throw 'Original WMV changed.'}
@@ -40,7 +40,7 @@ $atoms=[Text.Encoding]::ASCII.GetString($bytes)
 if($atoms.IndexOf('moov') -lt 0 -or $atoms.IndexOf('moov') -gt $atoms.IndexOf('mdat')){throw 'MP4 must place its playback index before video data.'}
 $settings=[string](Join-Path $work 'settings.xml')
 $xml=New-Object Xml.XmlDocument;$xml.LoadXml('<settings><local /></settings>');$xml.DocumentElement.SelectSingleNode('local').InnerText=$local;$xml.Save($settings)
-$addin=[Reflection.Assembly]::LoadFrom((Join-Path $root 'Add-ins\Hammill-Macro-Launcher\Compiled Executables\Hammill-Macro-Launcher-v0.8\Hammill.MacroLauncher.dll'))
+$addin=[Reflection.Assembly]::LoadFrom((Join-Path $root 'Add-ins\Hammill-Macro-Launcher\Compiled Executables\Hammill-Macro-Launcher-v0.9\Hammill.MacroLauncher.dll'))
 $catalog=$addin.GetType('Hammill.MacroLauncher.MacroCatalog').GetMethod('Scan').Invoke($null,[object[]]@($settings,$work))
 if($catalog.Entries.Count -ne 1 -or $catalog.Entries[0].VideoPath -ne (Join-Path $local 'Demo\Tooltips\Demo.mp4')){throw 'Installed tooltip was not discovered.'}
 $before=$catalog.GetType().GetMethod('RibbonSignature',[Reflection.BindingFlags]'Instance,NonPublic').Invoke($catalog,@())

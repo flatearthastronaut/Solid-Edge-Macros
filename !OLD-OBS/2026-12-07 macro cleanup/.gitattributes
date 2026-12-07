@@ -1,0 +1,3 @@
+# The archived 2.29 originals have mixed line endings. Preserve their original Git blobs.
+Exclude/SketchToModels-v2.29/Build.cmd -text
+Exclude/SketchToModels-v2.29/README.md -text
