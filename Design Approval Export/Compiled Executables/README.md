@@ -4,10 +4,10 @@ Run **Design Approval Export** with a saved drawing or assembly active in Solid 
 
 | Active document | Example output beside the source file |
 | --- | --- |
-| `48217-A.dft` | `48217-A Approval 20261207.pdf` containing the current sheet |
-| `48217-A.asm` | `48217-A Approval 20261207.stp` containing the assembly |
+| `21930-00 Assembly.dft` | `21930 Approval 20261207.pdf` containing the current sheet |
+| `Assembly 21930.asm` | `21930 Approval 20261207.stp` containing the assembly |
 
-The drawing number is the complete source filename without its extension. The date comes from the workstation's local calendar. A second export to the same name offers **Replace** or **Cancel**. Translation uses the open document, including current edits. The macro restores the Solid Edge PDF sheet preference after export.
+The macro reads the five-digit drawing number from the source filename and keeps leading zeros. If the filename has no five-digit number or contains different five-digit numbers, the macro explains the naming issue and stops. The date comes from the workstation's local calendar. A second export to the same name offers **Replace** or **Cancel**. Translation uses the open document, including current edits. The macro restores the Solid Edge PDF sheet preference after export.
 
 For a ribbon button, install the ZIP from **Compiled Executables** through your Hammill Macro Manager, then restart Solid Edge. You can also assign the EXE directly to a Solid Edge macro button in the Draft and Assembly environments.
 

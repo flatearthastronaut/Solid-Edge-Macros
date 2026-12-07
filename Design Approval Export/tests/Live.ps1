@@ -7,7 +7,7 @@ $name = 'Design Approval Export'
 $work = Join-Path $PSScriptRoot ('.work\live-' + [guid]::NewGuid().ToString('N'))
 $install = Join-Path $work 'package'
 $null = New-Item -ItemType Directory -Path $install -Force
-$release = "$name v1.1"
+$release = "$name v1.2"
 Expand-Archive -LiteralPath (Join-Path $project "Compiled Executables\$release.zip") -DestinationPath $install
 $exe = Join-Path $install "$release.exe"
 # The ribbon reads the companion PNG. Directly assigned macro buttons can use
@@ -24,8 +24,8 @@ $component = Join-Path $work 'Approval test component.par'
 Copy-Item -LiteralPath $TestPart -Destination $component
 $stem = '00482.7-A'
 $date = [DateTime]::Today.ToString('yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture)
-$pdf = Join-Path $work "$stem Approval $date.pdf"
-$step = Join-Path $work "$stem Approval $date.stp"
+$pdf = Join-Path $work "00482 Approval $date.pdf"
+$step = Join-Path $work "00482 Approval $date.stp"
 
 function Invoke-Export([switch]$Replace) {
     $process = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru

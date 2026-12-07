@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using Hammill.Automation;
 
 namespace Hammill.DesignApproval
@@ -22,9 +23,27 @@ namespace Hammill.DesignApproval
             bool draft = String.Equals(extension, ".dft", StringComparison.OrdinalIgnoreCase);
             if (!draft && !String.Equals(extension, ".asm", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Open a .dft drawing or .asm assembly in Solid Edge to export an approval file.");
-            string name = Path.GetFileNameWithoutExtension(source) + " Approval " +
+            string name = DrawingNumber(Path.GetFileNameWithoutExtension(source)) + " Approval " +
                           date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
             return Path.Combine(Path.GetDirectoryName(source), name + (draft ? ".pdf" : ".stp"));
+        }
+
+        private static string DrawingNumber(string stem)
+        {
+            // Match a complete run of five digits so dates and longer IDs cannot
+            // supply a partial match. Keep the matched text to retain leading zeros.
+            string number = null;
+            foreach (Match match in Regex.Matches(stem, @"(?<!\d)[0-9]{5}(?!\d)"))
+            {
+                if (number != null && number != match.Value)
+                    throw new InvalidOperationException("The filename \"" + stem +
+                        "\" contains two different five-digit numbers (" + number + " and " + match.Value +
+                        "). The approval export needs one drawing number.");
+                number = match.Value;
+            }
+            if (number == null)
+                throw new InvalidOperationException("The filename \"" + stem + "\" needs a five-digit drawing number for approval export.");
+            return number;
         }
 
         internal static string SheetName(dynamic draft)

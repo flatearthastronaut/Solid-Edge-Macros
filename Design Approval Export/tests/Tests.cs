@@ -34,11 +34,11 @@ internal static class Tests
         try
         {
             var date = new DateTime(2026, 1, 2);
-            string draft = Path.Combine(root, "007.A Rev B.DFT");
-            string model = Path.ChangeExtension(draft, ".Asm");
+            string draft = Path.Combine(root, "00482-06_BODY Rev B.DFT");
+            string model = Path.Combine(root, "Assembly 00482.Asm");
             string part = Path.ChangeExtension(draft, ".par");
             foreach (string path in new[] { draft, model, part }) File.WriteAllText(path, "source");
-            string pdf = Path.Combine(root, "007.A Rev B Approval 20260102.pdf");
+            string pdf = Path.Combine(root, "00482 Approval 20260102.pdf");
             string step = Path.ChangeExtension(pdf, ".stp");
             var culture = Thread.CurrentThread.CurrentCulture;
             try
@@ -48,6 +48,22 @@ internal static class Tests
                 Check(ApprovalExport.Destination(model, date) == step, "Assembly filename and local folder");
             }
             finally { Thread.CurrentThread.CurrentCulture = culture; }
+            foreach (string stem in new[] { "00482", "DWG00482B", "20261207_00482-02", "00482 copy of 00482" })
+            {
+                string path = Path.Combine(root, stem + ".dft");
+                File.WriteAllText(path, "source");
+                Check(ApprovalExport.Destination(path, date) == pdf, "Extract five digits from " + stem);
+            }
+            // The parent folder has a plausible drawing number. Only the file's
+            // own stem is eligible, including when it has no usable number.
+            string numberedFolder = Path.Combine(root, "54321");
+            Directory.CreateDirectory(numberedFolder);
+            foreach (string stem in new[] { "Assembly", "0482", "000482", "20261207", "00482 to 21930" })
+            {
+                string path = Path.Combine(numberedFolder, stem + ".asm");
+                File.WriteAllText(path, "source");
+                Throws<InvalidOperationException>(() => ApprovalExport.Destination(path, date));
+            }
             Throws<InvalidOperationException>(() => ApprovalExport.Destination(part, date));
             Throws<InvalidOperationException>(() => ApprovalExport.Destination("Draft1", date));
             Throws<InvalidOperationException>(() => ApprovalExport.Destination(Path.ChangeExtension(draft, ".missing"), date));
@@ -81,7 +97,7 @@ internal static class Tests
             Check(File.ReadAllText(step) == "other exporter", "Concurrent creation preserved");
             ApprovalExport.Publish(step, true, path => ApprovalExport.Translate(app, doc, path));
             Check(app.Calls == before && File.ReadAllText(step) == doc.Content, "STEP export leaves PDF preferences alone");
-            Check(Directory.GetDirectories(root).Length == 0, "Staging cleaned on success and failure");
+            Check(Directory.GetDirectories(root, ".approval-*").Length == 0, "Staging cleaned on success and failure");
             Console.WriteLine("Passed " + checks + " approval export regression checks.");
         }
         finally { Directory.Delete(root, true); }
