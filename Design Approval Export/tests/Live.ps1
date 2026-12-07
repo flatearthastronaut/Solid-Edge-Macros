@@ -7,8 +7,17 @@ $name = 'Design Approval Export'
 $work = Join-Path $PSScriptRoot ('.work\live-' + [guid]::NewGuid().ToString('N'))
 $install = Join-Path $work 'package'
 $null = New-Item -ItemType Directory -Path $install -Force
-Expand-Archive -LiteralPath (Join-Path $project "Compiled Executables\$name v1.0.zip") -DestinationPath $install
-$exe = Join-Path $install "$name v1.0.exe"
+$release = "$name v1.1"
+Expand-Archive -LiteralPath (Join-Path $project "Compiled Executables\$release.zip") -DestinationPath $install
+$exe = Join-Path $install "$release.exe"
+# The ribbon reads the companion PNG. Directly assigned macro buttons can use
+# the executable icon. Verify the distribution carries the project's artwork.
+foreach ($ext in @('png','ico')) {
+    $asset = Join-Path $project "Assets\$name.$ext"
+    if ((Get-FileHash -LiteralPath $asset).Hash -ne (Get-FileHash -LiteralPath (Join-Path $install "$name.$ext")).Hash) {
+        throw "Packaged $ext differs from the project icon."
+    }
+}
 $stable = Join-Path $install "$name.exe"
 Copy-Item -LiteralPath $exe -Destination $stable
 $component = Join-Path $work 'Approval test component.par'

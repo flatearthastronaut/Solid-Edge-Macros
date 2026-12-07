@@ -1,11 +1,13 @@
-param([Parameter(Mandatory=$true)][string]$Project,[Parameter(Mandatory=$true)][string]$Name,[string]$Kind='sketch',[ValidatePattern('^\d+\.\d+(\.\d+){0,2}$')][string]$Version='1.0')
+param([Parameter(Mandatory=$true)][string]$Project,[Parameter(Mandatory=$true)][string]$Name,[string]$Kind='sketch',[ValidatePattern('^\d+\.\d+(\.\d+){0,2}$')][string]$Version='1.0',[switch]$UseProjectIcon)
 $ErrorActionPreference='Stop'
 $projectPath=[IO.Path]::GetFullPath($Project)
 $output=Join-Path $projectPath 'Compiled Executables'
 $assets=Join-Path $projectPath 'Assets'
 [IO.Directory]::CreateDirectory($output) | Out-Null
 [IO.Directory]::CreateDirectory($assets) | Out-Null
-& (Join-Path $PSScriptRoot 'Build-Icon.ps1') -Folder $assets -Name $Name -Kind $Kind
+if (!$UseProjectIcon) {
+    & (Join-Path $PSScriptRoot 'Build-Icon.ps1') -Folder $assets -Name $Name -Kind $Kind
+}
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $icon=Join-Path $assets ($Name+'.ico')
 $exe=Join-Path $output ($Name+' v'+$Version+'.exe')
