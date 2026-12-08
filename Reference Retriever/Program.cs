@@ -1,0 +1,328 @@
+using System;
+using System.Drawing;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Hammill.Automation;
+
+[assembly: AssemblyTitle("Reference Retriever")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
+
+namespace Hammill.ReferenceRetriever
+{
+    internal static class Program
+    {
+        [STAThread]
+        static void Main()
+        {
+            SingleInstanceWindow.Run(@"Local\Hammill.ReferenceRetriever", "Reference Retriever", delegate
+            {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                using (var form = new RetrieverForm()) Application.Run(form);
+            });
+        }
+    }
+
+    internal sealed class RetrieverForm : Form
+    {
+        readonly TabControl tabs = new TabControl { Dock = DockStyle.Fill };
+        readonly TabPage searchPage = new TabPage("Find designs"), reviewPage = new TabPage("Retrieve component");
+        readonly TextBox query = Input(), component = Input(), grip = Input(), drawing = Input(),
+                         customer = Input(), designer = Input(), partDesign = Input(), detail = Input();
+        readonly ListView designs = Grid(), bom = Grid(), files = Grid();
+        readonly TextBox gripEvidence = Note(), bomEvidence = Note();
+        readonly Label status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+        readonly Button search = ActionButton("Search designs"), review = ActionButton("Review selected design"),
+                        open = ActionButton("Open assembly PDF"), find = ActionButton("Find drafts on H:"),
+                        browse = ActionButton("Choose source folder…"), copy = ActionButton("Copy draft to…");
+        string wanted = "";
+        bool initialized, closing;
+        CancellationTokenSource operation;
+
+        static TextBox Input() { return new TextBox { Dock = DockStyle.Fill, MaxLength = 500 }; }
+        static TextBox Note() { return new TextBox { Dock = DockStyle.Fill, ReadOnly = true, Multiline = true,
+            ScrollBars = ScrollBars.Vertical, BackColor = SystemColors.Window }; }
+        static Button ActionButton(string text) { return new Button { Text = text, AutoSize = true, Padding = new Padding(8, 2, 8, 2) }; }
+        static ListView Grid() { return new ListView { Dock = DockStyle.Fill, View = View.Details,
+            MultiSelect = false, FullRowSelect = true, HideSelection = false, ShowItemToolTips = true }; }
+        static FlowLayoutPanel Bar() { return new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false }; }
+        static TableLayoutPanel Stack(Control parent)
+        {
+            var box = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(9) };
+            box.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            parent.Controls.Add(box);
+            return box;
+        }
+        static void Add(TableLayoutPanel box, Control control, SizeType mode, float height)
+        {
+            int row = box.RowStyles.Count;
+            box.RowCount = row + 1;
+            box.RowStyles.Add(new RowStyle(mode, height));
+            box.Controls.Add(control, 0, row);
+        }
+        static void Field(TableLayoutPanel box, string title, TextBox input, float width)
+        {
+            int col = box.ColumnStyles.Count;
+            box.ColumnCount = col + 1;
+            box.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, width));
+            box.Controls.Add(new Label { Text = title, AutoSize = true, Anchor = AnchorStyles.Bottom | AnchorStyles.Left }, col, 0);
+            box.Controls.Add(input, col, 1);
+        }
+        static TableLayoutPanel Fields()
+        {
+            var p = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2 };
+            p.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            p.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            return p;
+        }
+        static void Columns(ListView table, string[] labels, int[] widths)
+        {
+            for (int i = 0; i < labels.Length; i++) table.Columns.Add(labels[i], widths[i]);
+        }
+        static T Selected<T>(ListView list) where T : class
+        {
+            return list.SelectedItems.Count == 1 ? list.SelectedItems[0].Tag as T : null;
+        }
+        static void Row(ListView list, object value, params string[] cells)
+        {
+            list.Items.Add(new ListViewItem(cells) { Tag = value, ToolTipText = String.Join("  |  ", cells) });
+        }
+        internal RetrieverForm()
+        {
+            Text = "Reference Retriever";
+            Font = new Font("Segoe UI", 10);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            ClientSize = new Size(1060, 720);
+            MinimumSize = new Size(900, 655);
+            StartPosition = FormStartPosition.CenterScreen;
+            var root = Stack(this);
+            Add(root, tabs, SizeType.Percent, 100);
+            Add(root, status, SizeType.Absolute, 32);
+            tabs.TabPages.Add(searchPage);
+            var s = Stack(searchPage);
+            var primary = Fields();
+            Field(primary, "Design description or request", query, 57);
+            Field(primary, "BOM component", component, 26);
+            Field(primary, "Grip near (in.)", grip, 17);
+            Add(s, primary, SizeType.Absolute, 62);
+            var filters = Fields();
+            Field(filters, "Design drawing #", drawing, 24);
+            Field(filters, "Customer or end user", customer, 38);
+            Field(filters, "Designer", designer, 38);
+            Add(s, filters, SizeType.Absolute, 62);
+            var searchBar = Bar();
+            searchBar.Controls.Add(search);
+            Add(s, searchBar, SizeType.Absolute, 46);
+            Columns(designs, new[] { "Drawing", "Design description", "Customer / end user", "Indexed grip (in.)", "Δ in." },
+                    new[] { 80, 310, 175, 315, 75 });
+            Add(s, designs, SizeType.Percent, 100);
+            Add(s, gripEvidence, SizeType.Absolute, 80);
+            var reviewBar = Bar();
+            reviewBar.Controls.Add(review);
+            Add(s, reviewBar, SizeType.Absolute, 46);
+
+            var r = Stack(reviewPage);
+            Columns(bom, new[] { "Assembly PDF", "Page", "Item", "BOM description", "Drawing / detail", "Evidence" },
+                    new[] { 260, 48, 50, 190, 125, 245 });
+            Add(r, bom, SizeType.Percent, 58);
+            Add(r, bomEvidence, SizeType.Absolute, 75);
+            var controls = Fields();
+            Field(controls, "Component drawing #", partDesign, 50);
+            Field(controls, "Detail from BOM", detail, 50);
+            Add(r, controls, SizeType.Absolute, 60);
+            var locateBar = Bar();
+            locateBar.Controls.AddRange(new Control[] { open, find, browse });
+            Add(r, locateBar, SizeType.Absolute, 47);
+            Columns(files, new[] { "Draft filename", "Filename match", "Source folder" }, new[] { 265, 200, 515 });
+            Add(r, files, SizeType.Percent, 42);
+            var copyBar = Bar();
+            copyBar.Controls.Add(copy);
+            Add(r, copyBar, SizeType.Absolute, 47);
+
+            status.Text = "Search the indexed Jobs spreadsheet. Example: I.D. collet with a grip diameter of approx. 8.0\"";
+            search.Click += (a,b) => Start(Search);
+            review.Click += (a,b) => Start(Inspect);
+            designs.DoubleClick += (a,b) => { if (review.Enabled) Start(Inspect); };
+            designs.SelectedIndexChanged += (a,b) =>
+            {
+                var d = Selected<Design>(designs);
+                gripEvidence.Text = d == null ? "" : String.IsNullOrEmpty(d.evidence)
+                    ? "Open the assembly to check the component and its dimensions." : d.evidence;
+                UpdateActions();
+            };
+            bom.SelectedIndexChanged += (a,b) => SelectBom();
+            partDesign.TextChanged += (a,b) => InvalidateDrafts();
+            detail.TextChanged += (a,b) => InvalidateDrafts();
+            files.SelectedIndexChanged += (a,b) => UpdateActions();
+            find.Click += (a,b) => Start(token => Locate(null, token));
+            browse.Click += (a,b) =>
+            {
+                string folder = Pick("Select the source job folder shown on the assembly.", false);
+                if (folder != null) Start(token => Locate(folder, token));
+            };
+            copy.Click += (a,b) =>
+            {
+                var selected = Selected<Draft>(files);
+                string folder = Pick("Select the destination for " + selected.name, true);
+                if (folder != null) Start(async token =>
+                {
+                    string target = await Task.Run(() => Lookup.CopyDraft(selected.path, folder, token));
+                    status.Text = "Copied " + target;
+                    if (!closing) MessageBox.Show(this, target, "Draft copied", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                });
+            };
+            open.Click += (a,b) =>
+            {
+                try
+                {
+                    string pdf = Selected<BomRow>(bom).pdf;
+                    if (!File.Exists(pdf)) throw new IOException("The assembly PDF is unavailable.");
+                    using (Process.Start(new ProcessStartInfo(pdf) { UseShellExecute = true })) { }
+                }
+                catch (Exception ex) { Error(ex); }
+            };
+            tabs.SelectedIndexChanged += (a,b) => AcceptButton = tabs.SelectedTab == searchPage ? search : null;
+            foreach (var field in new[] { query, component, grip, drawing, customer, designer })
+                field.TextChanged += (a,b) =>
+                {
+                    designs.Items.Clear();
+                    tabs.TabPages.Remove(reviewPage);
+                    status.Text = "Search to apply these criteria.";
+                };
+            AcceptButton = search;
+            FormClosing += (a,b) =>
+            {
+                if (operation == null) return;
+                b.Cancel = true;
+                closing = true;
+                status.Text = "Closing after the current operation stops…";
+                operation.Cancel();
+            };
+            UpdateActions();
+        }
+        string Pick(string prompt, bool allowNew)
+        {
+            using (var dialog = new FolderBrowserDialog { Description = prompt, ShowNewFolderButton = allowNew })
+                return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null;
+        }
+        void UpdateActions()
+        {
+            review.Enabled = Selected<Design>(designs) != null;
+            var row = Selected<BomRow>(bom);
+            open.Enabled = row != null && !String.IsNullOrEmpty(row.pdf);
+            browse.Enabled = row != null && partDesign.TextLength > 0 && detail.TextLength > 0;
+            find.Enabled = browse.Enabled && row.folders.Length > 0;
+            copy.Enabled = Selected<Draft>(files) != null;
+        }
+        void InvalidateDrafts()
+        {
+            files.Items.Clear();
+            UpdateActions();
+        }
+        void SelectBom()
+        {
+            var row = Selected<BomRow>(bom);
+            partDesign.Text = row == null ? "" : row.number;
+            detail.Text = row == null ? "" : row.detail;
+            bomEvidence.Text = row == null ? "" : row.line + Environment.NewLine +
+                (row.folders.Length > 0 ? String.Join(Environment.NewLine, row.folders)
+                  : "No original job path resolved. Check the assembly PDF and choose the source folder.");
+            InvalidateDrafts();
+        }
+        void Error(Exception ex)
+        {
+            status.Text = ex.Message;
+            MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        async void Start(Func<CancellationToken,Task> action)
+        {
+            if (operation != null) return;
+            operation = new CancellationTokenSource();
+            tabs.Enabled = false;
+            UseWaitCursor = true;
+            try { await action(operation.Token); }
+            catch (Exception ex) { if (!closing) Error(ex); }
+            finally
+            {
+                operation.Dispose();
+                operation = null;
+                tabs.Enabled = true;
+                UseWaitCursor = false;
+                UpdateActions();
+                if (closing) Close();
+            }
+        }
+        async Task Search(CancellationToken token)
+        {
+            status.Text = "Searching indexed jobs and ranking grip evidence…";
+            designs.Items.Clear();
+            tabs.TabPages.Remove(reviewPage);
+            var result = await Lookup.Run(new { op = "search", query = query.Text, component = component.Text,
+                grip = grip.Text, drawing = drawing.Text, customer = customer.Text, designer = designer.Text,
+                doctor = !initialized }, token);
+            initialized = true;
+            wanted = result.component;
+            designs.BeginUpdate();
+            try
+            {
+                foreach (var d in result.designs)
+                {
+                    string party = String.IsNullOrWhiteSpace(d.endUser) || d.endUser == d.customer
+                        ? d.customer : (d.customer + " / " + d.endUser).Trim(' ', '/');
+                    Row(designs, d, d.number, d.description, party, d.grip,
+                        d.distance.HasValue ? d.distance.Value.ToString("0.####") : "");
+                }
+            }
+            finally { designs.EndUpdate(); }
+            status.Text = String.Format("{0} candidate designs · {1}{2}{3}", result.designs.Length, result.scope,
+                wanted == "" ? "" : " · BOM: " + wanted,
+                result.target == "" ? "" : " · nearest indexed grip to " + result.target + " in. first. Verify contact on the sheet.");
+        }
+        async Task Inspect(CancellationToken token)
+        {
+            var d = Selected<Design>(designs);
+            if (d == null) return;
+            status.Text = "Reading assembly BOM and job paths for " + d.number + "…";
+            var result = await Lookup.Run(new { op = "inspect", d.number, component = wanted, d.preferred, d.preferredPage }, token);
+            bom.Items.Clear();
+            SelectBom();
+            if (!tabs.TabPages.Contains(reviewPage)) tabs.TabPages.Add(reviewPage);
+            reviewPage.Text = "Retrieve component · " + d.number;
+            tabs.SelectedTab = reviewPage;
+            foreach (var row in result.rows)
+                Row(bom, row, row.file, row.page.ToString(), row.item, row.description,
+                    row.detail == "" ? "" : row.number + "-" + row.detail,
+                    (row.gripSheet ? "Grip source · " : "") + row.basis);
+            if (bom.Items.Count > 0) bom.Items[0].Selected = true;
+            status.Text = bom.Items.Count == 0 ? "No indexed assembly text for this design. Select another design."
+                : "Check the grip and BOM on the assembly PDF, then find the selected detail.";
+        }
+        async Task Locate(string overrideFolder, CancellationToken token)
+        {
+            var row = Selected<BomRow>(bom);
+            if (row == null) return;
+            files.Items.Clear();
+            status.Text = "Looking for component drafts in the source job folder…";
+            var result = await Lookup.Run(new { op = "locate", number = partDesign.Text.Trim(), detail = detail.Text.Trim(),
+                description = row.description, folders = overrideFolder == null ? row.folders : new[] { overrideFolder } }, token);
+            foreach (var f in result.files) Row(files, f, f.name, f.match, f.folder);
+            status.Text = files.Items.Count == 0 ? "No matching draft. Check the detail and source folder."
+                : String.Format("{0} matching draft(s). Select the filename to copy.", files.Items.Count);
+            if (result.issues.Length > 0)
+            {
+                bomEvidence.AppendText(Environment.NewLine + String.Join(Environment.NewLine, result.issues));
+                status.Text += " See folder access details above.";
+            }
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !tabs.TabPages.Contains(reviewPage)) reviewPage.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+}
