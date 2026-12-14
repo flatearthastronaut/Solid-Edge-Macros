@@ -9,8 +9,8 @@ using System.Windows.Forms;
 using Hammill.Automation;
 
 [assembly: AssemblyTitle("Reference Retriever")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace Hammill.ReferenceRetriever
 {
@@ -31,16 +31,19 @@ namespace Hammill.ReferenceRetriever
     internal sealed class RetrieverForm : Form
     {
         readonly TabControl tabs = new TabControl { Dock = DockStyle.Fill };
-        readonly TabPage searchPage = new TabPage("Find designs"), reviewPage = new TabPage("Retrieve component");
+        readonly TabPage searchPage = new TabPage("Co-op Design Search"), reviewPage = new TabPage("Retrieve component");
         readonly TextBox query = Input(), component = Input(), grip = Input(), drawing = Input(),
-                         customer = Input(), designer = Input(), partDesign = Input(), detail = Input();
+                         outside = Input(), customer = Input(), designer = Input(), partDesign = Input(), detail = Input();
+        readonly CheckBox air = new CheckBox { Text = "Air sensing", AutoSize = true, Margin = new Padding(10, 9, 3, 3) };
         readonly ListView designs = Grid(), bom = Grid(), files = Grid();
-        readonly TextBox gripEvidence = Note(), bomEvidence = Note();
+        readonly TextBox evidence = Note(), bomEvidence = Note();
+        readonly Label scope = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         readonly Label status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         readonly Button search = ActionButton("Search designs"), review = ActionButton("Review selected design"),
                         open = ActionButton("Open assembly PDF"), find = ActionButton("Find drafts on H:"),
                         browse = ActionButton("Choose source folder…"), copy = ActionButton("Copy draft to…");
         string wanted = "";
+        string searchStatus, reviewStatus;
         bool initialized, closing;
         CancellationTokenSource operation;
 
@@ -106,9 +109,10 @@ namespace Hammill.ReferenceRetriever
             tabs.TabPages.Add(searchPage);
             var s = Stack(searchPage);
             var primary = Fields();
-            Field(primary, "Design description or request", query, 57);
-            Field(primary, "BOM component", component, 26);
-            Field(primary, "Grip near (in.)", grip, 17);
+            Field(primary, "Design description or request", query, 49);
+            Field(primary, "BOM component", component, 19);
+            Field(primary, "Grip near (in.)", grip, 14);
+            Field(primary, "Chuck O.D. near (in.)", outside, 18);
             Add(s, primary, SizeType.Absolute, 62);
             var filters = Fields();
             Field(filters, "Design drawing #", drawing, 24);
@@ -117,11 +121,13 @@ namespace Hammill.ReferenceRetriever
             Add(s, filters, SizeType.Absolute, 62);
             var searchBar = Bar();
             searchBar.Controls.Add(search);
+            searchBar.Controls.Add(air);
             Add(s, searchBar, SizeType.Absolute, 46);
-            Columns(designs, new[] { "Drawing", "Design description", "Customer / end user", "Indexed grip (in.)", "Δ in." },
-                    new[] { 80, 310, 175, 315, 75 });
+            Add(s, scope, SizeType.Absolute, 30);
+            Columns(designs, new[] { "Drawing", "Design description", "Customer / end user", "Indexed grip (in.)", "Δ in.", "Air sensing", "BOM detail" },
+                    new[] { 80, 310, 175, 315, 75, 0, 0 });
             Add(s, designs, SizeType.Percent, 100);
-            Add(s, gripEvidence, SizeType.Absolute, 80);
+            Add(s, evidence, SizeType.Absolute, 95);
             var reviewBar = Bar();
             reviewBar.Controls.Add(review);
             Add(s, reviewBar, SizeType.Absolute, 46);
@@ -144,14 +150,15 @@ namespace Hammill.ReferenceRetriever
             copyBar.Controls.Add(copy);
             Add(r, copyBar, SizeType.Absolute, 47);
 
-            status.Text = "Search the indexed Jobs spreadsheet. Example: I.D. collet with a grip diameter of approx. 8.0\"";
+            scope.Text = "Try “wedge grip body with air sensing, closest to a 16″ O.D.”";
+            status.Text = "Design Search uses the indexed Jobs spreadsheet and assembly drawings.";
             search.Click += (a,b) => Start(Search);
             review.Click += (a,b) => Start(Inspect);
             designs.DoubleClick += (a,b) => { if (review.Enabled) Start(Inspect); };
             designs.SelectedIndexChanged += (a,b) =>
             {
                 var d = Selected<Design>(designs);
-                gripEvidence.Text = d == null ? "" : String.IsNullOrEmpty(d.evidence)
+                evidence.Text = d == null ? "" : String.IsNullOrEmpty(d.evidence)
                     ? "Open the assembly to check the component and its dimensions." : d.evidence;
                 UpdateActions();
             };
@@ -186,14 +193,16 @@ namespace Hammill.ReferenceRetriever
                 }
                 catch (Exception ex) { Error(ex); }
             };
-            tabs.SelectedIndexChanged += (a,b) => AcceptButton = tabs.SelectedTab == searchPage ? search : null;
-            foreach (var field in new[] { query, component, grip, drawing, customer, designer })
-                field.TextChanged += (a,b) =>
-                {
-                    designs.Items.Clear();
-                    tabs.TabPages.Remove(reviewPage);
-                    status.Text = "Search to apply these criteria.";
-                };
+            tabs.SelectedIndexChanged += (a,b) =>
+            {
+                bool searching = tabs.SelectedTab == searchPage;
+                AcceptButton = searching ? search : null;
+                if (searching) reviewStatus = status.Text;
+                status.Text = searching ? searchStatus : reviewStatus;
+            };
+            foreach (var field in new[] { query, component, grip, outside, drawing, customer, designer })
+                field.TextChanged += (a,b) => ClearResults();
+            air.CheckedChanged += (a,b) => ClearResults();
             AcceptButton = search;
             FormClosing += (a,b) =>
             {
@@ -257,31 +266,53 @@ namespace Hammill.ReferenceRetriever
                 if (closing) Close();
             }
         }
-        async Task Search(CancellationToken token)
+        void ClearResults()
         {
-            status.Text = "Searching indexed jobs and ranking grip evidence…";
             designs.Items.Clear();
             tabs.TabPages.Remove(reviewPage);
+            scope.Text = "";
+            evidence.Clear();
+            status.Text = "Search to apply these criteria.";
+        }
+        async Task Search(CancellationToken token)
+        {
+            ClearResults();
+            status.Text = "Co-op Design Search is checking indexed Jobs and assembly evidence…";
             var result = await Lookup.Run(new { op = "search", query = query.Text, component = component.Text,
-                grip = grip.Text, drawing = drawing.Text, customer = customer.Text, designer = designer.Text,
-                doctor = !initialized }, token);
+                grip = grip.Text, outside = outside.Text, air = air.Checked, drawing = drawing.Text,
+                customer = customer.Text, designer = designer.Text, doctor = !initialized }, token);
             initialized = true;
             wanted = result.component;
+            string dimension = result.outside ? "chuck O.D." : "grip";
+            scope.Text = result.scope + (wanted == "" ? "" : "   ·   BOM: " + wanted)
+                + (result.air ? "   ·   Air sensing" : "")
+                + (result.target == "" ? "" : "   ·   Nearest " + dimension + " to " + result.target + " in.");
             designs.BeginUpdate();
             try
             {
+                designs.Columns[1].Width = result.air ? 245 : 310;
+                designs.Columns[3].Text = result.outside ? "Chuck O.D. (in.)" : "Indexed grip (in.)";
+                designs.Columns[3].Width = result.air ? 175 : 315;
+                designs.Columns[5].Width = result.air ? 95 : 0;
+                designs.Columns[6].Width = result.air && wanted != "" ? 110 : 0;
                 foreach (var d in result.designs)
                 {
                     string party = String.IsNullOrWhiteSpace(d.endUser) || d.endUser == d.customer
                         ? d.customer : (d.customer + " / " + d.endUser).Trim(' ', '/');
-                    Row(designs, d, d.number, d.description, party, d.grip,
-                        d.distance.HasValue ? d.distance.Value.ToString("0.####") : "");
+                    Row(designs, d, d.number, d.description, party,
+                        result.target != "" && d.size == "" ? "Unknown" : d.size,
+                        d.distance.HasValue ? d.distance.Value.ToString("0.####") : "", d.air, d.detail);
                 }
             }
             finally { designs.EndUpdate(); }
-            status.Text = String.Format("{0} candidate designs · {1}{2}{3}", result.designs.Length, result.scope,
-                wanted == "" ? "" : " · BOM: " + wanted,
-                result.target == "" ? "" : " · nearest indexed grip to " + result.target + " in. first. Verify contact on the sheet.");
+            if (designs.Items.Count > 0) designs.Items[0].Selected = true;
+            else evidence.Text = result.shortlisted == 0
+                ? "No matching Jobs descriptions. Try the mechanism alone in the request and enter the part in BOM component."
+                : "The shortlisted drawings have no indexed air-sensing evidence. Clear that criterion to review other designs.";
+            searchStatus = String.Format("Co-op Design Search   ·   {0} Jobs matches   ·   {1} candidates",
+                                        result.shortlisted, result.designs.Length)
+                + (result.air ? "   ·   Review indicates conditional or conflicting air-sensing notes." : "");
+            status.Text = searchStatus;
         }
         async Task Inspect(CancellationToken token)
         {
@@ -297,10 +328,10 @@ namespace Hammill.ReferenceRetriever
             foreach (var row in result.rows)
                 Row(bom, row, row.file, row.page.ToString(), row.item, row.description,
                     row.detail == "" ? "" : row.number + "-" + row.detail,
-                    (row.gripSheet ? "Grip source · " : "") + row.basis);
+                    (row.sourceSheet ? "Search source · " : "") + row.basis);
             if (bom.Items.Count > 0) bom.Items[0].Selected = true;
             status.Text = bom.Items.Count == 0 ? "No indexed assembly text for this design. Select another design."
-                : "Check the grip and BOM on the assembly PDF, then find the selected detail.";
+                : "Check the dimensions and BOM on the assembly PDF, then find the selected detail.";
         }
         async Task Locate(string overrideFolder, CancellationToken token)
         {

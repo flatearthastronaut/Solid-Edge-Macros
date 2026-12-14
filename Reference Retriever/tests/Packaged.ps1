@@ -1,7 +1,7 @@
 param([string]$LiveRequest, [string]$ExpectedSheet, [string]$ExpectedDraft, [switch]$WindowLifecycle)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.0.exe'
+$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.1.exe'
 $workRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '.work'))
 $work = Join-Path $workRoot ([guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)
@@ -77,9 +77,9 @@ try {
         $expectedDetail = $Matches[2]
         $matched = Invoke-Lookup @{op='search';query=$LiveRequest;doctor=$true}
         $design = @($matched.designs | Where-Object number -eq $designNumber)[0]
-        Check ($design.preferred -eq $ExpectedSheet) 'The verified grip sheet was not ranked for the design.'
+        Check ($design.preferred -eq $ExpectedSheet) 'The verified source sheet was not ranked for the design.'
         $inspected = Invoke-Lookup @{op='inspect';number=$design.number;component=$matched.component;preferred=$design.preferred;preferredPage=$design.preferredPage}
-        $bom = @($inspected.rows | Where-Object { $_.gripSheet -and $_.detail.TrimStart('0') -eq $expectedDetail })[0]
+        $bom = @($inspected.rows | Where-Object { $_.sourceSheet -and $_.detail.TrimStart('0') -eq $expectedDetail })[0]
         Check ($null -ne $bom) 'The verified source sheet did not resolve to the expected component.'
         $found = Invoke-Lookup @{op='locate'; number=$bom.number; detail=$bom.detail; description=$bom.description; folders=$bom.folders}
         Check ($found.files.Count -eq 1 -and $found.files[0].name -eq $ExpectedDraft -and $found.files[0].named) ('Live draft mismatch. ' + ($found.issues -join ' '))

@@ -27,9 +27,9 @@ def workspace():
 
 class RetrievalTests(unittest.TestCase):
     def test_prompt(self):
-        args, component, grip = rr.criteria(dict(query='I\'m looking for an I.D. collet with a grip diameter of approx. 8.0"'))
-        self.assertEqual(args[-2:], ["--type", "I.D. collet"])
-        self.assertEqual((component, grip), ("collet", 8))
+        parsed = rr.criteria(dict(query='I\'m looking for an I.D. collet with a grip diameter of approx. 8.0"'))
+        self.assertEqual(parsed.args[-2:], ["--type", "I.D. collet"])
+        self.assertEqual((parsed.component, parsed.grip), ("collet", 8))
         for bad in ("-1", "0", "nan", "inf"):
             with self.assertRaises(ValueError):
                 rr.criteria(dict(grip=bad))
@@ -37,6 +37,24 @@ class RetrievalTests(unittest.TestCase):
             rr.criteria(dict(query="ID collet grip diameter 8", grip="6"))
         with self.assertRaises(ValueError):
             rr.criteria(dict(query="ID collet grip diameter 200 mm"))
+
+    def test_design_description_is_separate_from_drawing_criteria(self):
+        for query in ('wedge grip body with air sensing, closest to a 16" O.D.',
+                      'wedge grip body, OD near 16 inches with air sensors',
+                      '16″ outside diameter wedge grip body with air-sensing',
+                      'wedge grip body with air sensing and an O.D. of 16"'):
+            with self.subTest(query=query):
+                self.assertEqual(rr.criteria(dict(query=query)),
+                                 rr.criteria(dict(query="wedge grip", component="body", outside="16", air=True)))
+        self.assertEqual(rr.criteria(dict(query="O.D. wedge grip body")).args[-1], "O.D. wedge grip")
+        self.assertEqual(rr.criteria(dict(query="differential case body")).args[-1], "differential case body")
+        with self.assertRaises(ValueError):
+            rr.criteria(dict(query='wedge grip body closest to 16" OD', outside="18"))
+        with self.assertRaises(ValueError):
+            rr.criteria(dict(query="wedge grip body without air sensing"))
+        self.assertIsNone(rr.air_evidence("AIR TUBE AND AIR PASSAGES", None))
+        self.assertIsNone(rr.air_evidence("NO AIR SENSING", None))
+        self.assertEqual(rr.air_evidence("FOR FUTURE CLAMP DETECTION. AIR SENSING", None)[0], "Review")
 
     def test_stamps(self):
         expected = [r"H:\Coop\cad files\Company\12345"]
@@ -50,6 +68,8 @@ class RetrievalTests(unittest.TestCase):
             [r"H:\Jobs\12345"])
         self.assertEqual(rr.job_folders(r"H:\Coop\cad files\Company\12345\..\12345.asm", "12345"), [])
         self.assertEqual(rr.job_folders(r"H:\Jobs\99999\99999.asm", "12345"), [])
+        self.assertEqual(rr.job_folders(r"H:\Coop\cad files\Company\12345\assembly_12345.asm "
+                                        r"H:\Coop\internal\test\12345-00.dft", "12345"), expected)
 
     def test_bom(self):
         text = ("37 1 - COLLET\n5-70604\nSTD#\n12345-07\n"
@@ -66,6 +86,8 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual(list(rr.bom_rows("7 1 PART STOP STD# 54321-02A", "12345", "part stop"))[0]["number"], "54321")
         separate = list(rr.bom_rows("5 2 SCREW\nCOLLET STD#12345-7 1 7", "12345", "collet"))
         self.assertEqual([r["item"] for r in separate], ["7"])
+        old = list(rr.bom_rows("STD #12345-3 BODY 1 9", "12345", "body"))
+        self.assertEqual((old[0]["detail"], old[0]["item"]), ("3", "9"))
 
     def test_drive_fallback(self):
         folder = r"H:\Coop\cad files\Sample\12345"
@@ -142,12 +164,60 @@ class RetrievalTests(unittest.TestCase):
                 result = rr.run(dict(op="search", query="I.D. collet", grip="8", doctor=True))
                 self.assertEqual([d["number"] for d in result["designs"]], ["12346", "12345"])
                 first = result["designs"][0]
-                self.assertEqual(first["grip"], "8.01 inch")
+                self.assertEqual(first["size"], "8.01 inch")
                 selected = rr.run(dict(first, op="inspect", component=result["component"]))["rows"][0]
-                self.assertEqual((selected["gripSheet"], selected["page"], selected["pdf"]), (True, 2, str(pdf)))
+                self.assertEqual((selected["sourceSheet"], selected["page"], selected["pdf"]), (True, 2, str(pdf)))
                 self.assertEqual((selected["item"], selected["detail"], selected["folders"]), ("2", "07", [r"H:\Jobs\12346"]))
                 with self.assertRaises(ValueError):
                     rr.run(dict(op="inspect", number="12347", component="collet"))
+
+    def test_wedge_grip_search_preserves_layout_and_ranks_chuck_od(self):
+        with workspace() as root:
+            db = root / "wedge.sqlite"
+            conn = sqlite3.connect(db)
+            conn.executescript("""
+                CREATE TABLE designs(dwg_no,description,customer,end_user,designer,machine_used,notes,metadata_json);
+                CREATE TABLE files(dwg_no,path,file_kind,size,mtime_ns);
+                CREATE TABLE pdf_text(dwg_no,path,text,extraction_error);
+                CREATE TABLE design_features(dwg_no,feature_name,value_text,value_number,units,
+                                             source_path,source_page,source_excerpt,confidence);
+            """)
+            for n in ["12341", "12342", "12343", "12344", "12345", "12346"]:
+                desc = "O.D. Wedge Grip Chuck" if n != "12346" else "Collet Chuck"
+                conn.execute("INSERT INTO designs VALUES(?,?,?,?,?,?,?,?)",
+                             (n,desc,"Sample","","","","",json.dumps([dict(Description=desc)])))
+            def layout(number, sub, od, grip, note):
+                pdf = root / f"{number}-{sub}_assembly.pdf"
+                pdf.touch()
+                body = f"--- PAGE 1 ---\n{note}\n4 1 BODY DWG #{number}-{sub+4}"
+                conn.execute("INSERT INTO pdf_text VALUES(?,?,?,NULL)", (number, str(pdf), body))
+                for key, value in (("chuck_diameter", od), ("part_piece_grip_diameter", grip)):
+                    if value:
+                        conn.execute("INSERT INTO design_features VALUES(?,?,?,?,?,?,?,?,?)",
+                                     (number,key,str(value),value,"in",str(pdf),1,"Source",0.9))
+            layout("12341",100,16,9,"AIR TUBE")
+            layout("12341",400,15,7,"FIXED STOP W/ AIR SENSING")
+            layout("12342",100,14,16,"AIR SENSING HOLE")
+            layout("12343",100,16,15,"AIR TUBE")
+            layout("12344",100,16,9,"FOR FUTURE CLAMP DETECTION. AIR SENSING")
+            layout("12345",100,None,16,"AIR SENSOR")
+            layout("12346",100,16,16,"AIR SENSING PORT")
+            conn.commit()
+            conn.close()
+            config = root / "config.json"
+            config.write_text(json.dumps(dict(database_path=str(db), library_root=str(root))))
+            with patch.dict(os.environ, COOP_DESIGN_SEARCH_CONFIG=str(config)):
+                request = dict(op="search", query='wedge grip body with air sensing, closest to a 16" O.D.')
+                result = rr.run(request)
+                self.assertEqual(result["shortlisted"], 5)
+                self.assertEqual([(d["number"], d["distance"], d["air"]) for d in result["designs"]],
+                                 [("12341",1,"Indexed"), ("12342",2,"Indexed"),
+                                  ("12345",None,"Indexed"), ("12344",0,"Review")])
+                first = result["designs"][0]
+                self.assertEqual(first["detail"], "12341-404")
+                row = rr.run(dict(first, op="inspect", component=result["component"]))["rows"][0]
+                self.assertEqual((row["detail"],row["sourceSheet"]), ("404",True))
+                self.assertEqual(rr.run(dict(request, customer="Missing"))["designs"], [])
 
 
 if __name__ == "__main__":

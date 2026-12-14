@@ -12,7 +12,7 @@ namespace Hammill.ReferenceRetriever
 {
     internal class Design
     {
-        public string number, description, customer, endUser, grip, evidence, preferred;
+        public string number, description, customer, endUser, size, air, detail, evidence, preferred;
         public int preferredPage;
         public double? distance;
     }
@@ -20,7 +20,7 @@ namespace Hammill.ReferenceRetriever
     {
         public string item, description, number, detail, line, basis, pdf, file;
         public int page;
-        public bool gripSheet;
+        public bool sourceSheet;
         public string[] folders;
     }
     internal class Draft
@@ -35,6 +35,8 @@ namespace Hammill.ReferenceRetriever
         public Draft[] files;
         public string[] issues;
         public string component, scope, target;
+        public bool outside, air;
+        public int shortlisted;
     }
 
     internal static class Lookup

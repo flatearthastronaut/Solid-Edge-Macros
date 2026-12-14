@@ -7,6 +7,7 @@ import os
 import re
 import sys
 from pathlib import Path, PureWindowsPath
+from typing import NamedTuple
 
 
 def design_search():
@@ -23,29 +24,82 @@ def design_search():
     return module
 
 
+class Criteria(NamedTuple):
+    args: list
+    component: str
+    grip: float | None
+    outside: float | None
+    air: bool
+
+
+# A bare "O.D. wedge grip" describes the way the chuck grips. Only an O.D.
+# paired with a numeric size is an outside-diameter target. Likewise, the
+# word "grip" in "wedge grip" is part of the mechanism name.
+NEAR = r"(?:closest\s+to|nearest(?:\s+to)?|close\s+to|near|approx(?:imately)?\.?|about|around)"
+LEAD = rf"(?:(?:with|having|at|of|and)\s+)?(?:{NEAR}\s+)?(?:(?:a|an)\s+)?"
+SIZE = r'(\d+(?:\.\d+)?|\.\d+)(?:\s*(?:-?inch(?:es)?\b|in\b\.?|["″”]))?'
+OD = r"(?:o\.?\s*d\b\.?|(?:outside|outer)\s+dia(?:meter)?\b\.?)"
+OD_AFTER = re.compile(rf"(?<![\w.-]){LEAD}{SIZE}\s*(?:(?:chuck|body)\s+)?{OD}", re.I)
+OD_BEFORE = re.compile(rf"\b{LEAD}(?:chuck\s+)?{OD}\s*{LEAD}{SIZE}(?!\w|\.\d)", re.I)
+GRIP_SIZE = re.compile(rf"\b{LEAD}grip(?:ping)?\s+(?:dia(?:meter)?\b\.?\s*)?"
+                       rf"(?:of\s+)?(?:{NEAR}\s*)?{SIZE}(?!\w|\.\d)", re.I)
+AIR = re.compile(r"\bair[\s-]*(?:sensing|sensors?|sense)\b", re.I)
+
+
+def extract_size(query, supplied, patterns, label):
+    values = [supplied.strip()] if supplied.strip() else []
+
+    def collect(match):
+        values.append(match[1])
+        return " "
+
+    for pattern in patterns:
+        query = pattern.sub(collect, query)
+    if not values:
+        return query, None
+    try:
+        sizes = {float(v) for v in values}
+    except ValueError:
+        raise ValueError(f"Enter a positive {label} in inches.") from None
+    if any(not math.isfinite(v) or v <= 0 for v in sizes):
+        raise ValueError(f"Enter a positive {label} in inches.")
+    if len(sizes) != 1:
+        raise ValueError(f"Conflicting values for {label}. Enter one target in inches.")
+    return query, sizes.pop()
+
+
 def criteria(request):
     query = request.get("query", "").strip().rstrip("?")
     query = re.sub(r"^(?:(?:i(?:'m| am) looking for|find|show me|looking for)\s+)"
                    r"(?:(?:a|an|the)\s+)?", "", query, flags=re.I)
-    grip = request.get("grip", "").strip()
-    specified = re.search(
-        r"\s+(?:(?:with|having|at)\s+)?(?:a\s+)?grip(?:ping)?\s*(?:diameter|dia\.?)?"
-        r"\s*(?:(?:of|near|approx(?:imately)?\.?|about|around)\s*)*"
-        r"(\d+(?:\.\d+)?|\.\d+)\s*(?:in(?:ch(?:es)?)?\.?|[\"″])?\.?\s*$", query, re.I)
-    if specified:
-        if grip and float(grip) != float(specified[1]):
-            raise ValueError("The request and the Grip near field specify different diameters.")
-        grip = specified[1]
-        query = query[:specified.start()].strip()
-    if re.search(r"\bgrip(?:ping)?\s+(?:dia(?:meter)?\b)", query, re.I):
-        raise ValueError("Enter the design description and put the target diameter in Grip near (in.).")
-    diameter = float(grip) if grip else None
-    if diameter is not None and (not math.isfinite(diameter) or diameter <= 0):
-        raise ValueError("Enter a positive grip diameter in inches.")
+    if (re.search(r"\d\s*(?:mm|millimet(?:er|re)s?)\b", query, re.I)
+            and re.search(rf"\b(?:{OD}|grip(?:ping)?\s+dia(?:meter)?\b)", query, re.I)):
+        raise ValueError("Enter diameter targets in inches.")
+    if re.search(r"\b(?:without|no|exclude)\s+" + AIR.pattern, query, re.I):
+        raise ValueError("This search supports positive air-sensing evidence only.")
+    air = bool(request.get("air") or AIR.search(query))
+    query = re.sub(r"(?:(?:\bwith|\bhaving|\band|\bw/)\s*)?" + AIR.pattern, " ", query, flags=re.I)
+    query, outside = extract_size(query, request.get("outside", ""), (OD_AFTER, OD_BEFORE), "chuck O.D.")
+    query, grip = extract_size(query, request.get("grip", ""), (GRIP_SIZE,), "grip diameter")
+    if grip and outside:
+        raise ValueError("Choose one diameter to rank by, either grip or chuck O.D.")
+    if re.search(r"\bgrip(?:ping)?\s+dia(?:meter)?\b", query, re.I):
+        raise ValueError("Put the target diameter in Grip near (in.).")
+    query = re.sub(r"[\s,]+", " ", query).strip(" .")
+    query = re.sub(r"\s+(?:with|and|having)$", "", query, flags=re.I)
     drawing = request.get("drawing", "").strip()
     if drawing and not re.fullmatch(r"\d{5}", drawing):
         raise ValueError("A design drawing number has five digits.")
     component = request.get("component", "").strip()
+    # Recognize a component attached to a mechanism, while preserving actual
+    # workpiece names (for example, "case body") in the Jobs filter.
+    part = re.search(r"\b(grip|chuck|fixture|mandrel|collet)\s+"
+                     r"(body|part stop|adapter|piston|puller|master jaw|top jaw)$", query, re.I)
+    if part:
+        if component and tokens(component) != tokens(part[2]):
+            raise ValueError("The request and BOM component field specify different parts.")
+        component = part[2].lower()
+        query = query[:part.end(1)]
     if not component and re.search(r"\bcollet\b", query, re.I):
         component = "collet"
     args = ["shortlist", "--limit", "0"]
@@ -54,31 +108,144 @@ def criteria(request):
                          ("designer", request.get("designer", ""))):
         if value.strip():
             args.extend(["--" + field, value.strip()])
-    if len(args) == 3 and diameter is None:
+    if len(args) == 3 and not (grip or outside or air):
         if not component:
             raise ValueError("Enter a design description, drawing number or search criterion.")
         args.extend(["--type", component])
-    return args, component, diameter
+    return Criteria(args, component, grip, outside, air)
+
+
+def diameter_for(design, features, criteria):
+    target = criteria.outside or criteria.grip
+    name = "chuck_diameter" if criteria.outside else "part_piece_grip_diameter"
+    eligible = [f for f in features if f["feature_name"] == name and f.get("units") == "in"
+                and isinstance(f.get("value_number"), (int, float))
+                and math.isfinite(f["value_number"]) and f["value_number"] > 0]
+    if not eligible or not target:
+        return
+    f = min(eligible, key=lambda item: abs(item["value_number"] - target))
+    source = PureWindowsPath(f.get("source_path") or f.get("source_filename") or "").name
+    page = f.get("source_page") or 0
+    design.update(size=f.get("value_text") or str(f["value_number"]),
+                  distance=abs(f["value_number"] - target), preferred=source, preferredPage=page,
+                  evidence="{}  p.{}  |  {}".format(source, page or "?", f.get("source_excerpt") or ""))
+
+
+def air_evidence(body, feature):
+    """An explicit provision for later installation is a review item."""
+    if feature and feature.get("reviewed_override"):
+        return "Indexed", feature.get("source_excerpt") or "Reviewed air sensing"
+    flat = " ".join(body.split())
+    signals = list(AIR.finditer(flat))
+    if not signals:
+        if feature and feature.get("value_number") == 1:
+            return "Indexed", feature.get("source_excerpt") or "Check air sensing on the assembly."
+        return None
+    negative = re.compile(r"\b(?:no|without|does not have)\s+$", re.I)
+    positive = [m for m in signals if not negative.search(flat[:m.start()])]
+    if not positive:
+        return None
+    conditional = re.search(r"(?:if\s+|future\s+|optional\s+|feasibility of (?:the )?)air[\s-]*sens"
+                            r"|for future clamp detection|air[\s-]*sensing (?:optional|if|not used)", flat, re.I)
+    if conditional:
+        return "Review", flat[conditional.start():conditional.end()+68]
+    status = "Review" if len(positive) != len(signals) else "Indexed"
+    # Prefer the actual annotation line to a run of unrelated dimensions
+    # bordering it in the extracted PDF text.
+    lines = [s.strip() for s in body.splitlines() if s.strip()]
+    for i, line in enumerate(lines):
+        signal = AIR.search(line)
+        if signal and not negative.search(line[:signal.start()]):
+            if i and re.match(r"^W/\s+", line, re.I):
+                line = lines[i-1] + " " + line
+            if len(line) <= 155:
+                return status, line
+    return status, flat[positive[0].start():positive[0].end()+65]
+
+
+def air_layout(lib, record, criteria):
+    """Join sensing, component and diameter within one assembly layout."""
+    features = record["features"]
+    air = [f for f in features if f["feature_name"] == "air_sensing"]
+    if any(f.get("reviewed_override") and f.get("value_number") != 1
+           and f.get("value_text") != "present" for f in air):
+        return None
+    candidates = []
+    for pdf in record["pdf_evidence"]:
+        filename = pdf["filename"]
+        layout = [f for f in features if f["source_filename"].casefold() == filename.casefold()]
+        feature = next((f for f in layout if f["feature_name"] == "air_sensing"), None)
+        data = lib.conn.execute("SELECT text FROM pdf_text WHERE path=?", (pdf["path"],)).fetchone()
+        if not data:
+            continue
+        text = data[0] or ""
+        signal = air_evidence(text, feature)
+        if not signal:
+            continue
+        status, excerpt = signal
+        result = dict(air=status, detail="", preferred=filename, preferredPage=0,
+                      distance=None, size="", evidence="")
+        diameter_for(result, layout, criteria)
+        detail_line = ""
+        if criteria.component:
+            rows = [(page, item) for page, body in pages(text)
+                    for item in bom_rows(body, record["dwg_no"], criteria.component)]
+            if rows:
+                page, item = min(rows, key=lambda r: tokens(r[1]["description"]) != tokens(criteria.component))
+                result["detail"] = item["number"] + "-" + item["detail"]
+                result["preferredPage"] = page
+                detail_line = item["line"]
+            else:
+                result["detail"] = "Review BOM"
+        if not result["preferredPage"]:
+            result["preferredPage"] = next((p for p, body in pages(text) if AIR.search(body)), 1)
+        notes = [filename, detail_line, excerpt]
+        if criteria.outside:
+            notes.append("The indexed chuck O.D. can differ from the individual body diameter.")
+        result["evidence"] = "\r\n".join(line for line in notes if line)
+        candidates.append(result)
+    return min(candidates, key=rank, default=None)
+
+
+def rank(design):
+    return (design.get("air") == "Review", design.get("detail") == "Review BOM",
+            design["distance"] if design["distance"] is not None else math.inf)
 
 
 def search_designs(lib, skill, request):
-    args, component, target = criteria(request)
-    shortlist = lib.shortlist(skill.parser().parse_args(args))
+    filters = criteria(request)
+    target = filters.outside or filters.grip
+    shortlist = lib.shortlist(skill.parser().parse_args(filters.args))
     designs = {}
     for entry in shortlist["results"]:
         job = entry["matching_jobs"][0]
         number = entry["dwg_no"]
         designs[number] = dict(number=number, description=job.get("Description") or "",
                                customer=job.get("Customer") or "", endUser=job.get("EndUser") or "",
-                               grip="", evidence="", preferred="", preferredPage=0, distance=None)
-    if target is not None:
+                               size="", evidence="", preferred="", preferredPage=0, distance=None,
+                               air="", detail="")
+    if filters.air and designs:
+        # The full Design Search pass is restricted to the Jobs matches. An empty
+        # --drawing list would instead request every drawing in the library.
+        args = ["search", "--limit", "0"]
+        for number in designs:
+            args.extend(["--drawing", number])
+        records = lib.search(skill.parser().parse_args(args))["results"]
+        matches = {}
+        for record in records:
+            layout = air_layout(lib, record, filters)
+            if layout:
+                n = record["dwg_no"]
+                matches[n] = dict(designs[n], **layout)
+        designs = matches
+    elif target is not None:
         # Apply the same reviewed field replacements as Design Search. Only the
-        # shortlisted numbers' grip features are needed to rank the job rows.
+        # shortlisted numbers' chosen diameter features are needed for ranking.
         numbers = list(designs)
         for start in range(0, len(numbers), 400):
             batch = numbers[start:start+400]
             placeholders = ",".join("?" for _ in batch)
-            name = "part_piece_grip_diameter"
+            name = "chuck_diameter" if filters.outside else "part_piece_grip_diameter"
             rows = lib.conn.execute("SELECT * FROM design_features WHERE feature_name=? "
                                     "AND dwg_no IN (" + placeholders + ")", [name, *batch])
             features = {n: [] for n in batch}
@@ -87,24 +254,10 @@ def search_designs(lib, skill, request):
             for n, items in features.items():
                 corrections = lib.overrides.get(n, {}).get("features", {})
                 if name in corrections:
-                    items = [corrections[name]]
-                eligible = [f for f in items if f.get("units") == "in"
-                            and isinstance(f.get("value_number"), (int, float))
-                            and math.isfinite(f["value_number"]) and f["value_number"] > 0]
-                if eligible:
-                    f = min(eligible, key=lambda item: abs(item["value_number"] - target))
-                    source = PureWindowsPath(f.get("source_path") or "").name
-                    page = f.get("source_page") or 0
-                    designs[n].update(grip=f.get("value_text") or str(f["value_number"]),
-                                      distance=abs(f["value_number"] - target),
-                                      preferred=source, preferredPage=page,
-                                      evidence="{}  p.{}  |  {}".format(source, page or "?",
-                                               f.get("source_excerpt") or "Inspect grip contact."))
-        results = sorted(designs.values(), key=lambda d: d["distance"]
-                         if d["distance"] is not None else math.inf)
-    else:
-        results = list(designs.values())
-    return dict(designs=results, component=component,
+                    items = [dict(corrections[name], feature_name=name)]
+                diameter_for(designs[n], items, filters)
+    return dict(designs=sorted(designs.values(), key=rank), component=filters.component,
+                air=filters.air, outside=bool(filters.outside), shortlisted=shortlist["total_candidates"],
                 scope=", ".join(str(v) for v in shortlist["spreadsheet_filters"].values())
                       or request.get("drawing") or "all jobs",
                 target="" if target is None else str(target))
@@ -141,7 +294,10 @@ def job_folders(text, drawing):
             continue
         if folder not in found:
             found.append(folder)
-    return [str(p) for p in found]
+    # Staged drawings also carry a second stamp pointing at a test workspace.
+    # Prefer the production job folder whenever the model stamp identifies it.
+    production = [p for p in found if p.is_relative_to(PureWindowsPath("H:/Coop/cad files"))]
+    return [str(p) for p in (production or found)]
 
 
 REF = re.compile(r"(?:(?:STD|DWG|DRAWING)\s*(?:NO\.?|#)?\s*)?"
@@ -189,14 +345,15 @@ def bom_rows(body, drawing, component):
                 continue
             line_evidence = line if not ref else line[:row.start(2)] + joined[:ref.end()]
         else:
-            # An older BOM prints NAME, STD#, quantity, item in that order.
+            # Older BOMs print the reference either before or after NAME,
+            # followed by quantity and item.
             ref = REF.search(line)
             if not ref:
                 continue
-            tail = re.fullmatch(r"\s+\d+\s+(\d+[a-z]?)\*?\s*", line[ref.end():], re.I)
+            tail = re.fullmatch(r"\s+(?:(.+?)\s+)?\d+\s+(\d+[a-z]?)\*?\s*", line[ref.end():], re.I)
             if not tail:
                 continue
-            item, name, line_evidence = tail[1], line[:ref.start()].strip(), line
+            item, name, line_evidence = tail[2], line[:ref.start()].strip() or tail[1] or "", line
         if not re.search("[a-z]", name, re.I) or not set(tokens(component)) <= set(tokens(name)):
             continue
         yield dict(item=item, description=name, number=ref["drawing"] if ref else drawing,
@@ -249,10 +406,11 @@ def inspect_design(lib, skill, request):
                              basis="Manual review")]
             for item in rows:
                 item.update(pdf=pdf, file=file, page=page, folders=folders,
-                            gripSheet=(file.casefold() == request.get("preferred", "").casefold()
+                            sourceSheet=(file.casefold() == request.get("preferred", "").casefold()
                                        and page == request.get("preferredPage")))
                 results.append(item)
-    results.sort(key=lambda r: (not r["gripSheet"], not r["item"], r["file"].lower(), r["page"]))
+    results.sort(key=lambda r: (not r["sourceSheet"], not r["item"],
+                                tokens(r["description"]) != tokens(request["component"]), r["file"].lower(), r["page"]))
     return dict(rows=results)
 
 
@@ -298,7 +456,14 @@ def run(request):
     if request["op"] == "locate":
         return locate(request)
     skill = design_search()
-    lib = skill.Library(skill.load_config())
+    class IndexedLibrary(skill.Library):
+        def resolve(self, old):
+            # In the ranking pass use the index key, including legacy roots.
+            # Resolve actual files only on inspection via local_pdf. The skill's
+            # general resolver may walk the entire library for a stale path.
+            return old
+
+    lib = IndexedLibrary(skill.load_config())
     try:
         if request["op"] == "search":
             if request.get("doctor"):
