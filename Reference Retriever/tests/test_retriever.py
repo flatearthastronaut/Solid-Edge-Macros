@@ -107,6 +107,40 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual(result["files"][0]["path"], str(expected))
         self.assertTrue(result["files"][0]["named"])
 
+    def test_numbered_component_names_in_bom_and_drafts(self):
+        # Exercise every direction. Either the request, BOM or filename may
+        # use a different separator, including within a multi-word part name.
+        groups = (("clamp1", "CLAMP 1", "Clamp_1"),
+                  ("rod12", "ROD 12", "Rod_12"),
+                  ("part_stop3", "PART STOP 3", "Part_Stop_3"),
+                  ("jaw2A", "JAW 2A", "Jaw_2a"))
+        with workspace() as folder:
+            for i, variants in enumerate(groups, start=15):
+                for variant in variants:
+                    (folder / f"21544-{i}_{variant}.dft").touch()
+                for requested in variants:
+                    with self.subTest(requested=requested):
+                        for printed in variants:
+                            body = f"{i} 1 {printed} DWG #21544-{i}"
+                            rows = list(rr.bom_rows(body, "21544", requested))
+                            self.assertEqual([r["description"] for r in rows], [printed])
+                        found = rr.locate(dict(number="21544", detail=str(i),
+                                               description=requested, folders=[str(folder)]))
+                        self.assertEqual([f["named"] for f in found["files"]], [True] * 3)
+
+    def test_numbered_components_preserve_identity(self):
+        with workspace() as folder:
+            for name in ("clamp1", "clamp10", "clamp1A", "clamp2", "clamp10_rev1", "clamp_11"):
+                (folder / f"21544-15_{name}.dft").touch()
+            (folder / "21544-15A_clamp1.dft").touch()
+            (folder / "21544-150_clamp1.dft").touch()
+            found = rr.locate(dict(number="21544", detail="15", description="CLAMP 1",
+                                   folders=[str(folder)]))["files"]
+            self.assertEqual(len(found), 6)
+            self.assertEqual(found[0]["name"], "21544-15_clamp1.dft")
+            self.assertEqual([f["named"] for f in found], [True] + [False] * 5)
+            self.assertEqual(list(rr.bom_rows("15 1 CLAMP10 DWG #21544-15", "21544", "clamp_1")), [])
+
     def test_file_identity(self):
         with workspace() as tmp:
             folder = Path(tmp)

@@ -1,6 +1,6 @@
 # Reference Retriever
 
-Close any older running version and open **Compiled Executables\Reference Retriever v1.2.exe**. Look for the golden retriever carrying a blue drawing.
+Close any older running version and open **Compiled Executables\Reference Retriever v1.3.exe**. Look for the golden retriever carrying a blue drawing.
 
 ## Retrieve a component drawing
 
@@ -25,6 +25,7 @@ Editing the criteria, starting another search or clicking **Stop waiting** stops
 - On review, the program checks the design against the configured index and its exclusions. It looks up the assembly and stamped CAD folder using the library. A matching PDF, page, part and detail take priority. If a Codex suggestion cannot be verified, select a BOM row and check the assembly manually. A BOM's explicit component drawing/detail takes priority over its balloon number. Only **Copy draft to…** copies a CAD file.
 - Both H: and its full share, `\\NU-COOP-GIBBS\new-coop\CO-OP-TOOl\solid_edge`, lead to the same job. Historical stamps with the recognizable `Coop\cad files` path are also supported. The Design Search staging folder printed on some assembly drafts is skipped. If the mapped drive is unavailable, the program tries the same folder on the full share.
 - A request for detail 7 matches `12345-07_ID_COLLET.dft` and `12345-7 ID collet.dft`. Detail 17 and detail 7A have their own identities. The filename list distinguishes matches on both detail and description from detail-only matches. All alternatives stay visible for selection. Lookups read the immediate source directory.
+- For any component, the number can follow the name directly or with a space or underscore. **CLAMP 1**, **clamp1** and **clamp_1** match in both BOM descriptions and draft filenames. **CLAMP 10** and **CLAMP 1A** stay distinct.
 
 ## Workstation setup
 

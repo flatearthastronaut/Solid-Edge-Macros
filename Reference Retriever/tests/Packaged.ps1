@@ -1,7 +1,7 @@
 param([string]$LiveRequest, [string]$ExpectedSheet, [string]$ExpectedDraft, [switch]$WindowLifecycle)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.2.exe'
+$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.3.exe'
 $workRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '.work'))
 $work = Join-Path $workRoot ([guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)
@@ -101,6 +101,14 @@ try {
     $lookup = $assembly.GetType('Hammill.ReferenceRetriever.Lookup', $true)
     $static = [Reflection.BindingFlags]'Static,NonPublic'
     Test-CodexSearch
+    $clamp = Join-Path $work '21544-15_clamp1.dft'
+    [IO.File]::WriteAllBytes($clamp, [byte[]](1))
+    [IO.File]::WriteAllBytes((Join-Path $work '21544-15_clamp10.dft'), [byte[]](2))
+    foreach ($spelling in @('CLAMP 1', 'Clamp_1', 'clamp1')) {
+        $parts = Invoke-Lookup @{op='locate'; number='21544'; detail='15'; description=$spelling; folders=@($work)}
+        Check ($parts.files.Count -eq 2 -and $parts.files[0].path -eq $clamp -and $parts.files[0].named -and !$parts.files[1].named) ('Numbered component mismatch for ' + $spelling)
+    }
+    Write-Output 'PASS packaged numbered component matching and ranking'
     $copy = $lookup.GetMethod('CopyDraft', $static)
     $destination = [IO.Directory]::CreateDirectory((Join-Path $work 'Destination')).FullName
     $source = Join-Path $work '12345-07_ID_COLLET.dft'

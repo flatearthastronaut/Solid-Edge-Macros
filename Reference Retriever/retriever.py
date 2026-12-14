@@ -315,10 +315,24 @@ def pages(text):
 
 def tokens(s):
     compact = re.sub(r"\b([io])\.\s*d\.?", r"\1d", s.casefold())
-    return re.findall(r"[a-z0-9]+", compact)
+    # Start a new token at a number regardless of the preceding separator.
+    # Keep the entire number and any suffix together (1, 10 and 1A differ).
+    return re.findall(r"[a-z]+|[0-9]+[a-z]*", compact)
+
+
+def component_matches(wanted, actual):
+    """Compare component tokens after removing the drawing/detail identity."""
+    if any(word[0].isdigit() for word in wanted):
+        # Keep numbers next to the words they qualify. For example, the 1
+        # in CLAMP10_REV1 belongs to the revision, not the clamp.
+        size = len(wanted)
+        return any(actual[i:i+size] == wanted for i in range(len(actual) - size + 1))
+    # Preserve the flexible word search for descriptions such as ID COLLET.
+    return set(wanted) <= set(actual)
 
 
 def bom_rows(body, drawing, component):
+    wanted = tokens(component)
     lines = [s.strip() for s in body.splitlines() if s.strip()]
     headers = [i for i in range(len(lines)) if re.search(r"\bQTY\b", lines[i], re.I)
                and re.search(r"\b(?:NAME|DESCRIPTION)\b", " ".join(lines[i:i+3]), re.I)]
@@ -340,7 +354,7 @@ def bom_rows(body, drawing, component):
             if ref:
                 name = joined[:ref.start()].strip()
             elif (not any(abs(i-h) <= 30 for h in headers)
-                  or not component or not set(tokens(component)) <= set(tokens(name))
+                  or not wanted
                   or re.search(r"\b(?:STD|DWG|MMC)\s*#|[#/]", name, re.I)):
                 continue
             line_evidence = line if not ref else line[:row.start(2)] + joined[:ref.end()]
@@ -354,7 +368,7 @@ def bom_rows(body, drawing, component):
             if not tail:
                 continue
             item, name, line_evidence = tail[2], line[:ref.start()].strip() or tail[1] or "", line
-        if not re.search("[a-z]", name, re.I) or not set(tokens(component)) <= set(tokens(name)):
+        if not re.search("[a-z]", name, re.I) or not component_matches(wanted, tokens(name)):
             continue
         yield dict(item=item, description=name, number=ref["drawing"] if ref else drawing,
                    detail=ref["detail"] if ref else item, line=line_evidence,
@@ -431,7 +445,7 @@ def locate(request):
         raise ValueError("Enter a five-digit design and a component detail such as 7 or 02A.")
     identity = re.compile(r"(?<![a-z0-9])" + n + r"[\s_-]+0*" + str(int(m[1]))
                           + m[2] + r"(?![a-z0-9])", re.I)
-    name = set(tokens(request["description"]))
+    name = tokens(request["description"])
     files, issues = [], []
     folders = request.get("folders") or []
     for requested_folder in dict.fromkeys(folders):
@@ -451,8 +465,8 @@ def locate(request):
             for f in entries:
                 if f.suffix.lower() != ".dft" or not identity.search(f.stem) or not f.is_file():
                     continue
-                remaining = set(tokens(identity.sub(" ", f.stem)))
-                matched = bool(name) and name <= remaining
+                remaining = tokens(identity.sub(" ", f.stem))
+                matched = bool(name) and component_matches(name, remaining)
                 files.append(dict(path=str(f), name=f.name, folder=str(folder), named=matched,
                                   match="Detail + description" if matched else "Detail only - review name"))
         except OSError as exc:
