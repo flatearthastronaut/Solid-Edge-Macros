@@ -381,6 +381,10 @@ def local_pdf(lib, stored):
 
 def inspect_design(lib, skill, request):
     n = request["number"]
+    preferred = (request.get("preferred") or "").casefold()
+    preferred_page = request.get("preferredPage")
+    requested = (request.get("requestedDetail") or "").upper().lstrip("0")
+    part = request.get("componentDrawing") or n
     # Recheck the skill's exclusions even when called with a specific drawing.
     allowed = lib.shortlist(skill.parser().parse_args(["shortlist", "--drawing", n]))
     if not re.fullmatch(r"\d{5}", n) or not allowed["results"]:
@@ -404,12 +408,17 @@ def inspect_design(lib, skill, request):
                 rows = [dict(item="", description=request["component"], number=n, detail="",
                              line="Inspect the PDF and enter the detail shown in its BOM.",
                              basis="Manual review")]
+            # A returned filename is only a comparison key. Verify the actual
+            # part and sheet against the library before suggesting a BOM row.
+            same_sheet = ((not preferred or file.casefold() == preferred)
+                          and (not preferred_page or page == preferred_page))
             for item in rows:
                 item.update(pdf=pdf, file=file, page=page, folders=folders,
-                            sourceSheet=(file.casefold() == request.get("preferred", "").casefold()
-                                       and page == request.get("preferredPage")))
+                            sourceSheet=bool(preferred and same_sheet),
+                            requestedMatch=bool(requested and same_sheet and item["number"] == part
+                                                and item["detail"].upper().lstrip("0") == requested))
                 results.append(item)
-    results.sort(key=lambda r: (not r["sourceSheet"], not r["item"],
+    results.sort(key=lambda r: (not r["requestedMatch"], not r["sourceSheet"], not r["item"],
                                 tokens(r["description"]) != tokens(request["component"]), r["file"].lower(), r["page"]))
     return dict(rows=results)
 

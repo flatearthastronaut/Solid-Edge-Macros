@@ -147,7 +147,8 @@ class RetrievalTests(unittest.TestCase):
                 conn.execute("INSERT INTO designs VALUES(?,?,?,?,?,?,?,?)",
                              (n, "I.D. Collet Chuck", customer, "", "Smith", "", "", jobs))
             body = ("--- PAGE 1 ---\nOther sheet\n--- PAGE 2 ---\n"
-                    "H:\\Jobs\\12346\\Assembly 12346.asm\n2 1 COLLET DWG# 12346-07")
+                    "H:\\Jobs\\12346\\Assembly 12346.asm\n1 1 COLLET HOLDER DWG# 12346-09\n"
+                    "2 1 COLLET DWG# 12346-07\n3 1 COLLET DWG# 12345-11A")
             conn.execute("INSERT INTO pdf_text VALUES(?,?,?,NULL)", ("12345", str(pdf), body))
             conn.execute("INSERT INTO design_features VALUES(?,?,?,?,?,?,?,?,?)",
                          ("12346", "part_piece_grip_diameter", "20 in", 20, "in", str(pdf), 2, "", 0.5))
@@ -168,6 +169,22 @@ class RetrievalTests(unittest.TestCase):
                 selected = rr.run(dict(first, op="inspect", component=result["component"]))["rows"][0]
                 self.assertEqual((selected["sourceSheet"], selected["page"], selected["pdf"]), (True, 2, str(pdf)))
                 self.assertEqual((selected["item"], selected["detail"], selected["folders"]), ("2", "07", [r"H:\Jobs\12346"]))
+                # A Codex result is a hint. Confirm the sheet and part in the
+                # read-only index even when another collet appears first.
+                request = dict(op="inspect", number="12346", component="COLLET",
+                               componentDrawing="12346", requestedDetail="7",
+                               preferred=pdf.name.upper(), preferredPage=2)
+                verified = rr.run(request)["rows"][0]
+                self.assertTrue(verified["requestedMatch"])
+                self.assertEqual(verified["detail"], "07")
+                other = rr.run(dict(request, componentDrawing="12345", requestedDetail="011a"))["rows"][0]
+                self.assertEqual((other["requestedMatch"], other["detail"], other["number"]), (True, "11A", "12345"))
+                for change in (dict(preferredPage=1), dict(preferred="different.pdf"),
+                               dict(requestedDetail="7a"), dict(requestedDetail="17"),
+                               dict(componentDrawing="12345"), dict(component="BODY")):
+                    with self.subTest(change=change):
+                        rows = rr.run(dict(request, **change))["rows"]
+                        self.assertFalse(any(row["requestedMatch"] for row in rows))
                 with self.assertRaises(ValueError):
                     rr.run(dict(op="inspect", number="12347", component="collet"))
 

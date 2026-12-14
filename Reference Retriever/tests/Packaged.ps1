@@ -1,7 +1,7 @@
 param([string]$LiveRequest, [string]$ExpectedSheet, [string]$ExpectedDraft, [switch]$WindowLifecycle)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.1.exe'
+$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.2.exe'
 $workRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '.work'))
 $work = Join-Path $workRoot ([guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)
@@ -17,6 +17,57 @@ function Invoke-Lookup($request) {
     $plain = $serializer.DeserializeObject((ConvertTo-Json $request -Depth 8 -Compress))
     $task = $lookup.GetMethod('Run', $static).Invoke($null, [object[]]@($plain, [Threading.CancellationToken]::None))
     $task.GetAwaiter().GetResult()
+}
+function Test-CodexSearch {
+    # Exercise the actual packaged handoff without launching a chat or sending
+    # any design data. Decode the URL as a protocol handler would.
+    Add-Type -AssemblyName System.Web
+    $type = $assembly.GetType('Hammill.ReferenceRetriever.CodexSearch', $true)
+    $instance = [Reflection.BindingFlags]'NonPublic,Instance'
+    $ctor = $type.GetConstructors($instance)[0]
+    $folder = Join-Path $work 'Search & return #1'
+    $query = 'wedge grip body with air sensing, closest to a 16" O.D.'
+    $request = $type.GetMethod('Request', $static)
+    $plain = $request.Invoke($null, [object[]]@($query, '', '', '', '', '', '', $false))
+    Check ($plain -ceq $query) 'The exact original query must reach Codex.'
+    $query += " & #5 + 25% / $([char]0x2300) with unequal fingers, without coolant"
+    $text = $request.Invoke($null, [object[]]@($query, 'SLIDE', '8', '16', '12345', 'A & B', 'Smith', $true))
+    $job = $ctor.Invoke([object[]]@([string]$folder, [string]$text))
+    $result = $type.GetField('ResultPath', $instance).GetValue($job)
+    $link = [uri]$type.GetField('Link', $instance).GetValue($job)
+    $fields = [Web.HttpUtility]::ParseQueryString($link.Query)
+    Check ($link.Scheme -eq 'codex' -and $link.Host -eq 'threads' -and $link.AbsolutePath -eq '/new') 'Wrong desktop action.'
+    Check ($fields.Count -eq 2 -and $fields['path'] -eq $folder) 'Incorrect search workspace or query parameter injection.'
+    foreach ($fragment in @('$coop-design-search', $query, 'BOM component: SLIDE', 'Grip near (in.): 8',
+        'Chuck O.D. near (in.): 16', 'Design drawing #: 12345', 'Customer or end user: A & B',
+        'Designer: Smith', 'Air sensing required', [IO.Path]::GetFileName($result))) {
+        Check ($fields['prompt'].Contains($fragment)) ('Prompt lost ' + $fragment)
+    }
+    $long = $query * 60
+    $next = $ctor.Invoke([object[]]@([string]$folder, [string]$long))
+    $nextResult = $type.GetField('ResultPath', $instance).GetValue($next)
+    $nextUri = [uri]$type.GetField('Link', $instance).GetValue($next)
+    $nextPrompt = [Web.HttpUtility]::ParseQueryString($nextUri.Query)['prompt']
+    Check ($nextResult -ne $result -and $nextUri.AbsoluteUri.Length -lt 1900) 'Search must use a fresh, bounded link.'
+    Check ($nextPrompt -match 'request-[a-f0-9]{32}\.txt') 'Missing long request file.'
+    Check ([IO.File]::ReadAllText((Join-Path $folder $Matches[0])) -ceq $long) 'Long request was truncated.'
+
+    $read = $type.GetMethod('Read', $static)
+    foreach ($bad in @('{"results":[', '{}', '{"results":[{"drawing":"oops"}]}',
+        '{"results":[{"drawing":"12345","detail":"7.exe"}]}', '{"results":[{"drawing":"12345","assembly":"run.cmd"}]}')) {
+        [IO.File]::WriteAllText($result, $bad)
+        $rejected = $false
+        try { [void]$read.Invoke($null, [object[]]@($result)) } catch { $rejected = $true }
+        Check $rejected 'Invalid Codex response was accepted.'
+    }
+    [IO.File]::WriteAllText($result, '{"results":[{"drawing":"12346","component":"COLLET","componentDrawing":"12345","detail":"07","assembly":"C:\\unknown\\12346-00.pdf","page":2,"reason":"Close size"},{"drawing":"12347"}]}')
+    $hits = $read.Invoke($null, [object[]]@($result))
+    Check ($hits.Length -eq 2 -and $hits[0].number -eq '12346' -and $hits[1].number -eq '12347') 'Lost the Codex ranking.'
+    Check ($hits[0].preferred -eq '12346-00.pdf' -and $hits[0].preferredPage -eq 2 -and $hits[0].evidence -eq 'Close size') 'The sheet hint was lost or a full path was trusted.'
+    Check ($hits[0].component -eq 'COLLET' -and $hits[0].componentDrawing -eq '12345' -and $hits[0].requestedDetail -ceq '07') 'Lost the BOM reference.'
+    [IO.File]::WriteAllText($nextResult, '{"results":[]}')
+    Check ($read.Invoke($null, [object[]]@($nextResult)).Length -eq 0) 'Previous results leaked into a new search.'
+    Write-Output 'PASS packaged Codex prompt, filters, escaping, long request, result isolation, validation and ranking'
 }
 function Start-TestWindow($path) {
     $proc = Start-Process -FilePath $path -PassThru -WindowStyle Hidden
@@ -49,6 +100,7 @@ try {
     $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe))
     $lookup = $assembly.GetType('Hammill.ReferenceRetriever.Lookup', $true)
     $static = [Reflection.BindingFlags]'Static,NonPublic'
+    Test-CodexSearch
     $copy = $lookup.GetMethod('CopyDraft', $static)
     $destination = [IO.Directory]::CreateDirectory((Join-Path $work 'Destination')).FullName
     $source = Join-Path $work '12345-07_ID_COLLET.dft'

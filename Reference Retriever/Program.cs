@@ -9,8 +9,8 @@ using System.Windows.Forms;
 using Hammill.Automation;
 
 [assembly: AssemblyTitle("Reference Retriever")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace Hammill.ReferenceRetriever
 {
@@ -39,10 +39,15 @@ namespace Hammill.ReferenceRetriever
         readonly TextBox evidence = Note(), bomEvidence = Note();
         readonly Label scope = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         readonly Label status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
-        readonly Button search = ActionButton("Search designs"), review = ActionButton("Review selected design"),
+        readonly Button search = ActionButton("Search in Codex"), local = ActionButton("Search index"),
+                        load = ActionButton("Load results…"), stop = ActionButton("Stop waiting"),
+                        review = ActionButton("Review selected design"),
                         open = ActionButton("Open assembly PDF"), find = ActionButton("Find drafts on H:"),
                         browse = ActionButton("Choose source folder…"), copy = ActionButton("Copy draft to…");
-        string wanted = "";
+        readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer { Interval = 1500 };
+        readonly Icon appIcon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
+        CodexSearch pending;
+        const string Instructions = "Search in Codex opens Co-op Design Search with your request. Press Send in Codex. Matches will appear here.";
         string searchStatus, reviewStatus;
         bool initialized, closing;
         CancellationTokenSource operation;
@@ -98,6 +103,7 @@ namespace Hammill.ReferenceRetriever
         internal RetrieverForm()
         {
             Text = "Reference Retriever";
+            Icon = appIcon;
             Font = new Font("Segoe UI", 10);
             AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(1060, 720);
@@ -109,23 +115,23 @@ namespace Hammill.ReferenceRetriever
             tabs.TabPages.Add(searchPage);
             var s = Stack(searchPage);
             var primary = Fields();
-            Field(primary, "Design description or request", query, 49);
-            Field(primary, "BOM component", component, 19);
-            Field(primary, "Grip near (in.)", grip, 14);
-            Field(primary, "Chuck O.D. near (in.)", outside, 18);
+            query.MaxLength = 8000;
+            Field(primary, "What are you looking for?", query, 74);
+            Field(primary, "BOM component (optional)", component, 26);
             Add(s, primary, SizeType.Absolute, 62);
             var filters = Fields();
-            Field(filters, "Design drawing #", drawing, 24);
-            Field(filters, "Customer or end user", customer, 38);
-            Field(filters, "Designer", designer, 38);
+            Field(filters, "Design drawing #", drawing, 17);
+            Field(filters, "Customer or end user", customer, 25);
+            Field(filters, "Designer", designer, 23);
+            Field(filters, "Grip near (in.)", grip, 15);
+            Field(filters, "Chuck O.D. near (in.)", outside, 20);
             Add(s, filters, SizeType.Absolute, 62);
             var searchBar = Bar();
-            searchBar.Controls.Add(search);
-            searchBar.Controls.Add(air);
+            stop.Visible = false;
+            searchBar.Controls.AddRange(new Control[] { search, local, load, stop, air });
             Add(s, searchBar, SizeType.Absolute, 46);
             Add(s, scope, SizeType.Absolute, 30);
-            Columns(designs, new[] { "Drawing", "Design description", "Customer / end user", "Indexed grip (in.)", "Δ in.", "Air sensing", "BOM detail" },
-                    new[] { 80, 310, 175, 315, 75, 0, 0 });
+            CodexColumns();
             Add(s, designs, SizeType.Percent, 100);
             Add(s, evidence, SizeType.Absolute, 95);
             var reviewBar = Bar();
@@ -150,9 +156,18 @@ namespace Hammill.ReferenceRetriever
             copyBar.Controls.Add(copy);
             Add(r, copyBar, SizeType.Absolute, 47);
 
-            scope.Text = "Try “wedge grip body with air sensing, closest to a 16″ O.D.”";
-            status.Text = "Design Search uses the indexed Jobs spreadsheet and assembly drawings.";
-            search.Click += (a,b) => Start(Search);
+            scope.Text = Instructions;
+            status.Text = "Use Search index for a quick local lookup by drawing number or description.";
+            search.Click += (a,b) => SearchInCodex();
+            local.Click += (a,b) => Start(SearchIndex);
+            load.Click += (a,b) => LoadResults();
+            stop.Click += (a,b) =>
+            {
+                StopWaiting();
+                scope.Text = Instructions;
+                status.Text = "Stopped waiting. Your Codex chat stays open. Use Load results to review its matches later.";
+            };
+            poll.Tick += (a,b) => CheckResults();
             review.Click += (a,b) => Start(Inspect);
             designs.DoubleClick += (a,b) => { if (review.Enabled) Start(Inspect); };
             designs.SelectedIndexChanged += (a,b) =>
@@ -268,21 +283,100 @@ namespace Hammill.ReferenceRetriever
         }
         void ClearResults()
         {
+            StopWaiting();
             designs.Items.Clear();
             tabs.TabPages.Remove(reviewPage);
-            scope.Text = "";
+            scope.Text = Instructions;
             evidence.Clear();
-            status.Text = "Search to apply these criteria.";
+            status.Text = "Press Enter to search in Codex. Use Search index for a local lookup.";
+            UpdateActions();
         }
-        async Task Search(CancellationToken token)
+        void CodexColumns()
+        {
+            designs.Columns.Clear();
+            Columns(designs, new[] { "Drawing", "BOM component", "Part / detail", "Assembly PDF", "Page", "Why it matches" },
+                    new[] { 80, 165, 115, 240, 50, 320 });
+        }
+        void StopWaiting()
+        {
+            poll.Stop();
+            pending = null;
+            stop.Visible = false;
+            search.Enabled = true;
+        }
+        void SearchInCodex()
+        {
+            try
+            {
+                string request = CodexSearch.Request(query.Text, component.Text, grip.Text, outside.Text,
+                                                     drawing.Text, customer.Text, designer.Text, air.Checked);
+                var next = new CodexSearch(CodexSearch.Workspace, request);
+                next.Open();
+                WaitForResults(next);
+            }
+            catch (Exception ex) { Error(ex); }
+        }
+        void WaitForResults(CodexSearch next)
         {
             ClearResults();
+            CodexColumns();
+            pending = next;
+            search.Enabled = false;
+            stop.Visible = true;
+            scope.Text = "Press Send in Codex. Leave Reference Retriever open to receive the results.";
+            status.Text = "Waiting for Codex   ·   " + Path.GetFileName(next.ResultPath);
+            poll.Start();
+        }
+        void CheckResults()
+        {
+            if (pending == null || !File.Exists(pending.ResultPath)) return;
+            try { ShowResults(CodexSearch.Read(pending.ResultPath), component.Text.Trim()); }
+            catch (Exception ex)
+            {
+                // The file can be partially written or still held open by Codex.
+                // Keep waiting so an updated file works in the same chat.
+                status.Text = "Waiting for complete Codex results. " + ex.Message;
+            }
+        }
+        void LoadResults()
+        {
+            using (var dialog = new OpenFileDialog { Title = "Load Reference Retriever results",
+                InitialDirectory = CodexSearch.Workspace, Filter = "Codex matches|matches-*.json|JSON files|*.json" })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try { ShowResults(CodexSearch.Read(dialog.FileName), ""); }
+                catch (Exception ex) { Error(ex); }
+            }
+        }
+        void ShowResults(Design[] matches, string fallbackComponent)
+        {
+            ClearResults();
+            CodexColumns();
+            foreach (var d in matches)
+            {
+                if (d.component == "") d.component = fallbackComponent;
+                string part = d.componentDrawing;
+                if (d.requestedDetail != "") part = (part == "" ? d.number : part) + "-" + d.requestedDetail;
+                Row(designs, d, d.number, d.component, part, d.preferred,
+                    d.preferredPage > 0 ? d.preferredPage.ToString() : "", d.evidence);
+            }
+            scope.Text = "Co-op Design Search   ·   Results in Codex ranking order. Select a match to check the indexed assembly.";
+            if (matches.Length > 0) designs.Items[0].Selected = true;
+            else evidence.Text = "Codex returned no matches. See the search report in Codex for details.";
+            searchStatus = status.Text = String.Format("Codex returned {0} candidate(s).", matches.Length);
+        }
+        async Task SearchIndex(CancellationToken token)
+        {
+            ClearResults();
+            designs.Columns.Clear();
+            Columns(designs, new[] { "Drawing", "Design description", "Customer / end user", "Indexed grip (in.)", "Δ in.", "Air sensing", "BOM detail" },
+                    new[] { 80, 310, 175, 315, 75, 0, 0 });
             status.Text = "Co-op Design Search is checking indexed Jobs and assembly evidence…";
             var result = await Lookup.Run(new { op = "search", query = query.Text, component = component.Text,
                 grip = grip.Text, outside = outside.Text, air = air.Checked, drawing = drawing.Text,
                 customer = customer.Text, designer = designer.Text, doctor = !initialized }, token);
             initialized = true;
-            wanted = result.component;
+            string wanted = result.component;
             string dimension = result.outside ? "chuck O.D." : "grip";
             scope.Text = result.scope + (wanted == "" ? "" : "   ·   BOM: " + wanted)
                 + (result.air ? "   ·   Air sensing" : "")
@@ -297,6 +391,7 @@ namespace Hammill.ReferenceRetriever
                 designs.Columns[6].Width = result.air && wanted != "" ? 110 : 0;
                 foreach (var d in result.designs)
                 {
+                    d.component = wanted;
                     string party = String.IsNullOrWhiteSpace(d.endUser) || d.endUser == d.customer
                         ? d.customer : (d.customer + " / " + d.endUser).Trim(' ', '/');
                     Row(designs, d, d.number, d.description, party,
@@ -319,7 +414,8 @@ namespace Hammill.ReferenceRetriever
             var d = Selected<Design>(designs);
             if (d == null) return;
             status.Text = "Reading assembly BOM and job paths for " + d.number + "…";
-            var result = await Lookup.Run(new { op = "inspect", d.number, component = wanted, d.preferred, d.preferredPage }, token);
+            var result = await Lookup.Run(new { op = "inspect", d.number, d.component, d.preferred, d.preferredPage,
+                                                d.requestedDetail, d.componentDrawing }, token);
             bom.Items.Clear();
             SelectBom();
             if (!tabs.TabPages.Contains(reviewPage)) tabs.TabPages.Add(reviewPage);
@@ -329,8 +425,10 @@ namespace Hammill.ReferenceRetriever
                 Row(bom, row, row.file, row.page.ToString(), row.item, row.description,
                     row.detail == "" ? "" : row.number + "-" + row.detail,
                     (row.sourceSheet ? "Search source · " : "") + row.basis);
-            if (bom.Items.Count > 0) bom.Items[0].Selected = true;
+            bool needsCheck = d.requestedDetail != null && (result.rows.Length == 0 || !result.rows[0].requestedMatch);
+            if (bom.Items.Count > 0 && !needsCheck) bom.Items[0].Selected = true;
             status.Text = bom.Items.Count == 0 ? "No indexed assembly text for this design. Select another design."
+                : needsCheck ? "No verified BOM match for the Codex suggestion. Select a row and check the assembly PDF."
                 : "Check the dimensions and BOM on the assembly PDF, then find the selected detail.";
         }
         async Task Locate(string overrideFolder, CancellationToken token)
@@ -352,7 +450,12 @@ namespace Hammill.ReferenceRetriever
         }
         protected override void Dispose(bool disposing)
         {
-            if (disposing && !tabs.TabPages.Contains(reviewPage)) reviewPage.Dispose();
+            if (disposing)
+            {
+                poll.Dispose();
+                if (appIcon != null) appIcon.Dispose();
+                if (!tabs.TabPages.Contains(reviewPage)) reviewPage.Dispose();
+            }
             base.Dispose(disposing);
         }
     }
