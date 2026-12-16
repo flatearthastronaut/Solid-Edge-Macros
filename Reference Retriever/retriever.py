@@ -6,6 +6,7 @@ import math
 import os
 import re
 import sys
+from datetime import date, timedelta
 from pathlib import Path, PureWindowsPath
 from typing import NamedTuple
 
@@ -208,8 +209,37 @@ def air_layout(lib, record, criteria):
 
 
 def rank(design):
+    # Review flags and an explicit nearest-size request take priority.
+    # Stable sorting retains the newest-first order for equivalent matches.
     return (design.get("air") == "Review", design.get("detail") == "Review BOM",
             design["distance"] if design["distance"] is not None else math.inf)
+
+
+def release_date(job):
+    """The Jobs snapshot stores Excel dates. An order date is not a release."""
+    value = job.get("DateReleased")
+    if isinstance(value, (int, float)) and 20000 < value < 90000:
+        return (date(1899, 12, 30) + timedelta(days=int(value))).isoformat()
+    return None
+
+
+def active_job(job):
+    return str(job.get("Status") or "").strip().casefold() not in {"cancelled", "canceled", "not used"}
+
+
+def first_releases(lib, designs):
+    # A matching spreadsheet description can occur only on a replacement
+    # order. Retrieve all job rows for just the shortlisted design numbers
+    # so a later match cannot advance the underlying drawing in the list.
+    numbers = list(designs)
+    for offset in range(0, len(numbers), 400):
+        batch = numbers[offset:offset+400]
+        placeholders = ",".join("?" for _ in batch)
+        for row in lib.conn.execute("SELECT dwg_no, metadata_json FROM designs "
+                                    f"WHERE dwg_no IN ({placeholders})", batch):
+            jobs = json.loads(row["metadata_json"])
+            dates = (release_date(j) for j in jobs if active_job(j))
+            designs[row["dwg_no"]]["firstRelease"] = min(filter(None, dates), default=None)
 
 
 def search_designs(lib, skill, request):
@@ -218,7 +248,10 @@ def search_designs(lib, skill, request):
     shortlist = lib.shortlist(skill.parser().parse_args(filters.args))
     designs = {}
     for entry in shortlist["results"]:
-        job = entry["matching_jobs"][0]
+        eligible = [job for job in entry["matching_jobs"] if active_job(job)]
+        if not eligible:
+            continue
+        job = min(eligible, key=lambda j: release_date(j) or "9999-12-31")
         number = entry["dwg_no"]
         designs[number] = dict(number=number, description=job.get("Description") or "",
                                customer=job.get("Customer") or "", endUser=job.get("EndUser") or "",
@@ -256,7 +289,9 @@ def search_designs(lib, skill, request):
                 if name in corrections:
                     items = [dict(corrections[name], feature_name=name)]
                 diameter_for(designs[n], items, filters)
-    return dict(designs=sorted(designs.values(), key=rank), component=filters.component,
+    first_releases(lib, designs)
+    recent = sorted(designs.values(), key=lambda d: (d.get("firstRelease") or "", d["number"]), reverse=True)
+    return dict(designs=sorted(recent, key=rank), component=filters.component,
                 air=filters.air, outside=bool(filters.outside), shortlisted=shortlist["total_candidates"],
                 scope=", ".join(str(v) for v in shortlist["spreadsheet_filters"].values())
                       or request.get("drawing") or "all jobs",
@@ -315,13 +350,24 @@ def pages(text):
 
 def tokens(s):
     compact = re.sub(r"\b([io])\.\s*d\.?", r"\1d", s.casefold())
+    # Use the same component vocabulary in assembly BOMs and filenames.
+    # On the drawings, LOCATING PIN, DMD and DIAMOND PIN name the same part.
+    compact = re.sub(r"\(\s*optional\s*\)", " ", compact)
     # Start a new token at a number regardless of the preceding separator.
     # Keep the entire number and any suffix together (1, 10 and 1A differ).
-    return re.findall(r"[a-z]+|[0-9]+[a-z]*", compact)
+    words = ["diamond" if w == "dmd" else w for w in re.findall(r"[a-z]+|[0-9]+[a-z]*", compact)]
+    if "diamond" in words and "pin" in words:
+        words = [w for w in words if w != "locating"]
+    return words
 
 
 def component_matches(wanted, actual):
     """Compare component tokens after removing the drawing/detail identity."""
+    if {"diamond", "pin"} <= set(wanted):
+        # The same assembly may list both a pin and a riser or shim for it.
+        accessories = {"riser", "shim", "holder"}
+        if accessories.intersection(wanted) != accessories.intersection(actual):
+            return False
     if any(word[0].isdigit() for word in wanted):
         # Keep numbers next to the words they qualify. For example, the 1
         # in CLAMP10_REV1 belongs to the revision, not the clamp.
@@ -434,6 +480,18 @@ def inspect_design(lib, skill, request):
                 results.append(item)
     results.sort(key=lambda r: (not r["requestedMatch"], not r["sourceSheet"], not r["item"],
                                 tokens(r["description"]) != tokens(request["component"]), r["file"].lower(), r["page"]))
+    if part != n and any(r["requestedMatch"] for r in results):
+        # A new assembly can reuse an earlier design's detail. Only follow
+        # the cross-reference after confirming both numbers in its BOM.
+        # Look up the original job's indexed stamps, never a supplied path.
+        source = lib.shortlist(skill.parser().parse_args(["shortlist", "--drawing", part]))
+        if any(s["dwg_no"] == part for s in source["results"]):
+            originals = []
+            for sheet in lib.conn.execute("SELECT text FROM pdf_text WHERE dwg_no=?", (part,)):
+                originals.extend(job_folders(sheet["text"] or "", part))
+            for row in results:
+                if row["requestedMatch"]:
+                    row["folders"] = list(dict.fromkeys(originals + row["folders"]))
     return dict(rows=results)
 
 

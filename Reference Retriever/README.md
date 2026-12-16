@@ -1,6 +1,6 @@
 # Reference Retriever
 
-Close any older running version and open **Compiled Executables\Reference Retriever v1.3.exe**. Look for the golden retriever carrying a blue drawing.
+Close any older running version and open **Compiled Executables\Reference Retriever v1.4.exe**. Look for the golden retriever carrying a blue drawing.
 
 ## Retrieve a component drawing
 
@@ -12,6 +12,8 @@ Close any older running version and open **Compiled Executables\Reference Retrie
 
 ## Codex and local searches
 
+For component references, Codex checks chuck assembly BOMs unless you specify another design type. It starts with the newest original Jobs assembly release and works backward. Once the requested number of distinct designs is verified, it saves the matches for Reference Retriever before finishing the report. Reused parts keep their own drawing numbers. To rank by another criterion, include it in the request.
+
 **Search in Codex** uses the [desktop link](https://learn.chatgpt.com/docs/app/commands) to open a new chat. The prompt names the Co-op Design Search skill, includes your wording and any filled fields, and tells Codex where to save the results. Keep the return instructions in the prompt. You can answer follow-up questions in that chat.
 
 Each search has its own matches file in the **Reference Retriever Searches** folder under **Documents\Codex**. If Documents is unavailable or uses a UNC path, the program uses the same subfolder under local application data. Requests too long for a desktop link are saved as UTF-8 text in the same folder and referenced in the prompt. These files remain available after the window closes.
@@ -20,8 +22,12 @@ Editing the criteria, starting another search or clicking **Stop waiting** stops
 
 **Search index** runs the local helper directly. Use this for a quick drawing-number lookup or for the existing description, customer, designer, grip, outside diameter and air-sensing filters. Only this shortcut uses the built-in phrase rules.
 
+The local **First release** column shows the earliest available release for each drawing across the indexed Jobs rows, excluding cancelled and unused entries. It is an estimate for the whole design. Verified evidence and any requested nearest diameter take priority, then newer releases sort first, with unknown dates last within that group. Loading a saved search keeps its original order.
+
 ## Checking the source
 
+- **DMD** means **diamond**. The matcher recognizes **DMD PIN**, **LOCATING PIN, DMD** and **DIAMOND PIN** across BOMs and filenames. The parenthesized word **(OPTIONAL)** stays visible in the BOM and is optional in filenames.
+- When the selected BOM entry confirms a requested component from a different drawing number, Retriever also checks that drawing's indexed source folders for the draft. It uses the original component number and detail even when the assembly balloon has another number.
 - On review, the program checks the design against the configured index and its exclusions. It looks up the assembly and stamped CAD folder using the library. A matching PDF, page, part and detail take priority. If a Codex suggestion cannot be verified, select a BOM row and check the assembly manually. A BOM's explicit component drawing/detail takes priority over its balloon number. Only **Copy draft to…** copies a CAD file.
 - Both H: and its full share, `\\NU-COOP-GIBBS\new-coop\CO-OP-TOOl\solid_edge`, lead to the same job. Historical stamps with the recognizable `Coop\cad files` path are also supported. The Design Search staging folder printed on some assembly drafts is skipped. If the mapped drive is unavailable, the program tries the same folder on the full share.
 - A request for detail 7 matches `12345-07_ID_COLLET.dft` and `12345-7 ID collet.dft`. Detail 17 and detail 7A have their own identities. The filename list distinguishes matches on both detail and description from detail-only matches. All alternatives stay visible for selection. Lookups read the immediate source directory.

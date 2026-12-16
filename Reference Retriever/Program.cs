@@ -9,8 +9,8 @@ using System.Windows.Forms;
 using Hammill.Automation;
 
 [assembly: AssemblyTitle("Reference Retriever")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 
 namespace Hammill.ReferenceRetriever
 {
@@ -369,8 +369,8 @@ namespace Hammill.ReferenceRetriever
         {
             ClearResults();
             designs.Columns.Clear();
-            Columns(designs, new[] { "Drawing", "Design description", "Customer / end user", "Indexed grip (in.)", "Δ in.", "Air sensing", "BOM detail" },
-                    new[] { 80, 310, 175, 315, 75, 0, 0 });
+            Columns(designs, new[] { "Drawing", "Design description", "Customer / end user", "Indexed grip (in.)", "Δ in.", "Air sensing", "BOM detail", "First release" },
+                    new[] { 80, 310, 175, 205, 75, 0, 0, 108 });
             status.Text = "Co-op Design Search is checking indexed Jobs and assembly evidence…";
             var result = await Lookup.Run(new { op = "search", query = query.Text, component = component.Text,
                 grip = grip.Text, outside = outside.Text, air = air.Checked, drawing = drawing.Text,
@@ -384,9 +384,9 @@ namespace Hammill.ReferenceRetriever
             designs.BeginUpdate();
             try
             {
-                designs.Columns[1].Width = result.air ? 245 : 310;
+                designs.Columns[1].Width = result.air ? 200 : 310;
                 designs.Columns[3].Text = result.outside ? "Chuck O.D. (in.)" : "Indexed grip (in.)";
-                designs.Columns[3].Width = result.air ? 175 : 315;
+                designs.Columns[3].Width = result.air ? 135 : 205;
                 designs.Columns[5].Width = result.air ? 95 : 0;
                 designs.Columns[6].Width = result.air && wanted != "" ? 110 : 0;
                 foreach (var d in result.designs)
@@ -396,7 +396,7 @@ namespace Hammill.ReferenceRetriever
                         ? d.customer : (d.customer + " / " + d.endUser).Trim(' ', '/');
                     Row(designs, d, d.number, d.description, party,
                         result.target != "" && d.size == "" ? "Unknown" : d.size,
-                        d.distance.HasValue ? d.distance.Value.ToString("0.####") : "", d.air, d.detail);
+                        d.distance.HasValue ? d.distance.Value.ToString("0.####") : "", d.air, d.detail, d.firstRelease ?? "Unknown");
                 }
             }
             finally { designs.EndUpdate(); }

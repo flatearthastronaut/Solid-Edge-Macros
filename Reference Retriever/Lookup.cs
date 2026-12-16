@@ -13,7 +13,7 @@ namespace Hammill.ReferenceRetriever
     internal class Design
     {
         public string number, description, customer, endUser, size, air, detail, evidence, preferred;
-        public string component, componentDrawing, requestedDetail;
+        public string component, componentDrawing, requestedDetail, firstRelease;
         public int preferredPage;
         public double? distance;
     }

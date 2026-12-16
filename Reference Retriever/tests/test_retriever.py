@@ -5,7 +5,7 @@ import sys
 import shutil
 import unittest
 import uuid
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -128,6 +128,19 @@ class RetrievalTests(unittest.TestCase):
                                                description=requested, folders=[str(folder)]))
                         self.assertEqual([f["named"] for f in found["files"]], [True] * 3)
 
+    def test_diamond_pin_description_variants(self):
+        with workspace() as folder:
+            for name in ("DMD PIN", "DIAMOND PIN", "LOCATING PIN, DMD", "LOCATING PIN, ROUND"):
+                (folder / f"21613-007_{name}.dft").touch()
+            for description in ("DMD PIN (OPTIONAL)", "LOCATING PIN, DMD", "diamond pin"):
+                found = rr.locate(dict(number="21613", detail="7", description=description,
+                                       folders=[str(folder)]))["files"]
+                self.assertEqual([f["named"] for f in found], [True, True, True, False])
+            rows = rr.bom_rows("11 1 LOCATING PIN, DMD DWG #21613-007\n"
+                               "12 1 LOCATING PIN, ROUND DWG #21613-008", "21820", "diamond pin")
+            self.assertEqual([(r["item"], r["number"], r["detail"]) for r in rows], [("11", "21613", "007")])
+            self.assertFalse(rr.component_matches(rr.tokens("diamond pin"), rr.tokens("DMD PIN RISER")))
+
     def test_numbered_components_preserve_identity(self):
         with workspace() as folder:
             for name in ("clamp1", "clamp10", "clamp1A", "clamp2", "clamp10_rev1", "clamp_11"):
@@ -160,6 +173,35 @@ class RetrievalTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rr.locate(dict(query, detail="00"))
 
+    def test_original_release_controls_recency_even_on_a_later_job_match(self):
+        with workspace() as root:
+            db = root / "releases.sqlite"
+            with closing(sqlite3.connect(db)) as conn, conn:
+                conn.executescript("""
+                    CREATE TABLE designs(dwg_no,description,customer,end_user,designer,machine_used,notes,metadata_json);
+                    CREATE TABLE files(dwg_no,path,file_kind,size,mtime_ns);
+                    CREATE TABLE pdf_text(dwg_no,path,text,extraction_error);
+                    CREATE TABLE design_features(dwg_no,feature_name,value_text,value_number,units,
+                                                 source_path,source_page,source_excerpt,confidence);
+                """)
+                for n, jobs in {
+                    "12222": [dict(Description="Chuck", DateReleased=44200),
+                              dict(Description="Diamond pin", DateReleased=46000)],
+                    "11111": [dict(Description="Diamond pin", Status="Cancelled", DateReleased=42000),
+                              dict(Description="Diamond pin", DateReleased=45500)],
+                    "13333": [dict(Description="Diamond pin", DateStarted=46100)],
+                    "14444": [dict(Description="Diamond pin", Status="Not Used", DateReleased=46100)],
+                }.items():
+                    conn.execute("INSERT INTO designs VALUES(?,?,?,?,?,?,?,?)",
+                                 (n, "Diamond pin", "Test", "", "", "", "", json.dumps(jobs)))
+            config = root / "config.json"
+            config.write_text(json.dumps(dict(database_path=str(db), library_root=str(root))))
+            with patch.dict(os.environ, COOP_DESIGN_SEARCH_CONFIG=str(config)):
+                result = rr.run(dict(op="search", query="diamond pin"))["designs"]
+            self.assertEqual([d["number"] for d in result], ["11111", "12222", "13333"])
+            self.assertEqual(result[1]["firstRelease"], "2021-01-04")
+            self.assertIsNone(result[2]["firstRelease"])
+
     def test_index_to_component(self):
         # Exercise the installed skill, its read-only SQLite schema, job-row
         # exclusions and reviewed overrides without touching production data.
@@ -184,6 +226,8 @@ class RetrievalTests(unittest.TestCase):
                     "H:\\Jobs\\12346\\Assembly 12346.asm\n1 1 COLLET HOLDER DWG# 12346-09\n"
                     "2 1 COLLET DWG# 12346-07\n3 1 COLLET DWG# 12345-11A")
             conn.execute("INSERT INTO pdf_text VALUES(?,?,?,NULL)", ("12345", str(pdf), body))
+            conn.execute("INSERT INTO pdf_text VALUES(?,?,?,NULL)",
+                         ("12345", str(root / "12345-00.pdf"), r"H:\Jobs\12345\12345.asm"))
             conn.execute("INSERT INTO design_features VALUES(?,?,?,?,?,?,?,?,?)",
                          ("12346", "part_piece_grip_diameter", "20 in", 20, "in", str(pdf), 2, "", 0.5))
             conn.commit()
@@ -213,12 +257,14 @@ class RetrievalTests(unittest.TestCase):
                 self.assertEqual(verified["detail"], "07")
                 other = rr.run(dict(request, componentDrawing="12345", requestedDetail="011a"))["rows"][0]
                 self.assertEqual((other["requestedMatch"], other["detail"], other["number"]), (True, "11A", "12345"))
+                self.assertEqual(other["folders"], [r"H:\Jobs\12345", r"H:\Jobs\12346"])
                 for change in (dict(preferredPage=1), dict(preferred="different.pdf"),
                                dict(requestedDetail="7a"), dict(requestedDetail="17"),
                                dict(componentDrawing="12345"), dict(component="BODY")):
                     with self.subTest(change=change):
                         rows = rr.run(dict(request, **change))["rows"]
                         self.assertFalse(any(row["requestedMatch"] for row in rows))
+                        self.assertFalse(any(r"H:\Jobs\12345" in row["folders"] for row in rows))
                 with self.assertRaises(ValueError):
                     rr.run(dict(op="inspect", number="12347", component="collet"))
 

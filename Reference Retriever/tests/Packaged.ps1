@@ -1,7 +1,7 @@
 param([string]$LiveRequest, [string]$ExpectedSheet, [string]$ExpectedDraft, [switch]$WindowLifecycle)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.3.exe'
+$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.4.exe'
 $workRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '.work'))
 $work = Join-Path $workRoot ([guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)
@@ -38,7 +38,8 @@ function Test-CodexSearch {
     $fields = [Web.HttpUtility]::ParseQueryString($link.Query)
     Check ($link.Scheme -eq 'codex' -and $link.Host -eq 'threads' -and $link.AbsolutePath -eq '/new') 'Wrong desktop action.'
     Check ($fields.Count -eq 2 -and $fields['path'] -eq $folder) 'Incorrect search workspace or query parameter injection.'
-    foreach ($fragment in @('$coop-design-search', $query, 'BOM component: SLIDE', 'Grip near (in.): 8',
+    foreach ($fragment in @('$coop-design-search', 'newest original Jobs assembly release', 'check chuck BOMs',
+        'DMD means diamond', 'Stop at the requested count', 'Immediately save', $query, 'BOM component: SLIDE', 'Grip near (in.): 8',
         'Chuck O.D. near (in.): 16', 'Design drawing #: 12345', 'Customer or end user: A & B',
         'Designer: Smith', 'Air sensing required', [IO.Path]::GetFileName($result))) {
         Check ($fields['prompt'].Contains($fragment)) ('Prompt lost ' + $fragment)
@@ -48,6 +49,7 @@ function Test-CodexSearch {
     $nextResult = $type.GetField('ResultPath', $instance).GetValue($next)
     $nextUri = [uri]$type.GetField('Link', $instance).GetValue($next)
     $nextPrompt = [Web.HttpUtility]::ParseQueryString($nextUri.Query)['prompt']
+    Check ($nextPrompt.Contains('newest original Jobs assembly release')) 'Long request lost the default ranking.'
     Check ($nextResult -ne $result -and $nextUri.AbsoluteUri.Length -lt 1900) 'Search must use a fresh, bounded link.'
     Check ($nextPrompt -match 'request-[a-f0-9]{32}\.txt') 'Missing long request file.'
     Check ([IO.File]::ReadAllText((Join-Path $folder $Matches[0])) -ceq $long) 'Long request was truncated.'

@@ -55,11 +55,14 @@ namespace Hammill.ReferenceRetriever
             string name = "matches-" + id + ".json";
             ResultPath = Path.Combine(folder, name);
             const string skill = "Use $coop-design-search for this request.\n\n";
-            string reply = "\n\nKeep originals read-only. Along with the usual report, save " + name
-                + " in this workspace for Reference Retriever. Use UTF-8 JSON {\"results\":[]}, best matches first, empty if none."
+            string reply = "\n\nStart with the newest original Jobs assembly release and work backward unless I specify another ranking."
+                + " For a component, check chuck BOMs (or the requested assembly type) one design at a time. DMD means diamond."
+                + " Count each verified design once. Stop at the requested count. Keep the actual part number for reused parts."
+                + " Immediately save " + name
+                + " in this workspace for Reference Retriever. Use UTF-8 JSON {\"results\":[]} in ranked order, empty if none."
                 + " Each match needs drawing (five-digit design number). Include component (BOM name), componentDrawing "
-                + "(five digits), detail (suffix only), assembly (PDF filename), page (1-based integer) and reason (brief evidence)"
-                + " when known. Use strings except for page.";
+                + "(five digits), detail (suffix only), assembly (PDF filename), page (1-based integer) and reason (release date or unknown, brief evidence)"
+                + " when known. Use strings except for page. Leave draft lookup to Retriever. Finish the report afterward.";
             Link = DesktopLink(folder, skill + request + reply);
             // Some Windows protocol handlers truncate long URLs. Keep the skill
             // explicit in the composer and preserve the entire request as UTF-8.
