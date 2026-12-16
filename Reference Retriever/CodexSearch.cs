@@ -88,7 +88,8 @@ namespace Hammill.ReferenceRetriever
                 + " Set requestedCount to the requested component count even if fewer qualify, else null."
                 + " Rank results (empty if none) with drawing (5 digits), component (BOM), componentDrawing (5 digits),"
                 + " detail (suffix), assembly (PDF filename), page (1-based), reason (release date and evidence)."
-                + " Use strings except page and requestedCount. Retriever handles lookup and folder picker. Then finish the report.";
+                + " Use strings except page and requestedCount. Retriever handles lookup, previews and folder picker."
+                + " Skip the PDF report unless I request one. Summarize matches briefly in chat.";
             Link = DesktopLink(folder, skill + request + reply);
             // Some Windows protocol handlers truncate long URLs. Keep the skill
             // explicit in the composer and preserve the entire request as UTF-8.

@@ -45,6 +45,9 @@ namespace Hammill.ReferenceRetriever
     {
         internal readonly List<string> Notes = new List<string>();
         internal readonly List<string> Sources = new List<string>();
+        // Key captions by the resolved path, not the original row index. An
+        // earlier design may have been skipped, or reuse the very same draft.
+        internal readonly Dictionary<string, string> Captions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         // Resolve the whole selection before asking for a destination. This
         // also lets us catch two different jobs claiming the same filename
@@ -71,7 +74,10 @@ namespace Hammill.ReferenceRetriever
                         d.preferredPage, d.requestedDetail, d.componentDrawing }, cancel);
                     if (result.files.Length != 1 || !result.files[0].named)
                         throw new InvalidOperationException("Review the draft filename.");
-                    sources.Add(result.files[0].path);
+                    string path = result.files[0].path;
+                    sources.Add(path);
+                    if (!batch.Captions.ContainsKey(path))
+                        batch.Captions[path] = "Assembly " + d.number + "   ·   " + (d.evidence ?? d.description);
                 }
                 catch (InvalidOperationException ex)
                 {
@@ -96,6 +102,16 @@ namespace Hammill.ReferenceRetriever
                     if (group.Count() > 1) Notes.Add(group.Key + " is shared by several results and is included once.");
                 }
             }
+        }
+
+        // Apply checkboxes only after the destination is confirmed. Keep
+        // exactly the resolved paths in their original order, never UI text.
+        internal void KeepChecked(bool[] selected)
+        {
+            if (selected.Length != Sources.Count || !selected.Any(x => x))
+                throw new InvalidOperationException("Select at least one draft to copy.");
+            for (int i = selected.Length - 1; i >= 0; --i)
+                if (!selected[i]) Sources.RemoveAt(i);
         }
 
         internal int CopyTo(string folder, CancellationToken cancel)

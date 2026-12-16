@@ -1,7 +1,7 @@
 param([string]$LiveRequest, [string]$ExpectedSheet, [string]$ExpectedDraft, [switch]$WindowLifecycle)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.7.exe'
+$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.8.exe'
 $workRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '.work'))
 $work = Join-Path $workRoot ([guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)
@@ -39,7 +39,7 @@ function Test-CodexSearch {
     Check ($link.Scheme -eq 'codex' -and $link.Host -eq 'threads' -and $link.AbsolutePath -eq '/new') 'Wrong desktop action.'
     Check ($fields.Count -eq 2 -and $fields['path'] -eq $folder) 'Incorrect search workspace or query parameter injection.'
     foreach ($fragment in @('$coop-design-search', 'newest original Jobs assembly release', 'check chuck BOMs',
-        'DMD means diamond', 'Stop at the requested count', 'Immediately save', 'requestedCount', 'folder picker',
+        'DMD means diamond', 'Stop at the requested count', 'Immediately save', 'requestedCount', 'previews and folder picker', 'Skip the PDF report',
         $query, 'BOM component: SLIDE', 'Grip near (in.): 8',
         'Chuck O.D. near (in.): 16', 'Design drawing #: 12345', 'Customer or end user: A & B',
         'Designer: Smith', 'Air sensing required', [IO.Path]::GetFileName($result))) {
@@ -157,7 +157,74 @@ function Test-DraftBatch {
         catch { $stopped = $_.Exception.GetBaseException() -is [OperationCanceledException] }
         Check $stopped 'The batch ignored cancellation.'
     } finally { $cancel.Dispose() }
-    Write-Output 'PASS packaged three-draft copy, reuse, conflicting filenames, protected destination and cancellation'
+    # Apply the same final checkboxes as the preview dialog, after deduplication.
+    $preview = [Activator]::CreateInstance($type, $true)
+    $add.Invoke($preview, (,$inputs))
+    $keep = $type.GetMethod('KeepChecked',$instance)
+    foreach ($invalid in @(@($true,$false),@($false,$false,$false))) {
+        $refused = $false
+        try { $keep.Invoke($preview,(,[bool[]]$invalid)) }
+        catch { $refused = $_.Exception.GetBaseException() -is [InvalidOperationException] }
+        Check $refused 'Invalid or empty preview selection was accepted.'
+    }
+    $keep.Invoke($preview,(,[bool[]]@($true,$false,$true)))
+    $subset = [IO.Directory]::CreateDirectory((Join-Path $work 'Checked drafts')).FullName
+    $copied = $publish.Invoke($preview, [object[]]@($subset, [Threading.CancellationToken]::None))
+    Check ($copied -eq 2 -and !(Test-Path -LiteralPath (Join-Path $subset $parts[1]))) 'Unchecked draft was copied.'
+    foreach ($i in 0,2) {
+        Check ([IO.File]::ReadAllText((Join-Path $subset $parts[$i])) -eq "Draft contents $i") 'Incorrect checked file contents.'
+    }
+    Write-Output 'PASS packaged three-draft copy, preview subset, reuse, conflicting filenames, protected destination and cancellation'
+}
+function Test-PreviewWindow {
+    # Exercise WinForms controls in the test process, without opening a
+    # destination dialog or affecting any running Solid Edge session.
+    Add-Type -AssemblyName System.Windows.Forms
+    [Windows.Forms.Application]::EnableVisualStyles()
+    $instance = [Reflection.BindingFlags]'NonPublic,Instance'
+    $type = $assembly.GetType('Hammill.ReferenceRetriever.DraftReview', $true)
+    $bt = $assembly.GetType('Hammill.ReferenceRetriever.DraftBatch', $true)
+    $batch = [Activator]::CreateInstance($bt, $true)
+    $sample = Join-Path (Split-Path $project -Parent) 'DraftingStandards\detailing example 1.dft'
+    $testPaths = [string[]]@($sample,(Join-Path $work 'invalid.dft'),(Join-Path $work 'missing.dft'),(Join-Path $work 'fourth.dft'))
+    [IO.File]::WriteAllText($testPaths[1],'No saved sheet')
+    $bt.GetMethod('AddSources',$instance).Invoke($batch,(,$testPaths))
+    $form = $type.GetConstructors($instance)[0].Invoke((,$batch))
+    function Get-FieldValue($key) { $type.GetField($key,$instance).GetValue($form) }
+    function Wait-PreviewPage($button) {
+        $limit = [DateTime]::UtcNow.AddSeconds(12)
+        do {
+            [Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 30
+        } while (!(Get-FieldValue $button).Enabled -and [DateTime]::UtcNow -lt $limit)
+        Check ((Get-FieldValue $button).Enabled) 'Preview page did not finish.'
+    }
+    try {
+        $form.Opacity = 0
+        $form.Show()
+        Wait-PreviewPage 'next'
+        $cards = (Get-FieldValue 'cards').Controls
+        $sheets = @($cards | ForEach-Object { $_.Controls } | Where-Object { $_.GetType().Name -eq 'Sheet' })
+        $image = $sheets[0].GetType().GetField('Picture',$instance).GetValue($sheets[0])
+        Check ($image.Width -gt 1000 -and $image.Height -gt 500) 'Could not render the sample .dft.'
+        Check ($sheets.Count -eq 3 -and $sheets[1].Text -like 'Preview unavailable*' -and
+            $sheets[2].Text -like 'Preview unavailable*') 'Unreadable or missing drafts affected another preview.'
+        Check ((Get-FieldValue 'copy').Text -like 'Copy 4 drafts*') 'All drafts should start checked.'
+        (Get-FieldValue 'clear').PerformClick()
+        Check (!(Get-FieldValue 'copy').Enabled) 'Zero checked files should disable copying.'
+        (Get-FieldValue 'all').PerformClick()
+        $cards[1].Tag.Checked = $false
+        Check ((Get-FieldValue 'copy').Text -like 'Copy 3 drafts*') 'Failed to uncheck a draft.'
+        (Get-FieldValue 'next').PerformClick()
+        Wait-PreviewPage 'previous'
+        Check ($cards.Count -eq 1 -and $cards[0].Tag.Checked) 'The last page lost its selection.'
+        (Get-FieldValue 'previous').PerformClick()
+        Wait-PreviewPage 'next'
+        Check (!$cards[1].Tag.Checked -and $cards[0].Tag.Checked -and $cards[2].Tag.Checked) 'Paging reset checkboxes.'
+        $form.Close()
+        Check ($bt.GetField('Sources',$instance).GetValue($batch).Count -eq 4) 'Closing a preview committed a selection.'
+        Write-Output 'PASS packaged sheet, unavailable previews, selection counts, paging and cancel'
+    } finally { $form.Dispose() }
 }
 function Start-TestWindow($path) {
     $proc = Start-Process -FilePath $path -PassThru -WindowStyle Hidden
@@ -237,6 +304,7 @@ try {
         Write-Output ('PASS read-only live lookup: ' + $found.files[0].path)
     }
     if ($WindowLifecycle) {
+        Test-PreviewWindow
         # Process.MainWindowHandle deliberately ignores hidden windows. Locate
         # our own test PID's caption so the desktop can stay undisturbed.
         Add-Type -TypeDefinition @'

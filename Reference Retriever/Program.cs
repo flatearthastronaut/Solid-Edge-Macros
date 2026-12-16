@@ -10,8 +10,8 @@ using System.Windows.Forms;
 using Hammill.Automation;
 
 [assembly: AssemblyTitle("Reference Retriever")]
-[assembly: AssemblyVersion("1.7.0.0")]
-[assembly: AssemblyFileVersion("1.7.0.0")]
+[assembly: AssemblyVersion("1.8.0.0")]
+[assembly: AssemblyFileVersion("1.8.0.0")]
 
 namespace Hammill.ReferenceRetriever
 {
@@ -27,7 +27,7 @@ namespace Hammill.ReferenceRetriever
                 using (var form = new RetrieverForm())
                 {
                     // Direct Codex searches can pass one matches file. Wait for
-                    // the list handle before selecting rows and opening a dialog.
+                    // the list handle before selecting rows and showing previews.
                     if (args.Length == 2 && args[0] == "--prepare")
                         form.Shown += (s,e) => form.LoadMatches(args[1]);
                     Application.Run(form);
@@ -50,9 +50,9 @@ namespace Hammill.ReferenceRetriever
         readonly Button search = ActionButton("Search in Codex"), local = ActionButton("Search index"),
                         load = ActionButton("Load results…"), stop = ActionButton("Stop waiting"),
                         review = ActionButton("Review selected design"),
-                        selectAll = ActionButton("Select all"), copySelected = ActionButton("Copy selected drafts to…"),
+                        selectAll = ActionButton("Select all"), copySelected = ActionButton("Preview selected drafts…"),
                         open = ActionButton("Open assembly PDF"), find = ActionButton("Find drafts on H:"),
-                        browse = ActionButton("Choose source folder…"), copy = ActionButton("Copy draft to…");
+                        browse = ActionButton("Choose source folder…"), copy = ActionButton("Preview draft…");
         readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer { Interval = 1500 };
         readonly Icon appIcon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
         CodexSearch pending;
@@ -203,17 +203,13 @@ namespace Hammill.ReferenceRetriever
                 string folder = Pick("Select the source job folder shown on the assembly.", false);
                 if (folder != null) Start(token => Locate(folder, token));
             };
-            copy.Click += (a,b) =>
+            copy.Click += (a,b) => Start(token =>
             {
                 var selected = Selected<Draft>(files);
-                string folder = Pick("Select the destination for " + selected.name, true);
-                if (folder != null) Start(async token =>
-                {
-                    string target = await Task.Run(() => Lookup.CopyDraft(selected.path, folder, token));
-                    status.Text = "Copied " + target;
-                    if (!closing) MessageBox.Show(this, target, "Draft copied", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                });
-            };
+                var batch = new DraftBatch();
+                batch.AddSources(new[] { selected.path });
+                return ReviewDrafts(batch, token);
+            });
             open.Click += (a,b) =>
             {
                 try
@@ -255,8 +251,8 @@ namespace Hammill.ReferenceRetriever
             int count = designs.SelectedItems.Count;
             selectAll.Enabled = designs.Items.Count > count;
             copySelected.Enabled = count > 0;
-            copySelected.Text = count == 0 ? "Copy selected drafts to…" :
-                count == 1 ? "Copy 1 draft to…" : "Copy " + count + " drafts to…";
+            copySelected.Text = count == 0 ? "Preview selected drafts…" :
+                count == 1 ? "Preview 1 draft…" : "Preview " + count + " drafts…";
             review.Enabled = Selected<Design>(designs) != null;
             var row = Selected<BomRow>(bom);
             open.Enabled = row != null && !String.IsNullOrEmpty(row.pdf);
@@ -277,7 +273,7 @@ namespace Hammill.ReferenceRetriever
         {
             var d = Selected<Design>(designs);
             if (designs.SelectedItems.Count > 1)
-                evidence.Text = designs.SelectedItems.Count + " designs selected. Choose one destination for all verified drafts."
+                evidence.Text = designs.SelectedItems.Count + " designs selected. Preview the drawings and check the drafts to copy."
                     + Environment.NewLine + "Shared drafts are copied once. Ambiguous matches and existing files are skipped.";
             else
                 evidence.Text = d == null ? "" : String.IsNullOrEmpty(d.evidence)
@@ -289,31 +285,44 @@ namespace Hammill.ReferenceRetriever
             var selection = designs.SelectedItems.Cast<ListViewItem>().Select(item => (Design)item.Tag).ToArray();
             if (selection.Length == 0) return;
             var batch = await DraftBatch.Prepare(selection, message => status.Text = message, token);
+            await ReviewDrafts(batch, token);
+        }
+        async Task ReviewDrafts(DraftBatch batch, CancellationToken token)
+        {
             token.ThrowIfCancellationRequested();
             UseWaitCursor = false;
+            bool searching = tabs.SelectedTab == searchPage;
             string summary = "No drafts could be verified. Review the selected designs individually.";
             if (batch.Sources.Count > 0)
             {
-                string prompt = batch.Sources.Count == 1 ? "Select the destination for " + Path.GetFileName(batch.Sources[0])
-                    : "Select one destination for " + batch.Sources.Count + " verified drafts.";
-                if (batch.Notes.Count > 0) prompt += " See the results for skipped or shared files.";
-                evidence.Lines = batch.Sources.Select(path => Path.GetFileName(path)).Concat(batch.Notes).ToArray();
-                status.Text = "Choose a destination. Existing files will be skipped.";
-                string folder = Pick(prompt, true);
-                if (folder == null)
+                if (searching)
+                    evidence.Lines = batch.Sources.Select(path => Path.GetFileName(path)).Concat(batch.Notes).ToArray();
+                status.Text = "Check the drafts to copy. Existing files will be skipped.";
+                string folder;
+                using (var dialog = new DraftReview(batch) { Icon = appIcon })
                 {
-                    searchStatus = status.Text = "Copy cancelled. No files were copied.";
-                    return;
+                    if (dialog.ShowDialog(this) != DialogResult.OK)
+                    {
+                        status.Text = "No files were copied. Choose Preview to review the drafts again.";
+                        if (searching) searchStatus = status.Text;
+                        return;
+                    }
+                    folder = dialog.Destination;
                 }
+                token.ThrowIfCancellationRequested();
                 UseWaitCursor = true;
                 status.Text = "Copying drafts to " + folder;
                 int copied = await Task.Run(() => batch.CopyTo(folder, token), token);
                 UseWaitCursor = false;
-                summary = String.Format("Copied {0} of {1} verified {2} to {3}", copied, batch.Sources.Count,
+                summary = String.Format("Copied {0} of {1} selected {2} to {3}", copied, batch.Sources.Count,
                     batch.Sources.Count == 1 ? "draft" : "drafts", folder);
             }
-            searchStatus = status.Text = summary;
-            evidence.Lines = new[] { summary }.Concat(batch.Notes).ToArray();
+            status.Text = summary;
+            if (searching)
+            {
+                searchStatus = summary;
+                evidence.Lines = new[] { summary }.Concat(batch.Notes).ToArray();
+            }
             if (!closing)
             {
                 string details = String.Join(Environment.NewLine, batch.Notes.Take(5));
@@ -441,7 +450,7 @@ namespace Hammill.ReferenceRetriever
         }
         void ShowResults(CodexSearch.Results results, string fallbackComponent)
         {
-            // Stop polling before opening the modal picker so a timer tick
+            // Stop polling before opening the previews so a timer tick
             // cannot reload the results or repeat a cancelled operation.
             ClearResults();
             tabs.SelectedTab = searchPage;
@@ -455,9 +464,9 @@ namespace Hammill.ReferenceRetriever
                 Row(designs, d, d.number, d.component, part, d.preferred,
                     d.preferredPage > 0 ? d.preferredPage.ToString() : "", d.evidence);
             }
-            scope.Text = "Results in Codex order. Use Ctrl or Shift to select multiple rows, or select all to copy drafts together.";
+            scope.Text = "Results in Codex order. Select one or more designs, then preview the drafts to choose which to copy.";
             if (matches.Length > 0) designs.Items[0].Selected = true;
-            else evidence.Text = "Codex returned no matches. See the search report in Codex for details.";
+            else evidence.Text = "Codex returned no matches. See the Codex chat for details.";
             searchStatus = status.Text = String.Format("Codex returned {0} candidate(s).", matches.Length);
             if (results.Ready)
             {
@@ -547,7 +556,7 @@ namespace Hammill.ReferenceRetriever
                 description = row.description, folders = overrideFolder == null ? row.folders : new[] { overrideFolder } }, token);
             foreach (var f in result.files) Row(files, f, f.name, f.match, f.folder);
             status.Text = files.Items.Count == 0 ? "No matching draft. Check the detail and source folder."
-                : String.Format("{0} matching draft(s). Select the filename to copy.", files.Items.Count);
+                : String.Format("{0} matching draft(s). Select a filename to preview.", files.Items.Count);
             if (result.issues.Length > 0)
             {
                 bomEvidence.AppendText(Environment.NewLine + String.Join(Environment.NewLine, result.issues));

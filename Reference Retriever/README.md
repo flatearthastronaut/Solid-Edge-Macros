@@ -1,6 +1,6 @@
 # Reference Retriever
 
-Close any older running version and open **Compiled Executables\Reference Retriever v1.7.exe**. Look for the golden retriever carrying a blue drawing.
+Close any older running version and open **Compiled Executables\Reference Retriever v1.8.exe**. Look for the golden retriever carrying a blue drawing.
 
 ## Finding individual parts
 
@@ -12,39 +12,42 @@ The project and the executable use the same guide. Edit the guide and run **Buil
 
 ## Automatic handoff
 
-When a component search reaches the requested number of distinct designs, Retriever selects the complete result list, checks the BOMs and drafts, and opens one destination picker. Choose a folder and click **OK** to copy. **Cancel** keeps the selection and copies nothing. Partial, duplicate and older uncounted results stay available for manual review.
+When a component search reaches the requested number of distinct designs, Retriever selects the complete result list, checks the BOMs and drafts, and opens **Choose drafts to copy** with all verified drafts checked. Partial, duplicate and older uncounted results stay available for manual review. Give a short summary in chat and skip the PDF report unless requested.
 
-For Codex searches, save one complete UTF-8 `matches-*.json` file before finishing the report. Set the top-level `requestedCount` to the positive integer the user asked for, even when there is a shortfall. Use null for searches without a requested component count. In `results`, include only the ranked matches with `drawing`, `component`, `componentDrawing`, `detail`, `assembly`, `page` and `reason`. Use strings for drawing and detail numbers, and a one-based integer for the page.
+For Codex searches, save one complete UTF-8 `matches-*.json` file immediately after verification. Set the top-level `requestedCount` to the positive integer the user asked for, even when there is a shortfall. Use null for searches without a requested component count. In `results`, include only the ranked matches with `drawing`, `component`, `componentDrawing`, `detail`, `assembly`, `page` and `reason`. Use strings for drawing and detail numbers, and a one-based integer for the page.
 
-- If Retriever started the search, write the exact reply filename it supplied. The waiting window handles selection and the picker once.
+- If Retriever started the search, write the exact reply filename it supplied. The waiting window opens the previews once.
 - For a direct request in Codex, launch the latest executable with `--prepare "<absolute path to matches file>"`. If Retriever is already open, use **Load results…** in that window. A duplicate launch only brings the current window forward.
-- Check the selected rows and the number of verified drafts in the picker. Report any skipped or shared items. Leave the folder choice and **OK** to the user.
+- Verify the preview count. Report any skipped, shared or unavailable items. Leave the checkboxes, **Copy** button and destination to the user. Respect cancellation.
 
-## Copy several drafts to one folder
+## Preview and copy drafts
 
-1. In **Co-op Design Search**, click **Select all** or press **Ctrl+A** in the results list. Use **Ctrl+click** for individual rows or **Shift+click** for a range.
-2. Click **Copy 3 drafts to…**. The number follows your selection. Retriever checks each component against the indexed BOM and looks for a unique filename matching the drawing, detail and component name.
-3. Pick the destination once and click **OK**. The picker shows how many drafts were verified. Cancel to leave the folder unchanged.
+1. If previews did not open automatically, select designs with **Ctrl+click**, **Shift+click** or **Ctrl+A** and choose **Preview**. Retriever checks each component against the indexed BOM and resolves its draft.
+2. Compare up to three drawings side by side. Click a sheet to enlarge it, then click a dimension to see that area at full size. Click again to fit the sheet. **Done** returns to the previews.
+3. Uncheck any drafts you want to leave out. **Select all** and **Clear** apply across pages. The copy button counts only checked drafts.
+4. Click **Copy 2 drafts to…** for two checked files, for example. Choose one folder and click **OK**. Cancelling the folder picker preserves the checkboxes. **Back** returns to the results without copying.
+
+The preview shows the first sheet saved inside each Solid Edge draft. Retriever reads it into memory without opening Solid Edge or loading linked models. A missing or unreadable saved view is labeled **Preview unavailable**. Check the filename and assembly before including it. Hover over the filename for the source path.
 
 Shared drafts are copied once. Retriever skips existing files, conflicting filenames and uncertain matches, then lists the reasons below the search results. Select one row and use **Review selected design** to handle a missing component, an ambiguous name or a moved job folder. A completed copy stays in the folder if a later file fails or the program closes.
 
 ## Retrieve a component drawing
 
 1. Enter a request in your own words, such as *wedge grip body with air sensing, closest to a 16" O.D.* or *I.D. collet with a grip diameter of approx. 8.0"*. The other fields are optional. Click **Search in Codex** or press **Enter**.
-2. Review the prefilled request and press **Send** in Codex. Leave Reference Retriever open. If the destination picker opens, choose a folder or cancel to review individual matches. To check one match, click **Review selected design**.
+2. Review the prefilled request and press **Send** in Codex. Leave Reference Retriever open. If the preview window opens, click **Back** to review individual matches. To check one match, click **Review selected design**.
 3. On **Retrieve component**, select the BOM row. **Search source** marks the relevant assembly PDF and page. **Open assembly PDF** lets you check the numbered balloon, sensor callouts and dimension. The chuck O.D. is an assembly dimension and may differ from the body O.D. Check the actual contact for a grip search. For wrapped or unreadable tables, use the PDF to enter the component drawing and detail manually.
 4. Click **Find drafts on H:**. The program reads the stamped CAD job path for that assembly and lists the matching Solid Edge drafts in that directory. **Choose source folder** lets you point to a moved job or the correct folder when a stamp is missing.
-5. Select the filename and click **Copy draft to…**. Choose the destination folder. The copy keeps its filename and existing Solid Edge model links. An existing destination file is protected.
+5. Select the filename and click **Preview draft…**. Check the drawing before choosing a destination. The copy keeps its filename and existing Solid Edge model links. An existing destination file is protected.
 
 ## Codex and local searches
 
-By default, Codex starts with the newest original Jobs assembly release and works backward. Once the requested number of distinct designs is verified, it saves the matches for Reference Retriever before finishing the report. Reused parts keep their own drawing numbers. To rank by another criterion, include it in the request.
+By default, Codex starts with the newest original Jobs assembly release and works backward. Once the requested number of distinct designs is verified, it saves the matches for Reference Retriever to preview. Reused parts keep their own drawing numbers. To rank by another criterion, include it in the request.
 
 **Search in Codex** uses the [desktop link](https://learn.chatgpt.com/docs/app/commands) to open a new chat. The prompt names the Co-op Design Search skill, includes your wording and any filled fields, and tells Codex where to save the results. Keep the return instructions in the prompt. You can answer follow-up questions in that chat.
 
 Each search has its own matches file in the **Reference Retriever Searches** folder under **Documents\Codex**. If Documents is unavailable or uses a UNC path, the program uses the same subfolder under local application data. Requests too long for a desktop link are saved as UTF-8 text in the same folder and referenced in the prompt. These files remain available after the window closes.
 
-Editing the criteria, starting another search or clicking **Stop waiting** stops watching for that reply. The Codex chat stays open. Use **Load results…** to reopen a saved matches file. If the report arrives without matches in the window, ask Codex in the same chat to finish writing the requested JSON file. The status line shows the expected filename.
+Editing the criteria, starting another search or clicking **Stop waiting** stops watching for that reply. The Codex chat stays open. Use **Load results…** to reopen a saved matches file. If Codex finishes without matches appearing in the window, ask it in the same chat to finish writing the requested JSON file. The status line shows the expected filename.
 
 **Search index** runs the local helper directly. Use this for a quick drawing-number lookup or for the existing description, customer, designer, grip, outside diameter and air-sensing filters. Only this shortcut uses the built-in phrase rules.
 
@@ -71,4 +74,4 @@ The default search needs the Codex desktop app with its Windows link handler and
 
 ## Build and test
 
-Run **Build.cmd** to compile the Windows executable. From this program's directory, run `python -B -m unittest discover -s tests -v` for the search, BOM and filename regression tests. Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Packaged.ps1 -WindowLifecycle` to exercise the Codex prompt and response format, embedded adapter, copy protection, cancellation, duplicate launch, close, executable replacement and relaunch. These tests use simulated replies and never submit a chat. The optional `-LiveRequest`, `-ExpectedSheet` and `-ExpectedDraft` arguments test a known local lookup against the configured index and CAD folder.
+Run **Build.cmd** to compile the Windows executable. From this program's directory, run `python -B -m unittest discover -s tests -v` for the search, BOM and filename regression tests. Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Packaged.ps1 -WindowLifecycle` to exercise the Codex prompt and response format, embedded adapter, preview paging, checked-only copying, copy protection, cancellation, duplicate launch, close, executable replacement and relaunch. These tests use simulated replies and never submit a chat. The optional `-LiveRequest`, `-ExpectedSheet` and `-ExpectedDraft` arguments test a known local lookup against the configured index and CAD folder.
