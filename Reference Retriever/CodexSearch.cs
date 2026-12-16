@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
@@ -55,14 +56,15 @@ namespace Hammill.ReferenceRetriever
             string name = "matches-" + id + ".json";
             ResultPath = Path.Combine(folder, name);
             const string skill = "Use $coop-design-search for this request.\n\n";
-            string reply = "\n\nStart with the newest original Jobs assembly release and work backward unless I specify another ranking."
-                + " For a component, check chuck BOMs (or the requested assembly type) one design at a time. DMD means diamond."
-                + " Count each verified design once. Stop at the requested count. Keep the actual part number for reused parts."
+            string reply = "\n\nStart with the newest original Jobs assembly release unless I specify another ranking."
+                + " For components, check chuck BOMs (or the requested type) newest first. DMD means diamond."
+                + " Count distinct verified designs. Stop at the requested count. Keep reused part numbers."
                 + " Immediately save " + name
-                + " in this workspace for Reference Retriever. Use UTF-8 JSON {\"results\":[]} in ranked order, empty if none."
-                + " Each match needs drawing (five-digit design number). Include component (BOM name), componentDrawing "
-                + "(five digits), detail (suffix only), assembly (PDF filename), page (1-based integer) and reason (release date or unknown, brief evidence)"
-                + " when known. Use strings except for page. Leave draft lookup to Retriever. Finish the report afterward.";
+                + " here as one complete UTF-8 JSON file {\"requestedCount\":null,\"results\":[]}."
+                + " Set requestedCount to the number of component references I requested, even for a shortfall. Otherwise leave it null."
+                + " Rank results, empty if none. Include drawing (5 digits), component (BOM name), componentDrawing (5 digits),"
+                + " detail (suffix), assembly (PDF filename), page (1-based), reason (release date and evidence)."
+                + " Use strings except for page and requestedCount. Retriever handles lookup and the folder picker. Then finish the report.";
             Link = DesktopLink(folder, skill + request + reply);
             // Some Windows protocol handlers truncate long URLs. Keep the skill
             // explicit in the composer and preserve the entire request as UTF-8.
@@ -84,14 +86,31 @@ namespace Hammill.ReferenceRetriever
             }
         }
 
-        sealed class Reply { public Match[] results; }
+        sealed class Reply { public int? requestedCount; public Match[] results; }
         sealed class Match
         {
             public string drawing, component, componentDrawing, detail, assembly, reason;
             public int? page;
         }
 
-        internal static Design[] Read(string path)
+        internal sealed class Results
+        {
+            public Design[] designs;
+            public int? requestedCount;
+
+            // Stop at the exact number of distinct assemblies. Empty, partial,
+            // duplicate and legacy replies remain available for manual review.
+            public bool Ready
+            {
+                get
+                {
+                    return designs.Length > 0 && requestedCount == designs.Length &&
+                           designs.Select(d => d.number).Distinct().Count() == designs.Length;
+                }
+            }
+        }
+
+        internal static Results Read(string path)
         {
             // Only accept hints. No returned command, CAD folder or absolute PDF
             // path is ever opened. Inspection resolves the source from the index.
@@ -129,7 +148,7 @@ namespace Hammill.ReferenceRetriever
                     preferredPage = hit.page ?? 0, evidence = hit.reason ?? ""
                 });
             }
-            return designs.ToArray();
+            return new Results { designs = designs.ToArray(), requestedCount = reply.requestedCount };
         }
     }
 }

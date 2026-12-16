@@ -10,21 +10,28 @@ using System.Windows.Forms;
 using Hammill.Automation;
 
 [assembly: AssemblyTitle("Reference Retriever")]
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
 
 namespace Hammill.ReferenceRetriever
 {
     internal static class Program
     {
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
             SingleInstanceWindow.Run(@"Local\Hammill.ReferenceRetriever", "Reference Retriever", delegate
             {
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                using (var form = new RetrieverForm()) Application.Run(form);
+                using (var form = new RetrieverForm())
+                {
+                    // Direct Codex searches can pass one matches file. Wait for
+                    // the list handle before selecting rows and opening a dialog.
+                    if (args.Length == 2 && args[0] == "--prepare")
+                        form.Shown += (s,e) => form.LoadMatches(args[1]);
+                    Application.Run(form);
+                }
             });
         }
     }
@@ -401,14 +408,17 @@ namespace Hammill.ReferenceRetriever
         }
         void CheckResults()
         {
-            if (pending == null || !File.Exists(pending.ResultPath)) return;
-            try { ShowResults(CodexSearch.Read(pending.ResultPath), component.Text.Trim()); }
+            if (pending == null || !Enabled || operation != null || !File.Exists(pending.ResultPath)) return;
+            CodexSearch.Results results;
+            try { results = CodexSearch.Read(pending.ResultPath); }
             catch (Exception ex)
             {
                 // The file can be partially written or still held open by Codex.
                 // Keep waiting so an updated file works in the same chat.
                 status.Text = "Waiting for complete Codex results. " + ex.Message;
+                return;
             }
+            ShowResults(results, component.Text.Trim());
         }
         void LoadResults()
         {
@@ -416,14 +426,27 @@ namespace Hammill.ReferenceRetriever
                 InitialDirectory = CodexSearch.Workspace, Filter = "Codex matches|matches-*.json|JSON files|*.json" })
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                try { ShowResults(CodexSearch.Read(dialog.FileName), ""); }
-                catch (Exception ex) { Error(ex); }
+                LoadMatches(dialog.FileName);
             }
         }
-        void ShowResults(Design[] matches, string fallbackComponent)
+        internal void LoadMatches(string path)
         {
+            try
+            {
+                if (!String.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Select a JSON results file.");
+                ShowResults(CodexSearch.Read(path), "");
+            }
+            catch (Exception ex) { Error(ex); }
+        }
+        void ShowResults(CodexSearch.Results results, string fallbackComponent)
+        {
+            // Stop polling before opening the modal picker so a timer tick
+            // cannot reload the results or repeat a cancelled operation.
             ClearResults();
+            tabs.SelectedTab = searchPage;
             CodexColumns();
+            var matches = results.designs;
             foreach (var d in matches)
             {
                 if (d.component == "") d.component = fallbackComponent;
@@ -436,6 +459,17 @@ namespace Hammill.ReferenceRetriever
             if (matches.Length > 0) designs.Items[0].Selected = true;
             else evidence.Text = "Codex returned no matches. See the search report in Codex for details.";
             searchStatus = status.Text = String.Format("Codex returned {0} candidate(s).", matches.Length);
+            if (results.Ready)
+            {
+                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                Activate();
+                SelectAllDesigns();
+                Start(CopySelection);
+            }
+            else if (results.requestedCount > 0)
+                searchStatus = status.Text = String.Format(
+                    "Requested {0} distinct designs. Review the {1} returned results before copying.",
+                    results.requestedCount, matches.Length);
         }
         async Task SearchIndex(CancellationToken token)
         {

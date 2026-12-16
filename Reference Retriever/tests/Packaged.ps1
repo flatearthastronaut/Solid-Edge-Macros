@@ -1,7 +1,7 @@
 param([string]$LiveRequest, [string]$ExpectedSheet, [string]$ExpectedDraft, [switch]$WindowLifecycle)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.5.exe'
+$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.6.exe'
 $workRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '.work'))
 $work = Join-Path $workRoot ([guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)
@@ -39,7 +39,8 @@ function Test-CodexSearch {
     Check ($link.Scheme -eq 'codex' -and $link.Host -eq 'threads' -and $link.AbsolutePath -eq '/new') 'Wrong desktop action.'
     Check ($fields.Count -eq 2 -and $fields['path'] -eq $folder) 'Incorrect search workspace or query parameter injection.'
     foreach ($fragment in @('$coop-design-search', 'newest original Jobs assembly release', 'check chuck BOMs',
-        'DMD means diamond', 'Stop at the requested count', 'Immediately save', $query, 'BOM component: SLIDE', 'Grip near (in.): 8',
+        'DMD means diamond', 'Stop at the requested count', 'Immediately save', 'requestedCount', 'folder picker',
+        $query, 'BOM component: SLIDE', 'Grip near (in.): 8',
         'Chuck O.D. near (in.): 16', 'Design drawing #: 12345', 'Customer or end user: A & B',
         'Designer: Smith', 'Air sensing required', [IO.Path]::GetFileName($result))) {
         Check ($fields['prompt'].Contains($fragment)) ('Prompt lost ' + $fragment)
@@ -63,12 +64,22 @@ function Test-CodexSearch {
         Check $rejected 'Invalid Codex response was accepted.'
     }
     [IO.File]::WriteAllText($result, '{"results":[{"drawing":"12346","component":"COLLET","componentDrawing":"12345","detail":"07","assembly":"C:\\unknown\\12346-00.pdf","page":2,"reason":"Close size"},{"drawing":"12347"}]}')
-    $hits = $read.Invoke($null, [object[]]@($result))
+    $legacy = $read.Invoke($null, [object[]]@($result))
+    Check (!$legacy.Ready) 'Legacy results must remain available for review.'
+    $hits = $legacy.designs
     Check ($hits.Length -eq 2 -and $hits[0].number -eq '12346' -and $hits[1].number -eq '12347') 'Lost the Codex ranking.'
     Check ($hits[0].preferred -eq '12346-00.pdf' -and $hits[0].preferredPage -eq 2 -and $hits[0].evidence -eq 'Close size') 'The sheet hint was lost or a full path was trusted.'
     Check ($hits[0].component -eq 'COLLET' -and $hits[0].componentDrawing -eq '12345' -and $hits[0].requestedDetail -ceq '07') 'Lost the BOM reference.'
     [IO.File]::WriteAllText($nextResult, '{"results":[]}')
-    Check ($read.Invoke($null, [object[]]@($nextResult)).Length -eq 0) 'Previous results leaked into a new search.'
+    Check ($read.Invoke($null, [object[]]@($nextResult)).designs.Length -eq 0) 'Previous results leaked into a new search.'
+    $three = '{"requestedCount":3,"results":[{"drawing":"21883"},{"drawing":"21820"},{"drawing":"21613"}]}'
+    [IO.File]::WriteAllText($nextResult, $three)
+    Check ($read.Invoke($null, [object[]]@($nextResult)).Ready) 'A complete three-design return did not start preparation.'
+    foreach ($incomplete in @($three.Replace(':3,', ':4,'), $three.Replace(':3,', ':2,'),
+            $three.Replace('21820','21883'), $three.Replace(':3,', ':null,'), '{"requestedCount":0,"results":[]}')) {
+        [IO.File]::WriteAllText($nextResult, $incomplete)
+        Check (!$read.Invoke($null, [object[]]@($nextResult)).Ready) 'An incomplete or duplicate reply triggered the destination picker.'
+    }
     Write-Output 'PASS packaged Codex prompt, filters, escaping, long request, result isolation, validation and ranking'
 }
 function Test-DraftBatch {

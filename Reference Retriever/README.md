@@ -1,6 +1,16 @@
 # Reference Retriever
 
-Close any older running version and open **Compiled Executables\Reference Retriever v1.5.exe**. Look for the golden retriever carrying a blue drawing.
+Close any older running version and open **Compiled Executables\Reference Retriever v1.6.exe**. Look for the golden retriever carrying a blue drawing.
+
+## Automatic handoff
+
+When a component search reaches the requested number of distinct designs, Retriever selects the complete result list, checks the BOMs and drafts, and opens one destination picker. Choose a folder and click **OK** to copy. **Cancel** keeps the selection and copies nothing. Partial, duplicate and older uncounted results stay available for manual review.
+
+For Codex searches, save one complete UTF-8 `matches-*.json` file before finishing the report. Set the top-level `requestedCount` to the positive integer the user asked for, even when there is a shortfall. Use null for searches without a requested component count. In `results`, include only the ranked matches with `drawing`, `component`, `componentDrawing`, `detail`, `assembly`, `page` and `reason`. Use strings for drawing and detail numbers, and a one-based integer for the page.
+
+- If Retriever started the search, write the exact reply filename it supplied. The waiting window handles selection and the picker once.
+- For a direct request in Codex, launch the latest executable with `--prepare "<absolute path to matches file>"`. If Retriever is already open, use **Load results…** in that window. A duplicate launch only brings the current window forward.
+- Check the selected rows and the number of verified drafts in the picker. Report any skipped or shared items. Leave the folder choice and **OK** to the user.
 
 ## Copy several drafts to one folder
 
@@ -13,7 +23,7 @@ Shared drafts are copied once. Retriever skips existing files, conflicting filen
 ## Retrieve a component drawing
 
 1. Enter a request in your own words, such as *wedge grip body with air sensing, closest to a 16" O.D.* or *I.D. collet with a grip diameter of approx. 8.0"*. The other fields are optional. Click **Search in Codex** or press **Enter**.
-2. Review the prefilled request and press **Send** in Codex. Leave Reference Retriever open. Codex runs Co-op Design Search and writes a ranked list of matches alongside its usual report. Select a match in Reference Retriever and click **Review selected design**.
+2. Review the prefilled request and press **Send** in Codex. Leave Reference Retriever open. If the destination picker opens, choose a folder or cancel to review individual matches. To check one match, click **Review selected design**.
 3. On **Retrieve component**, select the BOM row. **Search source** marks the relevant assembly PDF and page. **Open assembly PDF** lets you check the numbered balloon, sensor callouts and dimension. The chuck O.D. is an assembly dimension and may differ from the body O.D. Check the actual contact for a grip search. For wrapped or unreadable tables, use the PDF to enter the component drawing and detail manually.
 4. Click **Find drafts on H:**. The program reads the stamped CAD job path for that assembly and lists the matching Solid Edge drafts in that directory. **Choose source folder** lets you point to a moved job or the correct folder when a stamp is missing.
 5. Select the filename and click **Copy draft to…**. Choose the destination folder. The copy keeps its filename and existing Solid Edge model links. An existing destination file is protected.
