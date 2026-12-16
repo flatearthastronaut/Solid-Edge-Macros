@@ -194,6 +194,8 @@ def air_layout(lib, record, criteria):
             if rows:
                 page, item = min(rows, key=lambda r: tokens(r[1]["description"]) != tokens(criteria.component))
                 result["detail"] = item["number"] + "-" + item["detail"]
+                result["componentDrawing"] = item["number"]
+                result["requestedDetail"] = item["detail"]
                 result["preferredPage"] = page
                 detail_line = item["line"]
             else:
@@ -495,7 +497,7 @@ def inspect_design(lib, skill, request):
     return dict(rows=results)
 
 
-def locate(request):
+def locate(request, *, exact_name=False):
     # Compare the full numeric detail and suffix so 7, 17 and 7A stay distinct.
     n, detail = request["number"], request["detail"].strip()
     m = re.fullmatch(r"0*(\d{1,4})([a-z]?)", detail, re.I)
@@ -525,12 +527,64 @@ def locate(request):
                     continue
                 remaining = tokens(identity.sub(" ", f.stem))
                 matched = bool(name) and component_matches(name, remaining)
+                # Manual review can show partial names. A batch has no one
+                # inspecting each filename, so reject extra component words.
+                if exact_name and matched:
+                    matched = sorted(name) == sorted(remaining)
                 files.append(dict(path=str(f), name=f.name, folder=str(folder), named=matched,
                                   match="Detail + description" if matched else "Detail only - review name"))
         except OSError as exc:
             issues.append(str(exc))
     files.sort(key=lambda f: (not f["named"], f["path"].casefold()))
     return dict(files=files, issues=issues)
+
+
+def resolve_draft(lib, skill, request):
+    """Choose a draft without a manual BOM or filename selection.
+
+    Reuse inspection's exclusions, page and reused-part checks. A matches
+    file can suggest a part but can never supply the folders for a copy.
+    """
+    wanted = sorted(tokens(request.get("component") or ""))
+    if not wanted:
+        raise ValueError("Choose a BOM component in Review selected design.")
+    rows = inspect_design(lib, skill, request)["rows"]
+    candidates = []
+    for row in rows:
+        if not row["detail"] or (request.get("preferred") and not row["sourceSheet"]):
+            continue
+        if request.get("preferredPage") and row["page"] != request["preferredPage"]:
+            continue
+        if request.get("requestedDetail") and not row["requestedMatch"]:
+            continue
+        if request.get("componentDrawing") and row["number"] != request["componentDrawing"]:
+            continue
+        # A broad search for COLLET also returns COLLET HOLDER. Require
+        # the full component name here, allowing DMD and reordered words.
+        if sorted(tokens(row["description"])) == wanted:
+            candidates.append(row)
+    if not candidates:
+        raise ValueError("No verified BOM match. Review the assembly and detail.")
+    parts = {(row["number"], row["detail"].upper().lstrip("0")) for row in candidates}
+    if len(parts) != 1:
+        raise ValueError("Multiple BOM details match. Review this design individually.")
+
+    # A part can appear on several sheets. Search every distinct verified
+    # folder once and never pick the first of two plausible files.
+    folders = list(dict.fromkeys(folder for row in candidates for folder in row["folders"]))
+    if not folders:
+        raise ValueError("No source folder found. Choose the job folder manually.")
+    row = candidates[0]
+    found = locate(dict(number=row["number"], detail=row["detail"],
+                        description=row["description"], folders=folders), exact_name=True)
+    matches = {f["path"].casefold(): f for f in found["files"] if f["named"]}
+    if not matches:
+        if found["issues"]:
+            raise ValueError(found["issues"][0])
+        raise ValueError("No draft matched both the detail and description.")
+    if len(matches) != 1:
+        raise ValueError("Multiple draft filenames match. Select one manually.")
+    return dict(files=list(matches.values()))
 
 
 def run(request):
@@ -552,6 +606,8 @@ def run(request):
             return search_designs(lib, skill, request)
         if request["op"] == "inspect":
             return inspect_design(lib, skill, request)
+        if request["op"] == "resolve":
+            return resolve_draft(lib, skill, request)
         raise ValueError("Unknown lookup operation.")
     finally:
         lib.conn.close()

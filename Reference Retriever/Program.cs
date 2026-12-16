@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,8 +10,8 @@ using System.Windows.Forms;
 using Hammill.Automation;
 
 [assembly: AssemblyTitle("Reference Retriever")]
-[assembly: AssemblyVersion("1.4.0.0")]
-[assembly: AssemblyFileVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyFileVersion("1.5.0.0")]
 
 namespace Hammill.ReferenceRetriever
 {
@@ -42,6 +43,7 @@ namespace Hammill.ReferenceRetriever
         readonly Button search = ActionButton("Search in Codex"), local = ActionButton("Search index"),
                         load = ActionButton("Load results…"), stop = ActionButton("Stop waiting"),
                         review = ActionButton("Review selected design"),
+                        selectAll = ActionButton("Select all"), copySelected = ActionButton("Copy selected drafts to…"),
                         open = ActionButton("Open assembly PDF"), find = ActionButton("Find drafts on H:"),
                         browse = ActionButton("Choose source folder…"), copy = ActionButton("Copy draft to…");
         readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer { Interval = 1500 };
@@ -49,7 +51,7 @@ namespace Hammill.ReferenceRetriever
         CodexSearch pending;
         const string Instructions = "Search in Codex opens Co-op Design Search with your request. Press Send in Codex. Matches will appear here.";
         string searchStatus, reviewStatus;
-        bool initialized, closing;
+        bool initialized, closing, selectingAll;
         CancellationTokenSource operation;
 
         static TextBox Input() { return new TextBox { Dock = DockStyle.Fill, MaxLength = 500 }; }
@@ -132,10 +134,13 @@ namespace Hammill.ReferenceRetriever
             Add(s, searchBar, SizeType.Absolute, 46);
             Add(s, scope, SizeType.Absolute, 30);
             CodexColumns();
+            // Only the results grid selects multiple rows. A manual review
+            // still refers to exactly one BOM entry and one physical draft.
+            designs.MultiSelect = true;
             Add(s, designs, SizeType.Percent, 100);
             Add(s, evidence, SizeType.Absolute, 95);
             var reviewBar = Bar();
-            reviewBar.Controls.Add(review);
+            reviewBar.Controls.AddRange(new Control[] { selectAll, copySelected, review });
             Add(s, reviewBar, SizeType.Absolute, 46);
 
             var r = Stack(reviewPage);
@@ -169,14 +174,18 @@ namespace Hammill.ReferenceRetriever
             };
             poll.Tick += (a,b) => CheckResults();
             review.Click += (a,b) => Start(Inspect);
-            designs.DoubleClick += (a,b) => { if (review.Enabled) Start(Inspect); };
-            designs.SelectedIndexChanged += (a,b) =>
+            selectAll.Click += (a,b) => SelectAllDesigns();
+            designs.KeyDown += (a,b) =>
             {
-                var d = Selected<Design>(designs);
-                evidence.Text = d == null ? "" : String.IsNullOrEmpty(d.evidence)
-                    ? "Open the assembly to check the component and its dimensions." : d.evidence;
-                UpdateActions();
+                if (b.Control && b.KeyCode == Keys.A)
+                {
+                    b.SuppressKeyPress = true;
+                    SelectAllDesigns();
+                }
             };
+            copySelected.Click += (a,b) => Start(CopySelection);
+            designs.DoubleClick += (a,b) => { if (review.Enabled) Start(Inspect); };
+            designs.SelectedIndexChanged += (a,b) => { if (!selectingAll) ShowSelection(); };
             bom.SelectedIndexChanged += (a,b) => SelectBom();
             partDesign.TextChanged += (a,b) => InvalidateDrafts();
             detail.TextChanged += (a,b) => InvalidateDrafts();
@@ -236,12 +245,75 @@ namespace Hammill.ReferenceRetriever
         }
         void UpdateActions()
         {
+            int count = designs.SelectedItems.Count;
+            selectAll.Enabled = designs.Items.Count > count;
+            copySelected.Enabled = count > 0;
+            copySelected.Text = count == 0 ? "Copy selected drafts to…" :
+                count == 1 ? "Copy 1 draft to…" : "Copy " + count + " drafts to…";
             review.Enabled = Selected<Design>(designs) != null;
             var row = Selected<BomRow>(bom);
             open.Enabled = row != null && !String.IsNullOrEmpty(row.pdf);
             browse.Enabled = row != null && partDesign.TextLength > 0 && detail.TextLength > 0;
             find.Enabled = browse.Enabled && row.folders.Length > 0;
             copy.Enabled = Selected<Draft>(files) != null;
+        }
+        void SelectAllDesigns()
+        {
+            selectingAll = true;
+            designs.BeginUpdate();
+            try { foreach (ListViewItem item in designs.Items) item.Selected = true; }
+            finally { designs.EndUpdate(); selectingAll = false; }
+            ShowSelection();
+            designs.Focus();
+        }
+        void ShowSelection()
+        {
+            var d = Selected<Design>(designs);
+            if (designs.SelectedItems.Count > 1)
+                evidence.Text = designs.SelectedItems.Count + " designs selected. Choose one destination for all verified drafts."
+                    + Environment.NewLine + "Shared drafts are copied once. Ambiguous matches and existing files are skipped.";
+            else
+                evidence.Text = d == null ? "" : String.IsNullOrEmpty(d.evidence)
+                    ? "Open the assembly to check the component and its dimensions." : d.evidence;
+            UpdateActions();
+        }
+        async Task CopySelection(CancellationToken token)
+        {
+            var selection = designs.SelectedItems.Cast<ListViewItem>().Select(item => (Design)item.Tag).ToArray();
+            if (selection.Length == 0) return;
+            var batch = await DraftBatch.Prepare(selection, message => status.Text = message, token);
+            token.ThrowIfCancellationRequested();
+            UseWaitCursor = false;
+            string summary = "No drafts could be verified. Review the selected designs individually.";
+            if (batch.Sources.Count > 0)
+            {
+                string prompt = batch.Sources.Count == 1 ? "Select the destination for " + Path.GetFileName(batch.Sources[0])
+                    : "Select one destination for " + batch.Sources.Count + " verified drafts.";
+                if (batch.Notes.Count > 0) prompt += " See the results for skipped or shared files.";
+                evidence.Lines = batch.Sources.Select(path => Path.GetFileName(path)).Concat(batch.Notes).ToArray();
+                status.Text = "Choose a destination. Existing files will be skipped.";
+                string folder = Pick(prompt, true);
+                if (folder == null)
+                {
+                    searchStatus = status.Text = "Copy cancelled. No files were copied.";
+                    return;
+                }
+                UseWaitCursor = true;
+                status.Text = "Copying drafts to " + folder;
+                int copied = await Task.Run(() => batch.CopyTo(folder, token), token);
+                UseWaitCursor = false;
+                summary = String.Format("Copied {0} of {1} verified {2} to {3}", copied, batch.Sources.Count,
+                    batch.Sources.Count == 1 ? "draft" : "drafts", folder);
+            }
+            searchStatus = status.Text = summary;
+            evidence.Lines = new[] { summary }.Concat(batch.Notes).ToArray();
+            if (!closing)
+            {
+                string details = String.Join(Environment.NewLine, batch.Notes.Take(5));
+                if (batch.Notes.Count > 5) details += Environment.NewLine + "See the results for the full list.";
+                MessageBox.Show(this, details == "" ? summary : summary + Environment.NewLine + Environment.NewLine + details,
+                    "Copy drafts", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
         }
         void InvalidateDrafts()
         {
@@ -360,7 +432,7 @@ namespace Hammill.ReferenceRetriever
                 Row(designs, d, d.number, d.component, part, d.preferred,
                     d.preferredPage > 0 ? d.preferredPage.ToString() : "", d.evidence);
             }
-            scope.Text = "Co-op Design Search   ·   Results in Codex ranking order. Select a match to check the indexed assembly.";
+            scope.Text = "Results in Codex order. Use Ctrl or Shift to select multiple rows, or select all to copy drafts together.";
             if (matches.Length > 0) designs.Items[0].Selected = true;
             else evidence.Text = "Codex returned no matches. See the search report in Codex for details.";
             searchStatus = status.Text = String.Format("Codex returned {0} candidate(s).", matches.Length);

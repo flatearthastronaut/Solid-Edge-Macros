@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Threading;
@@ -38,6 +39,83 @@ namespace Hammill.ReferenceRetriever
         public string component, scope, target;
         public bool outside, air;
         public int shortlisted;
+    }
+
+    internal sealed class DraftBatch
+    {
+        internal readonly List<string> Notes = new List<string>();
+        internal readonly List<string> Sources = new List<string>();
+
+        // Resolve the whole selection before asking for a destination. This
+        // also lets us catch two different jobs claiming the same filename
+        // before either one wins by being first in the results list.
+        internal static async Task<DraftBatch> Prepare(Design[] selection, Action<string> progress,
+                                                      CancellationToken cancel)
+        {
+            var batch = new DraftBatch();
+            var sources = new List<string>();
+            for (int i = 0; i < selection.Length; i++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                var d = selection[i];
+                if (progress != null)
+                    progress(String.Format("Checking {0} of {1}   ·   Design {2}", i + 1, selection.Length, d.number));
+                if (String.IsNullOrWhiteSpace(d.component))
+                {
+                    batch.Notes.Add(d.number + " skipped — select a BOM component in the individual review.");
+                    continue;
+                }
+                try
+                {
+                    var result = await Lookup.Run(new { op = "resolve", d.number, d.component, d.preferred,
+                        d.preferredPage, d.requestedDetail, d.componentDrawing }, cancel);
+                    if (result.files.Length != 1 || !result.files[0].named)
+                        throw new InvalidOperationException("Review the draft filename.");
+                    sources.Add(result.files[0].path);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    batch.Notes.Add(d.number + " skipped — " + ex.Message);
+                }
+            }
+            batch.AddSources(sources);
+            return batch;
+        }
+
+        internal void AddSources(IEnumerable<string> paths)
+        {
+            var comparer = StringComparer.OrdinalIgnoreCase;
+            foreach (var group in paths.GroupBy(Path.GetFileName, comparer))
+            {
+                string[] distinct = group.Distinct(comparer).ToArray();
+                if (distinct.Length != 1)
+                    Notes.Add(group.Key + " skipped — different source folders have the same filename.");
+                else
+                {
+                    Sources.Add(distinct[0]);
+                    if (group.Count() > 1) Notes.Add(group.Key + " is shared by several results and is included once.");
+                }
+            }
+        }
+
+        internal int CopyTo(string folder, CancellationToken cancel)
+        {
+            int copied = 0;
+            foreach (string source in Sources)
+            {
+                cancel.ThrowIfCancellationRequested();
+                try
+                {
+                    // Use the same no-overwrite and partial-file protection as
+                    // manual retrieval. A collision need not stop other files.
+                    Lookup.CopyDraft(source, folder, cancel);
+                    copied++;
+                }
+                catch (IOException ex) { Notes.Add(Path.GetFileName(source) + " skipped — " + ex.Message); }
+                catch (UnauthorizedAccessException ex) { Notes.Add(Path.GetFileName(source) + " skipped — " + ex.Message); }
+            }
+            return copied;
+        }
     }
 
     internal static class Lookup

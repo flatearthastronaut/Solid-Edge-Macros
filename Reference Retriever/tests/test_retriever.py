@@ -154,6 +154,36 @@ class RetrievalTests(unittest.TestCase):
             self.assertEqual([f["named"] for f in found], [True] + [False] * 5)
             self.assertEqual(list(rr.bom_rows("15 1 CLAMP10 DWG #21544-15", "21544", "clamp_1")), [])
 
+    def test_batch_requires_one_verified_component_and_draft(self):
+        with workspace() as folder:
+            request = dict(component="diamond pin", number="21820", preferred="21820-00.pdf",
+                           preferredPage=1, componentDrawing="21613", requestedDetail="7")
+            row = dict(description="LOCATING PIN, DMD", number="21613", detail="007",
+                       sourceSheet=True, requestedMatch=True, page=1, folders=[str(folder)])
+
+            def resolve(rows, **changes):
+                with patch.object(rr, "inspect_design", return_value=dict(rows=rows)):
+                    return rr.resolve_draft(None, None, dict(request, **changes))["files"]
+
+            # Related components sharing a detail are unsafe without review.
+            (folder / "21613-007_DIAMOND PIN SPRING.dft").touch()
+            (folder / "21613-007_ROUND PIN.dft").touch()
+            with self.assertRaisesRegex(ValueError, "No draft"):
+                resolve([row])
+            pin = folder / "21613-007_DIAMOND PIN.dft"
+            pin.touch()
+            self.assertEqual([f["path"] for f in resolve([row, row])], [str(pin)])
+            for changes in (dict(requestedMatch=False), dict(sourceSheet=False), dict(page=2),
+                            dict(description="DIAMOND PIN HOLDER"), dict(number="21820"),
+                            dict(folders=[])):
+                with self.subTest(changes=changes), self.assertRaises(ValueError):
+                    resolve([dict(row, **changes)])
+            with self.assertRaisesRegex(ValueError, "Multiple BOM"):
+                resolve([row, dict(row, detail="8")], requestedDetail=None)
+            (folder / "21613-7_DMD_PIN.dft").touch()
+            with self.assertRaisesRegex(ValueError, "Multiple draft"):
+                resolve([row])
+
     def test_file_identity(self):
         with workspace() as tmp:
             folder = Path(tmp)
@@ -258,6 +288,17 @@ class RetrievalTests(unittest.TestCase):
                 other = rr.run(dict(request, componentDrawing="12345", requestedDetail="011a"))["rows"][0]
                 self.assertEqual((other["requestedMatch"], other["detail"], other["number"]), (True, "11A", "12345"))
                 self.assertEqual(other["folders"], [r"H:\Jobs\12345", r"H:\Jobs\12346"])
+                # A loaded result cannot redirect a batch through a supplied path.
+                # Resolve only folders independently found via the two job stamps.
+                with patch.object(rr, "locate", return_value=dict(
+                        files=[dict(path="12345-11A_COLLET.dft", named=True)], issues=[])) as locate:
+                    result = rr.run(dict(request, op="resolve", componentDrawing="12345",
+                                         requestedDetail="11a", folders=["untrusted"]))
+                    self.assertEqual(result["files"][0]["path"], "12345-11A_COLLET.dft")
+                    self.assertEqual(locate.call_args.args[0]["folders"], other["folders"])
+                    with self.assertRaises(ValueError):
+                        rr.run(dict(request, op="resolve", preferredPage=1))
+                    locate.assert_called_once()
                 for change in (dict(preferredPage=1), dict(preferred="different.pdf"),
                                dict(requestedDetail="7a"), dict(requestedDetail="17"),
                                dict(componentDrawing="12345"), dict(component="BODY")):

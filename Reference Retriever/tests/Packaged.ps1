@@ -1,7 +1,7 @@
 param([string]$LiveRequest, [string]$ExpectedSheet, [string]$ExpectedDraft, [switch]$WindowLifecycle)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.4.exe'
+$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.5.exe'
 $workRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '.work'))
 $work = Join-Path $workRoot ([guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)
@@ -71,6 +71,52 @@ function Test-CodexSearch {
     Check ($read.Invoke($null, [object[]]@($nextResult)).Length -eq 0) 'Previous results leaked into a new search.'
     Write-Output 'PASS packaged Codex prompt, filters, escaping, long request, result isolation, validation and ranking'
 }
+function Test-DraftBatch {
+    # Use local stand-ins so this exercises the shipped copy code without
+    # writing any CAD job directory or relying on a network mapping.
+    $type = $assembly.GetType('Hammill.ReferenceRetriever.DraftBatch', $true)
+    $instance = [Reflection.BindingFlags]'NonPublic,Instance'
+    $add = $type.GetMethod('AddSources', $instance)
+    $publish = $type.GetMethod('CopyTo', $instance)
+    $folder = [IO.Directory]::CreateDirectory((Join-Path $work 'One destination')).FullName
+    $parts = [string[]]@('21883-11_DMD PIN.dft','21613-007_DIAMOND PIN.dft','21613-305_LOCATING PIN, DMD.dft')
+    $paths = [string[]]::new(3)
+    for ($i = 0; $i -lt 3; $i++) {
+        $root = [IO.Directory]::CreateDirectory((Join-Path $work "Job $i")).FullName
+        $paths[$i] = Join-Path $root $parts[$i]
+        [IO.File]::WriteAllText($paths[$i], "Draft contents $i")
+    }
+    $batch = [Activator]::CreateInstance($type, $true)
+    $inputs = [string[]]($paths + $paths[0].ToUpperInvariant())
+    $add.Invoke($batch, (,$inputs))
+    $copied = $publish.Invoke($batch, [object[]]@($folder, [Threading.CancellationToken]::None))
+    Check ($copied -eq 3 -and $type.GetField('Notes',$instance).GetValue($batch).Count -eq 1) 'A reused drawing should be included once.'
+    foreach ($path in $paths) {
+        $output = Join-Path $folder ([IO.Path]::GetFileName($path))
+        Check ((Get-FileHash -LiteralPath $path).Hash -eq (Get-FileHash -LiteralPath $output).Hash) 'Batch changed a drawing.'
+    }
+    $partial = [IO.Directory]::CreateDirectory((Join-Path $work 'Existing files')).FullName
+    $protected = Join-Path $partial $parts[0]
+    [IO.File]::WriteAllText($protected, 'Keep this file')
+    $other = Join-Path $work $parts[1]
+    [IO.File]::WriteAllText($other, 'Another job')
+    $batch = [Activator]::CreateInstance($type, $true)
+    $add.Invoke($batch, (,[string[]]($paths + $other)))
+    $copied = $publish.Invoke($batch, [object[]]@($partial, [Threading.CancellationToken]::None))
+    Check ($copied -eq 1 -and [IO.File]::ReadAllText($protected) -eq 'Keep this file') 'Existing draft overwritten or remaining task skipped.'
+    Check (![IO.File]::Exists((Join-Path $partial $parts[1]))) 'Conflicting source names should both be skipped.'
+    Check ([IO.File]::Exists((Join-Path $partial $parts[2]))) 'The unambiguous third draft was lost.'
+    Check ($type.GetField('Notes',$instance).GetValue($batch).Count -eq 2) 'Missing conflict report.'
+    $cancel = New-Object Threading.CancellationTokenSource
+    try {
+        $cancel.Cancel()
+        $stopped = $false
+        try { [void]$publish.Invoke($batch, [object[]]@($partial, $cancel.Token)) }
+        catch { $stopped = $_.Exception.GetBaseException() -is [OperationCanceledException] }
+        Check $stopped 'The batch ignored cancellation.'
+    } finally { $cancel.Dispose() }
+    Write-Output 'PASS packaged three-draft copy, reuse, conflicting filenames, protected destination and cancellation'
+}
 function Start-TestWindow($path) {
     $proc = Start-Process -FilePath $path -PassThru -WindowStyle Hidden
     try {
@@ -103,6 +149,7 @@ try {
     $lookup = $assembly.GetType('Hammill.ReferenceRetriever.Lookup', $true)
     $static = [Reflection.BindingFlags]'Static,NonPublic'
     Test-CodexSearch
+    Test-DraftBatch
     $clamp = Join-Path $work '21544-15_clamp1.dft'
     [IO.File]::WriteAllBytes($clamp, [byte[]](1))
     [IO.File]::WriteAllBytes((Join-Path $work '21544-15_clamp10.dft'), [byte[]](2))
