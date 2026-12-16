@@ -80,15 +80,16 @@ namespace Hammill.ReferenceRetriever
             string id = Guid.NewGuid().ToString("N");
             string name = "matches-" + id + ".json";
             ResultPath = Path.Combine(folder, name);
-            string skill = "Use $coop-design-search. For parts, first follow " + ComponentGuide(folder, id)
+            // Keep the schema in the versioned guide to leave the desktop
+            // link enough room for normal requests with all filters filled.
+            string skill = "Use $coop-design-search. First follow " + ComponentGuide(folder, id)
                 + " here. Shortlist the assembly family in Jobs, then verify BOM and views.\n\n";
-            string reply = "\n\nDefault to newest original Jobs assembly release first. For shared parts check chuck BOMs."
+            string reply = "\n\nReview newest original Jobs assembly release first. For shared parts check chuck BOMs."
+                + " For detailing, rank feature shape ahead of size unless I request a size."
+                + " Put the primary first and name each supplemental feature in reason."
                 + " DMD means diamond. Count distinct verified designs. Stop at the requested count."
-                + " Immediately save " + name + " here as complete UTF-8 JSON {\"requestedCount\":null,\"results\":[]}."
-                + " Set requestedCount to the requested component count even if fewer qualify, else null."
-                + " Rank results (empty if none) with drawing (5 digits), component (BOM), componentDrawing (5 digits),"
-                + " detail (suffix), assembly (PDF filename), page (1-based), reason (release date and evidence)."
-                + " Use strings except page and requestedCount. Retriever handles lookup, previews and folder picker."
+                + " Immediately save " + name + " here as UTF-8 JSON with requestedCount and results as specified in the guide."
+                + " Retriever handles lookup, previews and folder picker."
                 + " Skip the PDF report unless I request one. Summarize matches briefly in chat.";
             Link = DesktopLink(folder, skill + request + reply);
             // Some Windows protocol handlers truncate long URLs. Keep the skill

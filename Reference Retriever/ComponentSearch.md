@@ -19,9 +19,23 @@ Use the following examples as patterns for other components. Substitute the actu
 
 For every component, match the BOM description and item to the balloon on the same assembly layout. Allow documented aliases such as DMD for diamond. Keep the explicit component drawing and detail, including reused parts. A spreadsheet description or an unreviewed index value alone cannot verify a match.
 
+## Choose references for detailing a part
+
+1. For a supplied model or a request for detailing references, identify the features that need to be shown and dimensioned. Use the user's description and any supplied alternate names when checking the BOM. Confirm the shape in the part drawing, including the appropriate section or end view. A part name or a similar outside diameter alone is insufficient.
+2. Rank feature shape ahead of size unless the user requests a specific size. A dimension measured from the model is descriptive. It becomes a search constraint only when the user asks for it. Honor explicit size criteria as described below. Review candidates newest first, using original release to break ties between equally useful references.
+3. Choose the **primary** drawing that best shows how to detail the part as a whole. Check the view and dimension layout, tolerances, GD&T, surface finishes, notes and callouts. Keep nominal dimensions linked to the new model.
+4. For features the primary misses or shows differently, choose **supplemental** drawings for those features only. Prefer added coverage over another example of the same geometry. For example, a pin drawing may supply the overall layout while a second drawing supplies only the angular notch detail. Keep unrelated instructions from the second drawing out of the new draft. Flag conflicts or features without a suitable reference.
+5. Put the primary first in the results. Begin each `reason` with its role and scope, such as "Primary - overall pin layout" or "Supplemental - angular notch only". Follow with the release date, view and evidence. Honor the requested count. When no count is specified, use the fewest verified drawings that cover the relevant features.
+
 ## Decide which references qualify
 
 - For sizes, show the actual dimension, unit, difference from the target and source page or section. Preserve tolerance limits. Use the dimension on the requested feature. Never scale an image to infer a missing dimension. Include the verified value or designation and the drawing location in the match reason.
-- Honor exact requirements and stated tolerances. For approximate targets, compare the verified sizes and identify near matches explicitly. Keep the newest qualifying designs first unless the user asks for closest size. For closest size, rank by verified distance, breaking ties by original release. State the scope of the comparison.
+- Honor exact requirements and stated tolerances. For approximate targets, compare the verified sizes and identify near matches explicitly. For closest size, rank by verified distance, breaking ties by original release. State the scope of the comparison. Use the detailing rules above for model or feature comparisons. For ordinary component searches, keep the newest qualifying designs first.
 - Count each verified assembly once. Stop at the requested count under the requested ranking. Leave uncertain or conflicting cases out of the count and explain shortfalls. Send the verified matches to Reference Retriever immediately. Leave its preview window open with all verified drafts checked. The user chooses which drafts to copy, selects a folder and confirms copying.
 - Skip the PDF report unless the user requests one. Briefly summarize the matches, evidence and any limitations in chat.
+
+## Return results to Reference Retriever
+
+Save one complete UTF-8 JSON file like `{"requestedCount":null,"results":[]}`. Use the exact reply filename supplied by Retriever when present. Set `requestedCount` to the requested component count even if fewer qualify, or null when no count was requested. Keep `results` in ranked order and leave it empty if none qualify.
+
+Each result includes `drawing` (five-digit assembly number), `component` (BOM description), `componentDrawing` (five-digit component drawing number), `detail` (suffix with original padding), `assembly` (PDF filename), `page` (one-based) and `reason` (role and scope when applicable, release date and evidence). Use strings except for the integer page and the integer or null requested count.

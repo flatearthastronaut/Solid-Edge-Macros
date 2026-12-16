@@ -1,7 +1,7 @@
 param([string]$LiveRequest, [string]$ExpectedSheet, [string]$ExpectedDraft, [switch]$WindowLifecycle)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.8.exe'
+$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.9.exe'
 $workRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '.work'))
 $work = Join-Path $workRoot ([guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)
@@ -40,6 +40,7 @@ function Test-CodexSearch {
     Check ($fields.Count -eq 2 -and $fields['path'] -eq $folder) 'Incorrect search workspace or query parameter injection.'
     foreach ($fragment in @('$coop-design-search', 'newest original Jobs assembly release', 'check chuck BOMs',
         'DMD means diamond', 'Stop at the requested count', 'Immediately save', 'requestedCount', 'previews and folder picker', 'Skip the PDF report',
+        'rank feature shape ahead of size unless I request a size', 'primary first', 'supplemental feature in reason',
         $query, 'BOM component: SLIDE', 'Grip near (in.): 8',
         'Chuck O.D. near (in.): 16', 'Design drawing #: 12345', 'Customer or end user: A & B',
         'Designer: Smith', 'Air sensing required', [IO.Path]::GetFileName($result))) {
@@ -52,6 +53,12 @@ function Test-CodexSearch {
     $guidePath = Join-Path $folder $guideName
     $guide = [IO.File]::ReadAllText($guidePath)
     Check ($guide -ceq [IO.File]::ReadAllText((Join-Path $project 'ComponentSearch.md'))) 'Packaged guide is out of date.'
+    foreach ($rule in @('feature shape ahead of size unless the user requests a specific size',
+            'dimension layout, tolerances, GD&T, surface finishes, notes and callouts',
+            'Supplemental - angular notch only', 'For closest size, rank by verified distance',
+            '{"requestedCount":null,"results":[]}', 'componentDrawing', 'five-digit assembly number', 'one-based')) {
+        Check ($guide.Contains($rule)) ('Missing detailing rule in the embedded search guide: ' + $rule)
+    }
     $cases = @(
         @('I.D. collet chuck gripping 4.00"', 'collet chuck', 'actual collet contact'),
         @('Adapter for an A2-8 spindle', 'chuck', 'spindle nose callout for A2-8'),
@@ -74,6 +81,7 @@ function Test-CodexSearch {
     $nextUri = [uri]$type.GetField('Link', $instance).GetValue($next)
     $nextPrompt = [Web.HttpUtility]::ParseQueryString($nextUri.Query)['prompt']
     Check ($nextPrompt.Contains('newest original Jobs assembly release') -and $nextPrompt.Contains($guideName)) 'Long request lost the ranking or assembly guide.'
+    Check ($nextPrompt.Contains('rank feature shape ahead of size unless I request a size')) 'Long request lost the detailing priority.'
     Check ($nextResult -ne $result -and $nextUri.AbsoluteUri.Length -lt 1900) 'Search must use a fresh, bounded link.'
     Check ($nextPrompt -match 'request-[a-f0-9]{32}\.txt') 'Missing long request file.'
     Check ([IO.File]::ReadAllText((Join-Path $folder $Matches[0])) -ceq $long) 'Long request was truncated.'
@@ -106,6 +114,11 @@ function Test-CodexSearch {
     $three = '{"requestedCount":3,"results":[{"drawing":"21883"},{"drawing":"21820"},{"drawing":"21613"}]}'
     [IO.File]::WriteAllText($nextResult, $three)
     Check ($read.Invoke($null, [object[]]@($nextResult)).Ready) 'A complete three-design return did not start preparation.'
+    # The primary can be older than the drawing selected for just one feature.
+    [IO.File]::WriteAllText($nextResult, '{"requestedCount":2,"results":[{"drawing":"12345","reason":"Primary - overall pin layout, 2023"},{"drawing":"12346","reason":"Supplemental - angular notch only, 2024"}]}')
+    $pair = $read.Invoke($null, [object[]]@($nextResult))
+    Check ($pair.Ready -and $pair.designs[0].number -eq '12345' -and $pair.designs[0].evidence -like 'Primary -*' -and
+        $pair.designs[1].evidence -like 'Supplemental - angular notch only*') 'Lost the primary order or supplemental scope.'
     foreach ($incomplete in @($three.Replace(':3,', ':4,'), $three.Replace(':3,', ':2,'),
             $three.Replace('21820','21883'), $three.Replace(':3,', ':null,'), '{"requestedCount":0,"results":[]}')) {
         [IO.File]::WriteAllText($nextResult, $incomplete)
