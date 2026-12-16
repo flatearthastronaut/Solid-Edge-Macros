@@ -49,22 +49,46 @@ namespace Hammill.ReferenceRetriever
                 + "&prompt=" + Uri.EscapeDataString(prompt);
         }
 
+        static string ComponentGuide(string folder, string id)
+        {
+            // Codex opens in the searches workspace, which may be on another
+            // workstation with only the executable installed. Share the same
+            // guide used by project chats without inflating the desktop URL.
+            var assembly = typeof(CodexSearch).Assembly;
+            string name = "ComponentSearch-v" + assembly.GetName().Version.ToString(2) + ".md";
+            string guide;
+            using (var reader = new StreamReader(assembly.GetManifestResourceStream("ComponentSearch.md"), Encoding.UTF8))
+                guide = reader.ReadToEnd();
+            string path = Path.Combine(folder, name);
+            if (File.Exists(path))
+            {
+                if (File.ReadAllText(path) == guide) return name;
+                // Preserve edits in an existing workspace, but never silently
+                // switch a new request to a stale or altered set of rules.
+                name = "ComponentSearch-" + id + ".md";
+                path = Path.Combine(folder, name);
+            }
+            using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(file, new UTF8Encoding(true)))
+                writer.Write(guide);
+            return name;
+        }
+
         internal CodexSearch(string folder, string request)
         {
             folder = Directory.CreateDirectory(folder).FullName;
             string id = Guid.NewGuid().ToString("N");
             string name = "matches-" + id + ".json";
             ResultPath = Path.Combine(folder, name);
-            const string skill = "Use $coop-design-search for this request.\n\n";
-            string reply = "\n\nStart with the newest original Jobs assembly release unless I specify another ranking."
-                + " For components, check chuck BOMs (or the requested type) newest first. DMD means diamond."
-                + " Count distinct verified designs. Stop at the requested count. Keep reused part numbers."
-                + " Immediately save " + name
-                + " here as one complete UTF-8 JSON file {\"requestedCount\":null,\"results\":[]}."
-                + " Set requestedCount to the number of component references I requested, even for a shortfall. Otherwise leave it null."
-                + " Rank results, empty if none. Include drawing (5 digits), component (BOM name), componentDrawing (5 digits),"
+            string skill = "Use $coop-design-search. For parts, first follow " + ComponentGuide(folder, id)
+                + " here. Shortlist the assembly family in Jobs, then verify BOM and views.\n\n";
+            string reply = "\n\nDefault to newest original Jobs assembly release first. For shared parts check chuck BOMs."
+                + " DMD means diamond. Count distinct verified designs. Stop at the requested count."
+                + " Immediately save " + name + " here as complete UTF-8 JSON {\"requestedCount\":null,\"results\":[]}."
+                + " Set requestedCount to the requested component count even if fewer qualify, else null."
+                + " Rank results (empty if none) with drawing (5 digits), component (BOM), componentDrawing (5 digits),"
                 + " detail (suffix), assembly (PDF filename), page (1-based), reason (release date and evidence)."
-                + " Use strings except for page and requestedCount. Retriever handles lookup and the folder picker. Then finish the report.";
+                + " Use strings except page and requestedCount. Retriever handles lookup and folder picker. Then finish the report.";
             Link = DesktopLink(folder, skill + request + reply);
             // Some Windows protocol handlers truncate long URLs. Keep the skill
             // explicit in the composer and preserve the entire request as UTF-8.

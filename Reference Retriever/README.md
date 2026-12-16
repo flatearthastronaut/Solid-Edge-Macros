@@ -1,6 +1,14 @@
 # Reference Retriever
 
-Close any older running version and open **Compiled Executables\Reference Retriever v1.6.exe**. Look for the golden retriever carrying a blue drawing.
+Close any older running version and open **Compiled Executables\Reference Retriever v1.7.exe**. Look for the golden retriever carrying a blue drawing.
+
+## Finding individual parts
+
+**Search in Codex** follows [ComponentSearch.md](ComponentSearch.md). Design Search first narrows the indexed Jobs descriptions to the assembly family that could contain the part. For parts shared across chuck types, it starts with chucks. It then checks the shortlisted assemblies for the BOM item and verifies the specific feature in the drawing views.
+
+For instance, an 8-inch cap needs a CAP balloon and a dimension on the cap itself. An adapter for an A2-8 spindle needs the spindle designation and the corresponding adapter at that mounting interface. Put component dimensions in the request. The **Chuck O.D.** field describes the entire chuck.
+
+The project and the executable use the same guide. Edit the guide and run **Build.cmd** to include a rule change. Retriever places a versioned copy in its search workspace and refers to it in both short and long Codex requests. The **Search index** shortcut still runs its local filters.
 
 ## Automatic handoff
 
@@ -30,7 +38,7 @@ Shared drafts are copied once. Retriever skips existing files, conflicting filen
 
 ## Codex and local searches
 
-For component references, Codex checks chuck assembly BOMs unless you specify another design type. It starts with the newest original Jobs assembly release and works backward. Once the requested number of distinct designs is verified, it saves the matches for Reference Retriever before finishing the report. Reused parts keep their own drawing numbers. To rank by another criterion, include it in the request.
+By default, Codex starts with the newest original Jobs assembly release and works backward. Once the requested number of distinct designs is verified, it saves the matches for Reference Retriever before finishing the report. Reused parts keep their own drawing numbers. To rank by another criterion, include it in the request.
 
 **Search in Codex** uses the [desktop link](https://learn.chatgpt.com/docs/app/commands) to open a new chat. The prompt names the Co-op Design Search skill, includes your wording and any filled fields, and tells Codex where to save the results. Keep the return instructions in the prompt. You can answer follow-up questions in that chat.
 

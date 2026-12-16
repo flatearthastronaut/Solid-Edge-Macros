@@ -1,7 +1,7 @@
 param([string]$LiveRequest, [string]$ExpectedSheet, [string]$ExpectedDraft, [switch]$WindowLifecycle)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.6.exe'
+$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.7.exe'
 $workRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '.work'))
 $work = Join-Path $workRoot ([guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)
@@ -45,15 +45,46 @@ function Test-CodexSearch {
         'Designer: Smith', 'Air sensing required', [IO.Path]::GetFileName($result))) {
         Check ($fields['prompt'].Contains($fragment)) ('Prompt lost ' + $fragment)
     }
+    # Run from a clean workspace. The installed app has to supply the
+    # same assembly and drawing rules as a direct project conversation.
+    Check ($fields['prompt'] -match 'ComponentSearch-v[\d.]+\.md') 'Missing component search guide.'
+    $guideName = $Matches[0]
+    $guidePath = Join-Path $folder $guideName
+    $guide = [IO.File]::ReadAllText($guidePath)
+    Check ($guide -ceq [IO.File]::ReadAllText((Join-Path $project 'ComponentSearch.md'))) 'Packaged guide is out of date.'
+    $cases = @(
+        @('I.D. collet chuck gripping 4.00"', 'collet chuck', 'actual collet contact'),
+        @('Adapter for an A2-8 spindle', 'chuck', 'spindle nose callout for A2-8'),
+        @('Cap with an 8.00" OD', 'chuck', 'BOM for CAP first'),
+        @('Master jaw for an I.D. wedge grip chuck', 'wedge grip', 'MASTER JAW BOM item')
+    )
+    foreach ($case in $cases) {
+        $sample = $ctor.Invoke([object[]]@([string]$folder, [string]$case[0]))
+        $uri = [uri]$type.GetField('Link', $instance).GetValue($sample)
+        $prompt = [Web.HttpUtility]::ParseQueryString($uri.Query)['prompt']
+        Check ($prompt.Contains($case[0]) -and $prompt.Contains($guideName) -and
+               $prompt.Contains('Shortlist the assembly family in Jobs')) ('Incorrect handoff for ' + $case[0])
+        $rule = @($guide.Split([char]10) | Where-Object { $_.Contains($case[2]) })
+        Check ($rule.Count -eq 1 -and $rule[0].Contains('--type "' + $case[1] + '"')) ('Incorrect assembly family for ' + $case[0])
+    }
+    Check (@(Get-ChildItem -LiteralPath $folder -Filter 'ComponentSearch-*.md').Count -eq 1) 'Identical guides should be reused.'
     $long = $query * 60
     $next = $ctor.Invoke([object[]]@([string]$folder, [string]$long))
     $nextResult = $type.GetField('ResultPath', $instance).GetValue($next)
     $nextUri = [uri]$type.GetField('Link', $instance).GetValue($next)
     $nextPrompt = [Web.HttpUtility]::ParseQueryString($nextUri.Query)['prompt']
-    Check ($nextPrompt.Contains('newest original Jobs assembly release')) 'Long request lost the default ranking.'
+    Check ($nextPrompt.Contains('newest original Jobs assembly release') -and $nextPrompt.Contains($guideName)) 'Long request lost the ranking or assembly guide.'
     Check ($nextResult -ne $result -and $nextUri.AbsoluteUri.Length -lt 1900) 'Search must use a fresh, bounded link.'
     Check ($nextPrompt -match 'request-[a-f0-9]{32}\.txt') 'Missing long request file.'
     Check ([IO.File]::ReadAllText((Join-Path $folder $Matches[0])) -ceq $long) 'Long request was truncated.'
+    [IO.File]::WriteAllText($guidePath, 'Local notes')
+    $another = $ctor.Invoke([object[]]@([string]$folder, 'another request'))
+    $otherLink = [uri]$type.GetField('Link', $instance).GetValue($another)
+    $otherPrompt = [Web.HttpUtility]::ParseQueryString($otherLink.Query)['prompt']
+    Check ($otherPrompt -match 'ComponentSearch-[a-f0-9]{32}\.md') 'An edited workspace guide was reused.'
+    Check ([IO.File]::ReadAllText((Join-Path $folder $Matches[0])) -ceq $guide -and
+           [IO.File]::ReadAllText($guidePath) -ceq 'Local notes') 'A workspace edit was overwritten or substituted for packaged rules.'
+    Write-Output 'PASS packaged collet, adapter, cap and master jaw requests, guide reuse and workspace edits'
 
     $read = $type.GetMethod('Read', $static)
     foreach ($bad in @('{"results":[', '{}', '{"results":[{"drawing":"oops"}]}',
