@@ -19,6 +19,10 @@ internal static class LiveToleranceCycle
         string root=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","..",".."));
         string run=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,".work","live-limits-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(run);
+        string settings = Path.Combine(run,"settings.xml");
+        new System.Xml.Linq.XDocument(new System.Xml.Linq.XElement("settings", new System.Xml.Linq.XElement("source",run))).Save(settings);
+        var subfixes = Addin.SharedSubfixSequence(settings);
+        File.Copy(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..",SubfixSequence.FileName),subfixes.Path);
         using(new OleMessageFilter()) using(var connection=new ComScope())
         {
             try
@@ -71,7 +75,7 @@ internal static class LiveToleranceCycle
                         dim.SubfixAlignment=2;
                         foreach(string expected in new[]{"TYP(2)","TYP(3)","TYP(4)","B.C.","INT","S.C.","","TYP(2)"})
                         {
-                            SubfixCycle.Run((object)app);
+                            SubfixCycle.Run((object)app,subfixes);
                             Check(((string)dim.SubfixString??"")==expected && (int)dim.SubfixAlignment==1 &&
                                 (int)selection.Count==1 && (double)dim.Value==nominal && (double)dim.TrackDistance==track &&
                                 (string)dim.PrefixString=="TEST " && (string)dim.SuffixString==" B.C" && (int)dim.DisplayType==4,
@@ -109,8 +113,9 @@ internal static class LiveToleranceCycle
                     dynamic selection=scope.Own(((dynamic)scratch).SelectSet);selection.RemoveAll();selection.Add(dim);
                     AssertDisplay((object)dim,0m,true,3,2,true);
                     Check((string)dim.SubfixString=="TYP(2)" && (int)dim.SubfixAlignment==1,"centered subfix survives style, tolerance and save/reopen");
-                    SubfixCycle.Run((object)app);
-                    Check((string)dim.SubfixString=="TYP(3)" && (int)dim.SubfixAlignment==1 && (int)dim.DisplayType==6,"reopened Reference resumes subfix cycle independently");
+                    File.WriteAllText(subfixes.Path, "TYP(2)\nTYP(8)\n");
+                    SubfixCycle.Run((object)app,subfixes);
+                    Check((string)dim.SubfixString=="TYP(8)" && (int)dim.SubfixAlignment==1 && (int)dim.DisplayType==6,"reopened Reference uses edited shared list on next click");
                     Check(Addin.ExecuteLimitTolerance((object)app)==.0005m,"reopened Reference dimension resumes at half-thousandths without hidden state");
                     AssertDisplay((object)dim,.0005m,true);
                     Check(Addin.ExecuteLimitTolerance((object)app)==.001m,"next click continues to thousandths");

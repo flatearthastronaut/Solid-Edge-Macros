@@ -1,0 +1,12 @@
+# Cycle Subfix - edit the copy in Macro Manager's shared Available folder.
+# Enter one subfix per line, in click order. Save as UTF-8.
+# Blank lines and comments starting with # or ; are ignored.
+# The blank step follows the last entry automatically.
+# Each label must be unique. Changes apply on the next click.
+
+TYP(2)
+TYP(3)
+TYP(4)
+B.C.
+INT
+S.C.

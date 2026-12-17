@@ -47,7 +47,7 @@ internal static class Tests
             bool ambiguous=false;try{VideoTooltip.Discover(videoExe,"Demo");}catch(InvalidDataException){ambiguous=true;}Check(ambiguous,"ambiguous videos are not chosen arbitrarily");
             StyleCycleTests.Run(run, Check);
             ToleranceCycleTests.Run(Check);
-            SubfixCycleTests.Run(Check);
+            SubfixCycleTests.Run(run, Check);
             SharedStyleTests.Run(run, Check);
             Check(MacroCatalog.ManagerFolder(settings, documents) == Path.Combine(documents, "Add-ins"), "manager default uses user's Documents/Add-ins");
             new XDocument(new XElement("settings", new XElement("source", "Z:\\NeverScanThePublishShare"), new XElement("local", local))).Save(settings);
@@ -194,7 +194,7 @@ internal static class Tests
             File.Delete(Path.Combine(local, "HammillMacros.xml")); Package("tool", true, "Tool.exe", "Tool.png");
 
             var resourcesCatalog = Scan(); var resourcesState = RibbonState.Update(statePath, resourcesCatalog);
-            string template = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "Compiled Executables", "Hammill-Macro-Launcher-v0.11", "Hammill.MacroLauncher.Resources.dll"));
+            string template = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "Compiled Executables", "Hammill-Macro-Launcher-v0.12", "Hammill.MacroLauncher.Resources.dll"));
             string stale = Path.Combine(run, "IconCache", "ribbon-" + oldSignature + ".dll");
             Directory.CreateDirectory(Path.GetDirectoryName(stale));
             File.WriteAllText(stale, "old bitmap cache fixture");

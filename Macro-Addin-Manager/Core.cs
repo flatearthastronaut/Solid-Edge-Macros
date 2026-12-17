@@ -222,9 +222,9 @@ namespace CoopManager
                     (localDirs.Any(ld => ReleaseName.Parse(System.IO.Path.GetFileName(ld), false).Key == ReleaseName.Parse(System.IO.Path.GetFileName(d), false).Key) ?
                     string.Join(", ", localDirs.Where(ld => ReleaseName.Parse(System.IO.Path.GetFileName(ld), false).Key == ReleaseName.Parse(System.IO.Path.GetFileName(d), false).Key).Select(System.IO.Path.GetFileName)) : "not installed"))) : p.Path;
                 details+=StableMacros.Details(saved,local);
-                if(SupportingFiles.UsesStyles(p))details+="\r\nShared style list: "+Files.Child(source,SupportingFiles.Styles)+
-                    "\r\nLocal snapshot: "+Files.Child(local,SupportingFiles.Styles)+
-                    (SupportingFiles.MissingShared(p,source)?"\r\nPublish Hammill Macro Launcher with Admin Manager v1.16 or later, then refresh.":"");
+                foreach(string name in SupportingFiles.Required(p))
+                    details+="\r\nShared list: "+Files.Child(source,name)+"\r\nLocal snapshot: "+Files.Child(local,name);
+                if(state=="Shared configuration missing")details+="\r\nPublish Hammill Macro Launcher with Admin Manager v1.17 or later, then refresh.";
                 rows.Add(new Entry { Available = p, Category = category, Name = p.Label, AvailableVersion = p.Release.Version == "" ? "Content comparison" : p.Release.Version,
                     InstalledVersion = old.Count == 0 && !File.Exists(manifest) ? "—" : old.Count == 0 ? "Managed copy" : string.Join(", ", old.Select(x => x.Release.Version == "" ? "Unversioned" : x.Release.Version)),
                     Status = state, Actionable = state != "Local version newer" && state != "Ambiguous source versions" && state != "Registration scripts missing" && state != "Shared configuration missing", Details = details });
@@ -465,7 +465,7 @@ namespace CoopManager
                 }
                 var manifest = new XElement("package", new XAttribute("version", p.Release.Version), new XAttribute("sourceHash", p.Kind == "ZIP" ? Files.Hash(p.Path) : ""),new XAttribute("stableCopies",stable?"1":"0"),
                     payload.Select(r => new XElement("file", new XAttribute("path", r), new XAttribute("hash", Files.Hash(Files.Child(local, r))),copies.ContainsKey(r)?new XAttribute("derivedFrom",copies[r]):null,
-                        SupportingFiles.UsesStyles(p) && r==SupportingFiles.Styles?new XAttribute("sharedSupport","1"):null)));
+                        SupportingFiles.Required(p).Contains(r)?new XAttribute("sharedSupport","1"):null)));
                 applied.Add(manifestRel);
                 new XDocument(manifest).Save(Files.Child(local, manifestRel));
                 committed = true;

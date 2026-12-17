@@ -91,15 +91,45 @@ internal static partial class Tests
             string local=Path.Combine(l,"i");Installer.Install(Catalog.Scan(s).Single(),s,local,new FakeRegistrar());
             Assert(Catalog.Compare(s,local).Single().Status=="Up to date","Folder support snapshot is not mistaken for an extra package source file");
         });
+        Case("subfix-seed-required",(s,l)=>{
+            string build=Path.Combine(s,"Hammill-Macro-Launcher-v0.12.zip");
+            LauncherZip(build);
+            var package=BuildCatalog.Scan(s).Single();
+            Throws(()=>Publisher.Publish(package,s,l,Categories.Addins),"v0.12 requires the new subfix seed when absent from the share");
+            Assert(!File.Exists(Path.Combine(l,SupportingFiles.Styles)),"Both lists must stage before publishing either one");
+            using(var zip=ZipFile.Open(build,ZipArchiveMode.Update))
+            using(var writer=new StreamWriter(zip.CreateEntry("Shared Configuration/"+SupportingFiles.Subfixes).Open()))writer.Write("TYP(2)");
+            string target=Path.Combine(l,Path.GetFileName(build));File.Copy(build,target);
+            using(var held=new FileStream(target,FileMode.Open,FileAccess.Read,FileShare.Read))
+                Throws(()=>Publisher.Publish(package,s,l,Categories.Addins),"Locked package fails after staging both lists");
+            Assert(!File.Exists(Path.Combine(l,SupportingFiles.Styles)) && !File.Exists(Path.Combine(l,SupportingFiles.Subfixes)),"Both newly created lists roll back");
+        });
         Case("real-distribution-support-files",(s,l)=>{
             string repository=Path.GetFullPath("..");
-            string launcher=Path.Combine(repository,"Add-ins","Hammill-Macro-Launcher","Compiled Executables","Hammill-Macro-Launcher-v0.9.zip");
+            string launcher=Path.Combine(repository,"Add-ins","Hammill-Macro-Launcher","Compiled Executables","Hammill-Macro-Launcher-v0.12.zip");
             string ring=Path.Combine(repository,"O-Ring Finder","Compiled Executables","O-Ring Finder v1.1.zip");
             File.Copy(launcher,Path.Combine(s,Path.GetFileName(launcher)));File.Copy(ring,Path.Combine(s,Path.GetFileName(ring)));
             foreach(var p in BuildCatalog.Scan(s))Publisher.Publish(p,s,l,p.Key=="oringfinder"?Categories.Macros:Categories.Addins);
             string installed=Path.Combine(Path.GetDirectoryName(s),"i");
             foreach(var p in Catalog.Scan(l))Installer.Install(p,l,installed,new FakeRegistrar());
             Assert(Files.Hash(Path.Combine(l,SupportingFiles.Styles))==Files.Hash(Path.Combine(installed,SupportingFiles.Styles)),"Actual launcher ZIP publishes and installs shared style list");
+            string shared=Path.Combine(l,SupportingFiles.Subfixes), snapshot=Path.Combine(installed,SupportingFiles.Subfixes);
+            Assert(Files.Hash(shared)==Files.Hash(snapshot) && File.ReadAllText(shared).Contains("TYP(4)"),"Real launcher publishes and installs default subfixes");
+            var addin=BuildCatalog.Scan(s).Single(p=>p.Key=="hammillmacrolauncher");
+            Write(shared,"NEW\nINT\n");
+            Publisher.Publish(addin,s,l,Categories.Addins);
+            Assert(File.ReadAllText(shared)=="NEW\nINT\n","Publishing preserves subfix edits");
+            Assert(Catalog.Compare(l,installed).Single(e=>e.Available.Key==addin.Key).Status=="Update available","Shared subfix edits allow snapshot refresh");
+            Installer.Install(Catalog.Scan(l).Single(p=>p.Key==addin.Key),l,installed,new FakeRegistrar());
+            Assert(Files.Hash(shared)==Files.Hash(snapshot),"Snapshot uses edited subfixes");
+            string styles=Path.Combine(l,SupportingFiles.Styles);
+            Write(styles,"[Inch]\nOriginal\nCustom\n");
+            File.Delete(shared);
+            Assert(BuildCatalog.Compare(s,l).Single(e=>e.Available.Key==addin.Key).Status=="Supporting files missing","Admin detects deleted subfix list");
+            Assert(!Catalog.Compare(l,installed).Single(e=>e.Available.Key==addin.Key).Actionable,"Missing subfix file blocks incomplete user install");
+            Publisher.Publish(addin,s,l,Categories.Addins);
+            Assert(File.ReadAllText(styles).Contains("Custom") && File.ReadAllText(shared).Contains("TYP(2)"),"Missing subfixes repaired without touching customized styles");
+            Installer.Install(Catalog.Scan(l).Single(p=>p.Key==addin.Key),l,installed,new FakeRegistrar());
             string stable=Path.Combine(installed,"O-Ring Finder"), numbered=Path.Combine(installed,"O-Ring Finder v1.1");
             string table=Path.Combine(repository,"O-Ring Finder","Compiled Executables","Oring_table.txt");
             Assert(File.Exists(Path.Combine(stable,"O-Ring Finder.exe")),"Actual O-ring ZIP retains stable ribbon EXE");

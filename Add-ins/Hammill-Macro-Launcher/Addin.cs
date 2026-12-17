@@ -15,8 +15,8 @@ using Environment = System.Environment;
 [assembly: AssemblyTitle("Hammill Add-ins")]
 [assembly: AssemblyCompany("Hammill")]
 [assembly: AssemblyProduct("Hammill Add-ins")]
-[assembly: AssemblyVersion("0.11.0.0")]
-[assembly: AssemblyFileVersion("0.11.0.0")]
+[assembly: AssemblyVersion("0.12.0.0")]
+[assembly: AssemblyFileVersion("0.12.0.0")]
 [assembly: ComVisible(false)]
 
 namespace Hammill.MacroLauncher
@@ -48,6 +48,7 @@ namespace Hammill.MacroLauncher
         private bool processingDraftingCommand;
         private readonly Queue<int> pendingDraftingCommands = new Queue<int>();
         private StyleSequenceFile styleSequence;
+        private SharedSequenceFile<SubfixSequence> subfixSequence;
         private readonly StyleIndex cycleStyleIndex = new StyleIndex();
         private MacroCatalog catalog;
         private IconResources icons;
@@ -68,6 +69,7 @@ namespace Hammill.MacroLauncher
                 catalog = MacroCatalog.Scan(managerSettings, Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
                 // Avoid network reads during connection and ribbon UI updates.
                 styleSequence = SharedStyleSequence(managerSettings);
+                subfixSequence = SharedSubfixSequence(managerSettings);
                 RibbonState state = RibbonState.Update(Path.Combine(cache, "ribbon.xml"), catalog);
                 // SDK Addins/VC/SEAddin.cpp: GuiVersion changes purge the add-in's cached GUI.
                 // Only actual catalog/icon/layout changes advance it; ordinary EXE updates do not.
@@ -149,6 +151,8 @@ namespace Hammill.MacroLauncher
                     {
                         try { summary += "\r\n\r\nShared dimension style order: " + styleSequence.Path; }
                         catch (Exception error) { summary += "\r\n\r\nShared dimension style order: " + error.Message; }
+                        try { summary += "\r\n\r\nShared subfix order: " + subfixSequence.Path; }
+                        catch (Exception error) { summary += "\r\n\r\nShared subfix order: " + error.Message; }
                     }
                     MessageBox.Show(summary, "Hammill Macro Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information); return;
                 }
@@ -167,7 +171,7 @@ namespace Hammill.MacroLauncher
                         {
                             int command = pendingDraftingCommands.Dequeue();
                             if (command == StyleCycleCommand) ExecuteStyleCycle(hostApplication, styleSequence, cycleStyleIndex);
-                            else if (command == SubfixCommand) SubfixCycle.Run(hostApplication);
+                            else if (command == SubfixCommand) SubfixCycle.Run(hostApplication, subfixSequence);
                             else ExecuteLimitTolerance(hostApplication);
                         }
                     }
@@ -211,10 +215,24 @@ namespace Hammill.MacroLauncher
             return new StyleSequenceFile(() => Path.Combine(MacroCatalog.ManagerSourceFolder(managerSettings), "Hammill.DimensionStyles.txt"));
         }
 
+        internal static SharedSequenceFile<SubfixSequence> SharedSubfixSequence(string managerSettings)
+        {
+            return new SharedSequenceFile<SubfixSequence>(
+                () => Path.Combine(MacroCatalog.ManagerSourceFolder(managerSettings), SubfixSequence.FileName),
+                "subfix", SubfixSequence.Parse);
+        }
+
         private void OnHelp(int window, int help, int id)
         {
-            if (id == SubfixCommand)
-                MessageBox.Show("Select one draft dimension. " + SubfixCycle.Description + " The next click starts again at TYP(2). Custom subfixes are left unchanged.", "Hammill " + SubfixCaption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (id == SubfixCommand && subfixSequence != null)
+            {
+                string location;
+                try { location = subfixSequence.Path; }
+                catch (Exception error) { location = error.Message; }
+                MessageBox.Show("Select one draft dimension. " + SubfixCycle.Description +
+                    " Custom entries are left unchanged.\r\n\r\nEdit one label per line in the file below. Changes apply on the next click.\r\n\r\n" +
+                    location, "Hammill " + SubfixCaption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
             else if (id == LimitToleranceCommand)
                 MessageBox.Show("Select one inch or dual-unit dimension. Each click advances through +/-0.0005, +/-0.001, +/-0.002 inch, Nominal (no tolerance), and Reference, then repeats. Nominal and Reference keep the current decimal places. Other tolerances start at +/-0.0005. The dimension stays selected.", "Hammill " + ToleranceCaption, MessageBoxButtons.OK, MessageBoxIcon.Information);
             else if (id == StyleCycleCommand && styleSequence != null)
@@ -267,7 +285,7 @@ namespace Hammill.MacroLauncher
                 // shared application/document/add-in object used by other managed extensions.
                 try { if (Marshal.IsComObject(subscription)) Marshal.ReleaseComObject(subscription); } catch (Exception error) { Log(error.Message); }
             }
-            connected.Clear(); native = null; catalog = null; icons = null; styleSequence = null;
+            connected.Clear(); native = null; catalog = null; icons = null; styleSequence = null; subfixSequence = null;
         }
 
         private void Log(string message)

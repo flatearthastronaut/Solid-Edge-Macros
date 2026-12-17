@@ -255,30 +255,35 @@ namespace CoopManager
                 foreach(var item in obsolete)CheckRemovable(item.Path);
                 var previous=CategoryPreferences.ReadShared(shared);var next=CategoryPreferences.ReadShared(shared);
                 next.Set(new Entry{PackageKey=p.Release.Key},category);
-                string stylePath=SupportingFiles.UsesStyles(p)?Files.Child(shared,SupportingFiles.Styles):null;
-                bool seedStyles=SupportingFiles.MissingShared(p,shared),stylesPublished=false;
+                var missing=SupportingFiles.Required(p).Where(file=>!File.Exists(Files.Child(shared,file))).ToList();
+                var createdLists=new List<XElement>();
                 string control=Files.Child(shared,ControlFolder),txn=Files.Child(control,"transaction-"+Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(txn);
                 string staged=Path.Combine(txn,"payload"),backup=Path.Combine(txn,"previous-build"),categoryPath=Files.Child(shared,CategoryPreferences.FileName);
                 bool existed=File.Exists(destination),hadCategories=File.Exists(categoryPath),categoryWritten=false,published=false;
-                string styleStage=Path.Combine(txn,"styles");
                 var moved=new List<KeyValuePair<string,string>>();
                 try
                 {
                     Stage(p,staged);
-                    if(seedStyles)SupportingFiles.StageSeed(p,styleStage);
+                    foreach(string file in missing)SupportingFiles.StageSeed(staged,file,Path.Combine(txn,file));
                     if(hadCategories)Files.Copy(categoryPath,Path.Combine(txn,"previous-categories.xml"));
                     var recovery=new XElement("publication",new XAttribute("destination",destination),new XAttribute("previousBuild",existed),new XAttribute("publishedHash",Files.Hash(staged)),
                         new XAttribute("previousCategories",hadCategories),new XAttribute("categoryFile",categoryPath),
                         obsolete.Select((item,index)=>new XElement("obsolete",new XAttribute("path",item.Path),new XAttribute("backup",Files.Child(txn,"obsolete-"+index)))));
-                    if(seedStyles)recovery.Add(new XElement("support",new XAttribute("path",stylePath),new XAttribute("hash",Files.Hash(styleStage))));
+                    foreach(string file in missing)
+                        recovery.Add(new XElement("support",new XAttribute("path",Files.Child(shared,file)),new XAttribute("hash",Files.Hash(Path.Combine(txn,file)))));
                     WriteJournal(txn,recovery);
                     // Publish a complete file by rename/replace on the destination filesystem. A user
                     // can see the previous or new complete build, never a partially copied ZIP/EXE.
                     next.WriteShared(shared);categoryWritten=true;
                     // Move without overwrite: even a concurrent manual creation must
                     // never be replaced with the package's rollout default.
-                    if(seedStyles){File.Move(styleStage,stylePath);stylesPublished=true;}
+                    foreach(var record in recovery.Elements("support"))
+                    {
+                        string target=(string)record.Attribute("path");
+                        File.Move(Path.Combine(txn,Path.GetFileName(target)),target);
+                        createdLists.Add(record);
+                    }
                     if(existed)File.Replace(staged,destination,backup);else File.Move(staged,destination);
                     published=true;
                     // Old releases move into the private transaction only after the new file is
@@ -307,13 +312,14 @@ namespace CoopManager
                             if(File.Exists(destination))File.Replace(backup,destination,null);else File.Move(backup,destination);
                         }
                         else if(published && !existed && File.Exists(destination))File.Delete(destination);
-                        if(stylesPublished && File.Exists(stylePath))
+                        foreach(var record in createdLists)
                         {
-                            // Preserve a concurrent administrator edit for review instead
-                            // of deleting data that no longer matches this transaction.
-                            var record=XDocument.Load(Path.Combine(txn,"recovery.xml")).Root.Element("support");
-                            if(Files.Hash(stylePath)!=(string)record.Attribute("hash"))throw new IOException("Shared style list changed during rollback; keep it for review.");
-                            File.Delete(stylePath);
+                            // Only undo moves we completed. Preserve any concurrent
+                            // administrator edits and leave the journal for review.
+                            string target=(string)record.Attribute("path");
+                            if(!File.Exists(target))continue;
+                            if(Files.Hash(target)!=(string)record.Attribute("hash"))throw new IOException("Shared list changed during rollback. Keep it for review: "+target);
+                            File.Delete(target);
                         }
                         if(categoryWritten){if(hadCategories)previous.WriteShared(shared);else if(File.Exists(categoryPath))File.Delete(categoryPath);}
                         CleanupTransaction(control,txn);
