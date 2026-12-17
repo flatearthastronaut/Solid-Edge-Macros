@@ -50,6 +50,9 @@ public sealed class CycleTestDimension
     public string PrefixString { get; set; }
     public string SuffixString { get; set; }
     public string SubfixString { get; set; }
+    public bool IgnoreCenter;
+    private int alignment;
+    public int SubfixAlignment { get { return alignment; } set { if (!IgnoreCenter || value != 1) alignment = value; } }
     public string SuperfixString { get; set; }
     public string SubfixString2 { get; set; }
     public string OverrideString { get; set; }

@@ -13,6 +13,7 @@ namespace Hammill.MacroLauncher
     {
         internal const int StyleCycleImage = 10;
         internal const int LimitToleranceImage = 12;
+        internal const int SubfixImage = 14;
         public string FileName;
         public readonly Dictionary<int, int> ResourceIds = new Dictionary<int, int>();
 
@@ -44,15 +45,20 @@ namespace Hammill.MacroLauncher
                 // copy avoids modifying the loaded add-in or holding 32-bit module handles.
                 handle = BeginUpdateResource(temporary, false);
                 if (handle == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
-                using (var cycle = CreateStyleCycleIcon())
+                using (var cycle = CreateCycleIcon(".000", 33, 9, 39))
                 {
                     WritePng(handle, StyleCycleImage, cycle, 32);
                     WritePng(handle, StyleCycleImage + 1, cycle, 40);
                 }
-                using (var limits = CreateCycleIcon(true))
+                using (var limits = CreateCycleIcon("\u00b1", 58, 35, 23))
                 {
                     WritePng(handle, LimitToleranceImage, limits, 32);
                     WritePng(handle, LimitToleranceImage + 1, limits, 40);
+                }
+                using (var subfix = CreateCycleIcon("TYP", 42, 15, 34))
+                {
+                    WritePng(handle, SubfixImage, subfix, 32);
+                    WritePng(handle, SubfixImage + 1, subfix, 40);
                 }
                 foreach (var entry in catalog.Entries)
                 {
@@ -93,10 +99,7 @@ namespace Hammill.MacroLauncher
             return SystemIcons.Application.ToBitmap();
         }
 
-        private static Bitmap CreateStyleCycleIcon()
-        { return CreateCycleIcon(false); }
-
-        private static Bitmap CreateCycleIcon(bool tolerance)
+        private static Bitmap CreateCycleIcon(string text, int size, int left, int top)
         {
             // The same code-drawn Hammill green artwork style as the standalone
             // tools, encoded with alpha like the other ribbon resources.
@@ -104,10 +107,10 @@ namespace Hammill.MacroLauncher
             using (var g = Graphics.FromImage(result))
             using (var green = new SolidBrush(Color.FromArgb(114, 148, 3)))
             using (var pen = new Pen(green, 9))
-            using (var font = new Font("Segoe UI", tolerance ? 58 : 33, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var font = new Font("Segoe UI", size, FontStyle.Bold, GraphicsUnit.Pixel))
             {
                 g.Clear(Color.Transparent); g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.DrawString(tolerance ? "\u00b1" : ".000", font, green, tolerance ? 35 : 9, tolerance ? 23 : 39);
+                g.DrawString(text, font, green, left, top);
                 g.DrawArc(pen, 16, 14, 96, 100, 205, 105);
                 g.DrawArc(pen, 16, 14, 96, 100, 25, 105);
                 g.FillPolygon(green, new[] { new Point(103, 15), new Point(106, 40), new Point(83, 29) });

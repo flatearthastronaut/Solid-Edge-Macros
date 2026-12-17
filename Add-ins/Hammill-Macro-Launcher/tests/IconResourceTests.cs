@@ -75,6 +75,12 @@ internal static class IconResourceTests
                 check(limits.Width == 32 && limitsHigh.Width == 40 && limits.GetPixel(0, 0).A == 0, "limit tolerance has its own transparent large icon pair");
                 limitsHigh.Save(Path.Combine(Path.GetDirectoryName(resources.FileName), "Limit tolerance icon.png"), ImageFormat.Png);
             }
+            using (var subfix = ReadPng(module, IconResources.SubfixImage))
+            using (var high = ReadPng(module, IconResources.SubfixImage + 1))
+            {
+                check(subfix.Width == 32 && high.Width == 40 && subfix.GetPixel(0, 0).A == 0, "Cycle Subfix has transparent 32/40px PNGs");
+                high.Save(Path.Combine(Path.GetDirectoryName(resources.FileName), "Subfix icon.png"), ImageFormat.Png);
+            }
         }
         finally { if (module != IntPtr.Zero) FreeLibrary(module); }
     }

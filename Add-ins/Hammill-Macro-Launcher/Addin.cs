@@ -15,8 +15,8 @@ using Environment = System.Environment;
 [assembly: AssemblyTitle("Hammill Add-ins")]
 [assembly: AssemblyCompany("Hammill")]
 [assembly: AssemblyProduct("Hammill Add-ins")]
-[assembly: AssemblyVersion("0.10.0.0")]
-[assembly: AssemblyFileVersion("0.10.0.0")]
+[assembly: AssemblyVersion("0.11.0.0")]
+[assembly: AssemblyFileVersion("0.11.0.0")]
 [assembly: ComVisible(false)]
 
 namespace Hammill.MacroLauncher
@@ -27,6 +27,8 @@ namespace Hammill.MacroLauncher
         internal const string ApplicationEnvironment = "{26618394-09D6-11D1-BA07-080036230602}";
         internal const int StyleCycleCommand = 2; // Built-ins are below persisted macro IDs (100+).
         internal const int LimitToleranceCommand = 3;
+        internal const int SubfixCommand = 4;
+        internal const string SubfixCaption = "Cycle Subfix";
         internal const string PlacesCaption = "Cycle Places", ToleranceCaption = "Cycle Tolerance";
         internal static readonly Dictionary<string, string> Environments = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
             { ApplicationEnvironment, "application" },
@@ -100,6 +102,8 @@ namespace Hammill.MacroLauncher
                         "Apply the next style in the selected dimension's configured family.", icons == null ? -1 : IconResources.StyleCycleImage);
                     RegisterButton(extended, category, LimitToleranceCommand, "limit-tolerance-cycle", ToleranceCaption, "Drafting",
                         "Cycle inch limits through +/-0.0005, +/-0.001, +/-0.002, Nominal, then Reference.", icons == null ? -1 : IconResources.LimitToleranceImage);
+                    RegisterButton(extended, category, SubfixCommand, "cycle-subfix", SubfixCaption, "Drafting",
+                        SubfixCycle.Description, icons == null ? -1 : IconResources.SubfixImage);
                 }
                 foreach (var entry in catalog.Entries.Where(x => x.Environments.Split(',').Contains(name)))
                 {
@@ -148,7 +152,7 @@ namespace Hammill.MacroLauncher
                     }
                     MessageBox.Show(summary, "Hammill Macro Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information); return;
                 }
-                if (id == StyleCycleCommand || id == LimitToleranceCommand)
+                if (id == StyleCycleCommand || id == LimitToleranceCommand || id == SubfixCommand)
                 {
                     // Runs directly on SE's command callback thread. No EXE launch,
                     // ROT connection, modal success dialog or document-wide scan.
@@ -163,6 +167,7 @@ namespace Hammill.MacroLauncher
                         {
                             int command = pendingDraftingCommands.Dequeue();
                             if (command == StyleCycleCommand) ExecuteStyleCycle(hostApplication, styleSequence, cycleStyleIndex);
+                            else if (command == SubfixCommand) SubfixCycle.Run(hostApplication);
                             else ExecuteLimitTolerance(hostApplication);
                         }
                     }
@@ -178,7 +183,13 @@ namespace Hammill.MacroLauncher
                 using (var process = Process.Start(new ProcessStartInfo { FileName = executable, WorkingDirectory = Path.GetDirectoryName(executable), UseShellExecute = false, CreateNoWindow = true })) { }
                 Log("Launched " + macro.Name);
             }
-            catch (Exception error) { Log("Command failed: " + error); MessageBox.Show(error.Message, id == LimitToleranceCommand ? "Hammill " + ToleranceCaption : id == StyleCycleCommand ? "Hammill " + PlacesCaption : "Hammill Macro Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            catch (Exception error)
+            {
+                Log("Command failed: " + error);
+                string title = id == SubfixCommand ? SubfixCaption : id == LimitToleranceCommand ? ToleranceCaption :
+                    id == StyleCycleCommand ? PlacesCaption : "Macro Launcher";
+                MessageBox.Show(error.Message, "Hammill " + title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         internal static string ExecuteStyleCycle(object application, StyleSequenceFile configuration, StyleIndex index)
@@ -202,7 +213,9 @@ namespace Hammill.MacroLauncher
 
         private void OnHelp(int window, int help, int id)
         {
-            if (id == LimitToleranceCommand)
+            if (id == SubfixCommand)
+                MessageBox.Show("Select one draft dimension. " + SubfixCycle.Description + " The next click starts again at TYP(2). Custom subfixes are left unchanged.", "Hammill " + SubfixCaption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            else if (id == LimitToleranceCommand)
                 MessageBox.Show("Select one inch or dual-unit dimension. Each click advances through +/-0.0005, +/-0.001, +/-0.002 inch, Nominal (no tolerance), and Reference, then repeats. Nominal and Reference keep the current decimal places. Other tolerances start at +/-0.0005. The dimension stays selected.", "Hammill " + ToleranceCaption, MessageBoxButtons.OK, MessageBoxIcon.Information);
             else if (id == StyleCycleCommand && styleSequence != null)
             {
@@ -232,7 +245,7 @@ namespace Hammill.MacroLauncher
         {
             // Called frequently by SE: no filesystem scans, hashing or XML reads on this path.
             text = null;
-            flags = id == 1 || id == StyleCycleCommand || id == LimitToleranceCommand || (catalog != null && catalog.Entries.Any(x => x.CommandId == id)) ? 1 : 0;
+            flags = id == 1 || id == StyleCycleCommand || id == LimitToleranceCommand || id == SubfixCommand || (catalog != null && catalog.Entries.Any(x => x.CommandId == id)) ? 1 : 0;
         }
 
         public void OnDisconnection(SeDisconnectMode mode)

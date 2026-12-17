@@ -47,6 +47,7 @@ internal static class Tests
             bool ambiguous=false;try{VideoTooltip.Discover(videoExe,"Demo");}catch(InvalidDataException){ambiguous=true;}Check(ambiguous,"ambiguous videos are not chosen arbitrarily");
             StyleCycleTests.Run(run, Check);
             ToleranceCycleTests.Run(Check);
+            SubfixCycleTests.Run(Check);
             SharedStyleTests.Run(run, Check);
             Check(MacroCatalog.ManagerFolder(settings, documents) == Path.Combine(documents, "Add-ins"), "manager default uses user's Documents/Add-ins");
             new XDocument(new XElement("settings", new XElement("source", "Z:\\NeverScanThePublishShare"), new XElement("local", local))).Save(settings);
@@ -139,6 +140,13 @@ internal static class Tests
             Check(RibbonState.Update(migrationPath, catalog).Version == 13 && catalog.Entries.Single(x => x.Key == "tool").CommandId == 150 && RibbonState.Update(migrationPath, Scan()).Version == 13,
                 "Reference tooltip refreshes once without changing existing command IDs");
 
+            oldLines[0] = "hammill-launcher-ribbon-v8-reference-tolerance";
+            oldState.Root.SetAttributeValue("version", 13);
+            oldState.Root.SetAttributeValue("signature", MacroCatalog.Hash(Encoding.UTF8.GetBytes(String.Join("\n", oldLines))));
+            oldState.Save(migrationPath);
+            Check(RibbonState.Update(migrationPath, catalog).Version == 14 && catalog.Entries.Single(x => x.Key == "tool").CommandId == 150 && RibbonState.Update(migrationPath, Scan()).Version == 14,
+                "Cycle Subfix refreshes the ribbon once and retains existing macro IDs");
+
             string statePath = Path.Combine(run, "State", "ribbon.xml");
             var state1 = RibbonState.Update(statePath, catalog); int toolId = catalog.Entries.Single(x => x.Key == "tool").CommandId;
             Check(state1.Version == 1 && toolId >= 100, "first scan allocates a GUI version and command IDs");
@@ -186,7 +194,7 @@ internal static class Tests
             File.Delete(Path.Combine(local, "HammillMacros.xml")); Package("tool", true, "Tool.exe", "Tool.png");
 
             var resourcesCatalog = Scan(); var resourcesState = RibbonState.Update(statePath, resourcesCatalog);
-            string template = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "Compiled Executables", "Hammill-Macro-Launcher-v0.10", "Hammill.MacroLauncher.Resources.dll"));
+            string template = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "Compiled Executables", "Hammill-Macro-Launcher-v0.11", "Hammill.MacroLauncher.Resources.dll"));
             string stale = Path.Combine(run, "IconCache", "ribbon-" + oldSignature + ".dll");
             Directory.CreateDirectory(Path.GetDirectoryName(stale));
             File.WriteAllText(stale, "old bitmap cache fixture");

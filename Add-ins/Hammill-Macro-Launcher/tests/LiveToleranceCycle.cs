@@ -66,6 +66,19 @@ internal static class LiveToleranceCycle
                             Check((metricPrimary?(int)style.PrimaryDecimalRoundOff:(int)style.SecondaryDecimalRoundOff)==(dual && expected==.0005m?5:4) &&
                                 (int)shared.PrimaryDecimalRoundOff==4 && (int)shared.SecondaryDecimalRoundOff==4,"metric precision follows inch minus one and shared definitions are unchanged");
                         }
+                        // Check the first subfix independently of measured text,
+                        // including blank and wrap, while native limits are active.
+                        dim.SubfixAlignment=2;
+                        foreach(string expected in new[]{"TYP(2)","TYP(3)","TYP(4)","B.C.","INT","S.C.","","TYP(2)"})
+                        {
+                            SubfixCycle.Run((object)app);
+                            Check(((string)dim.SubfixString??"")==expected && (int)dim.SubfixAlignment==1 &&
+                                (int)selection.Count==1 && (double)dim.Value==nominal && (double)dim.TrackDistance==track &&
+                                (string)dim.PrefixString=="TEST " && (string)dim.SuffixString==" B.C" && (int)dim.DisplayType==4,
+                                "centered subfix '"+expected+"' with measurement, text, limits and selection preserved");
+                            var labels=Texts((object)dim);
+                            Check(expected=="" ? !labels.Contains("S.C.") : labels.Contains(expected), "rendered subfix matches '"+expected+"' ("+String.Join(" | ",labels)+")");
+                        }
                         // Applying another named style can reset local settings.
                         // Confirm its precision change never changes physical limits.
                         dynamic alternate=scope.Own(definitions.Add(name+" next",name));
@@ -95,6 +108,9 @@ internal static class LiveToleranceCycle
                     dynamic sheet=scope.Own(((dynamic)scratch).ActiveSheet), dims=scope.Own(sheet.Dimensions), dim=scope.Own(dims.Item(lastIndex));
                     dynamic selection=scope.Own(((dynamic)scratch).SelectSet);selection.RemoveAll();selection.Add(dim);
                     AssertDisplay((object)dim,0m,true,3,2,true);
+                    Check((string)dim.SubfixString=="TYP(2)" && (int)dim.SubfixAlignment==1,"centered subfix survives style, tolerance and save/reopen");
+                    SubfixCycle.Run((object)app);
+                    Check((string)dim.SubfixString=="TYP(3)" && (int)dim.SubfixAlignment==1 && (int)dim.DisplayType==6,"reopened Reference resumes subfix cycle independently");
                     Check(Addin.ExecuteLimitTolerance((object)app)==.0005m,"reopened Reference dimension resumes at half-thousandths without hidden state");
                     AssertDisplay((object)dim,.0005m,true);
                     Check(Addin.ExecuteLimitTolerance((object)app)==.001m,"next click continues to thousandths");

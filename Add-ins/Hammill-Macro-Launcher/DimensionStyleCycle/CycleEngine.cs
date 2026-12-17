@@ -92,7 +92,7 @@ namespace Hammill.DimensionStyleCycle
         // text, explicit tolerance amounts, display mode and manual leader position
         // on the dimension while allowing the new style to supply decimal precision.
         private static readonly string[] Fields = {
-            "PrefixString", "SuffixString", "SubfixString", "SuperfixString", "SubfixString2", "OverrideString",
+            "PrefixString", "SuffixString", "SubfixString", "SuperfixString", "SubfixString2", "SubfixAlignment", "OverrideString",
             "PrimaryUpperTolerance", "PrimaryLowerTolerance", "PrimaryToleranceSymbol",
             "SecondaryUpperTolerance", "SecondaryLowerTolerance", "SecondaryToleranceSymbol",
             "DisplayType", "TrackDistance", "TrackAngle", "BreakPosition", "BreakDistance"
