@@ -50,12 +50,15 @@ internal static class LiveToleranceCycle
                         style.Name=name;dim.DisplayType=1;dim.PrefixString="TEST ";dim.SuffixString=" B.C";
                         double nominal=(double)dim.Value,track=(double)dim.TrackDistance;
                         selection.RemoveAll();selection.Add(dim);
-                        for(int click=0;click<11;click++)
+                        // Start on a fresh Nominal and finish on .002 so Cycle Places
+                        // can be tested before the two zero-offset displays.
+                        for(int click=0;click<14;click++)
                         {
-                            decimal expected=new[]{.0005m,.001m,.002m,0m}[click%4];
+                            decimal expected=new[]{0m,.0005m,.001m,.002m,0m}[click%5];
+                            bool reference=click%5==0;
                             var timer=Stopwatch.StartNew();decimal actual=Addin.ExecuteLimitTolerance((object)app);timer.Stop();times.Add(timer.Elapsed.TotalMilliseconds);
-                            Check(actual==expected && (int)dim.DisplayType==(expected==0m?1:4),"family "+family+" click "+(click+1)+" cycles limits/Nominal");
-                            AssertDisplay((object)dim,expected,dual);
+                            Check(actual==expected && (int)dim.DisplayType==(reference?6:expected==0m?1:4),"family "+family+" click "+(click+1)+" cycles Reference, limits and Nominal");
+                            AssertDisplay((object)dim,expected,dual,click==0?2:0,0,reference);
                             Check((double)dim.Value==nominal && (double)dim.TrackDistance==track && (int)selection.Count==1 &&
                                 (string)dim.PrefixString=="TEST " && (string)dim.SuffixString==" B.C" && (string)style.Name==name &&
                                 (int)style.PrimaryUnits==(metricPrimary?3:5) && (int)style.SecondaryUnits==(metricPrimary?5:3) && (bool)style.DualDisplay==dual && (int)style.TextOrientation==orientation,
@@ -72,12 +75,17 @@ internal static class LiveToleranceCycle
                         AssertDisplay((object)dim,.002m,dual,4,3);
                         Check(Addin.ExecuteLimitTolerance((object)app)==0m && (int)style.PrimaryDecimalRoundOff==(metricPrimary?5:6) && (int)style.SecondaryDecimalRoundOff==(metricPrimary?6:5),"Nominal preserves places chosen by Cycle Places");
                         AssertDisplay((object)dim,0m,dual,4,3);
+                        Check(Addin.ExecuteLimitTolerance((object)app)==0m && (int)dim.DisplayType==6,"Reference follows Nominal after Cycle Places");
+                        AssertDisplay((object)dim,0m,dual,4,3,true);
                         Check(Addin.ExecuteLimitTolerance((object)app)==.0005m,"style and tolerance commands can alternate on the same dimension");
                         AssertDisplay((object)dim,.0005m,dual);
                     }
-                    // Save the last dimension in the newly added Nominal state.
+                    // After reopen the native display must be enough to resume.
                     Addin.ExecuteLimitTolerance((object)app);Addin.ExecuteLimitTolerance((object)app);
-                    Check(Addin.ExecuteLimitTolerance((object)app)==0m,"Nominal state is ready for save/reopen");
+                    dynamic last=scope.Own(dims.Item(lastIndex));
+                    Check(Addin.ExecuteLimitTolerance((object)app)==0m && (int)last.DisplayType==1,"Nominal precedes Reference");
+                    Check(Addin.ExecuteLimitTolerance((object)app)==0m,"Reference state is ready for save/reopen");
+                    AssertDisplay((object)last,0m,true,3,2,true);
                     ((dynamic)scratch).SaveAs(Path.Combine(run,"Tolerance test.dft"));
                 }
                 ((dynamic)scratch).Close(false);ComScope.Release(scratch);scratch=null;
@@ -86,8 +94,8 @@ internal static class LiveToleranceCycle
                 {
                     dynamic sheet=scope.Own(((dynamic)scratch).ActiveSheet), dims=scope.Own(sheet.Dimensions), dim=scope.Own(dims.Item(lastIndex));
                     dynamic selection=scope.Own(((dynamic)scratch).SelectSet);selection.RemoveAll();selection.Add(dim);
-                    AssertDisplay((object)dim,0m,true);
-                    Check(Addin.ExecuteLimitTolerance((object)app)==.0005m,"reopened Nominal dimension resumes at half-thousandths without hidden state");
+                    AssertDisplay((object)dim,0m,true,3,2,true);
+                    Check(Addin.ExecuteLimitTolerance((object)app)==.0005m,"reopened Reference dimension resumes at half-thousandths without hidden state");
                     AssertDisplay((object)dim,.0005m,true);
                     Check(Addin.ExecuteLimitTolerance((object)app)==.001m,"next click continues to thousandths");
                     AssertDisplay((object)dim,.001m,true);
@@ -106,18 +114,21 @@ internal static class LiveToleranceCycle
             }
         }
     }
-    private static void AssertDisplay(object dim,decimal tolerance,bool dual,int inchPlaces=0,int metricPlaces=0)
+    private static void AssertDisplay(object dim,decimal tolerance,bool dual,int inchPlaces=0,int metricPlaces=0,bool reference=false)
     {
         var text=Texts(dim);
         if(inchPlaces==0)inchPlaces=tolerance==.0005m?4:3;
         string format="F"+inchPlaces;
         if(tolerance==0m)
         {
-            // Count rendered numeric tokens, not just stored strings: true Nominal
-            // must show one value per unit, never a pair of equal zero-tolerance limits.
+            // Both zero-offset types must render a single measurement per unit.
+            string mode=reference?"Reference":"Nominal";
+            // GetDisplayData can return null text for Reference decoration.
+            // Verify the actual SDK display type and the numeric text below.
+            text=text.Select(t=>t.Trim('(',')',' ')).ToList();
             double value;var numbers=text.Where(t=>Double.TryParse(t,NumberStyles.Float,CultureInfo.InvariantCulture,out value)).ToArray();
-            Check((int)((dynamic)dim).DisplayType==1 && numbers.Length==(dual?2:1) && text.Contains(1m.ToString(format,CultureInfo.InvariantCulture)),"native Nominal renders one inch measurement without tolerance text ("+String.Join(" | ",text)+")");
-            if(dual)Check(text.Contains(25.4m.ToString("F"+(metricPlaces==0?2:metricPlaces),CultureInfo.InvariantCulture)),"dual Nominal renders one metric measurement at the retained precision");
+            Check((int)((dynamic)dim).DisplayType==(reference?6:1) && numbers.Length==(dual?2:1) && text.Contains(1m.ToString(format,CultureInfo.InvariantCulture)),"native "+mode+" renders one inch measurement without tolerance text ("+String.Join(" | ",text)+")");
+            if(dual)Check(text.Contains(25.4m.ToString("F"+(metricPlaces==0?2:metricPlaces),CultureInfo.InvariantCulture)),"dual "+mode+" renders one metric measurement at the retained precision");
             return;
         }
         string upper=(1+tolerance).ToString(format,CultureInfo.InvariantCulture), lower=(1-tolerance).ToString(format,CultureInfo.InvariantCulture);
@@ -135,7 +146,7 @@ internal static class LiveToleranceCycle
         {
             dynamic data=scope.Own(((dynamic)dimension).GetDisplayData());var lines=new List<string>();
             for(int i=0;i<(int)data.GetTextCount();i++)
-            {string text="";double a=0,b=0,c=0,d=0,e=0,f=0,g=0,h=0,j=0;data.GetTextAtIndex(i,ref text,ref a,ref b,ref c,ref d,ref e,ref f,ref g,ref h,ref j);lines.Add(text.Trim());}
+            {string text="";double a=0,b=0,c=0,d=0,e=0,f=0,g=0,h=0,j=0;data.GetTextAtIndex(i,ref text,ref a,ref b,ref c,ref d,ref e,ref f,ref g,ref h,ref j);if(!String.IsNullOrWhiteSpace(text))lines.Add(text.Trim());}
             return lines;
         }
     }

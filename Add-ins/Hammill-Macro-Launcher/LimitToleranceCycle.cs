@@ -7,11 +7,16 @@ namespace Hammill.MacroLauncher
 {
     internal static class LimitToleranceCycle
     {
-        internal const int Nominal = 1, Limits = 4, UnitTolerance = 15, Inches = 5, Millimeters = 3;
+        // Solid Edge DimDispTypeConstants. Reference is a native display mode
+        // so it survives save/reopen without changing the measured value or prefix.
+        internal const int Nominal = 1, Limits = 4, Reference = 6, UnitTolerance = 15, Inches = 5, Millimeters = 3;
         private static readonly decimal[] Presets = { .0005m, .001m, .002m };
 
         internal static decimal Next(int display, string upper, string lower, int toleranceUnits)
         {
+            // Both Nominal and Reference have zero offsets. The current native
+            // display distinguishes the two steps, even on a fresh selection.
+            if (display == Nominal) return 0m;
             decimal u, l;
             if (display == Limits && TryInches(upper, toleranceUnits, out u) && TryInches(lower, toleranceUnits, out l))
                 for (int i = 0; i < Presets.Length; i++)
@@ -67,7 +72,7 @@ namespace Hammill.MacroLauncher
 
                 var before = new ToleranceState((object)dimension, (object)style);
                 decimal tolerance = Next(before.Display, before.Upper, before.Lower, before.Units);
-                int targetDisplay = tolerance == 0m ? Nominal : Limits;
+                int targetDisplay = before.Display == Nominal ? Reference : tolerance == 0m ? Nominal : Limits;
                 // Changing style is unnecessary: edit this dimension's local
                 // properties, keep its unit order/orientation and all model links.
                 var protectedState = new DimensionState((object)dimension,
@@ -80,7 +85,7 @@ namespace Hammill.MacroLauncher
                     // Precision is part of each limit preset: four inch places for
                     // half-thousandths, three for the other two tolerances.
                     // Dual dimensions use exactly one fewer metric place. Nominal
-                    // keeps the current places, including manual/Cycle Places edits.
+                    // and Reference keep manual precision and Cycle Places edits.
                     if (tolerance != 0m)
                     {
                         if (inchPrimary) style.PrimaryDecimalRoundOff = requiredPrecision;
@@ -101,8 +106,8 @@ namespace Hammill.MacroLauncher
                     dimension.DisplayType = UnitTolerance;
                     dimension.PrimaryUpperTolerance = Number(tolerance);
                     dimension.PrimaryLowerTolerance = Number(-tolerance);
-                    // On the Nominal step, zero the numeric offsets before hiding
-                    // them so old +/- values cannot survive as active native limits.
+                    // Clear numeric offsets for both Nominal and Reference so old
+                    // +/- values cannot survive as active native limits.
                     dimension.DisplayType = targetDisplay;
                     protectedState.RestoreAndVerify((object)dimension);
                     decimal u, l;
@@ -158,8 +163,10 @@ namespace Hammill.MacroLauncher
                 d.UseStandardLimitAndFitTolerance = false;
                 s.PrimaryLinearToleranceUnits = Units;
                 // Restore known numeric offsets even when their original mode was
-                // Nominal, so a failed exit does not leave hidden nonzero offsets.
-                d.DisplayType = Display == Limits || Display == UnitTolerance || (Display == Nominal && numericTolerance) ? UnitTolerance : Display;
+                // Nominal or Reference, so a failed exit leaves no new offsets.
+                bool restoreOffsets = Display == Limits || Display == UnitTolerance ||
+                    ((Display == Nominal || Display == Reference) && numericTolerance);
+                d.DisplayType = restoreOffsets ? UnitTolerance : Display;
                 d.PrimaryUpperTolerance = Upper; d.PrimaryLowerTolerance = Lower;
                 s.SecondaryToleranceEquivalent = false;
                 d.SecondaryUpperTolerance = secondaryUpper; d.SecondaryLowerTolerance = secondaryLower;

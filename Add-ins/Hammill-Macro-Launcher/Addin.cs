@@ -15,8 +15,8 @@ using Environment = System.Environment;
 [assembly: AssemblyTitle("Hammill Add-ins")]
 [assembly: AssemblyCompany("Hammill")]
 [assembly: AssemblyProduct("Hammill Add-ins")]
-[assembly: AssemblyVersion("0.9.0.0")]
-[assembly: AssemblyFileVersion("0.9.0.0")]
+[assembly: AssemblyVersion("0.10.0.0")]
+[assembly: AssemblyFileVersion("0.10.0.0")]
 [assembly: ComVisible(false)]
 
 namespace Hammill.MacroLauncher
@@ -99,7 +99,7 @@ namespace Hammill.MacroLauncher
                     RegisterButton(extended, category, StyleCycleCommand, "dimension-style-cycle", PlacesCaption, "Drafting",
                         "Apply the next style in the selected dimension's configured family.", icons == null ? -1 : IconResources.StyleCycleImage);
                     RegisterButton(extended, category, LimitToleranceCommand, "limit-tolerance-cycle", ToleranceCaption, "Drafting",
-                        "Cycle inch limits: +/-0.0005, +/-0.001, +/-0.002, then Nominal (no tolerance).", icons == null ? -1 : IconResources.LimitToleranceImage);
+                        "Cycle inch limits through +/-0.0005, +/-0.001, +/-0.002, Nominal, then Reference.", icons == null ? -1 : IconResources.LimitToleranceImage);
                 }
                 foreach (var entry in catalog.Entries.Where(x => x.Environments.Split(',').Contains(name)))
                 {
@@ -203,7 +203,7 @@ namespace Hammill.MacroLauncher
         private void OnHelp(int window, int help, int id)
         {
             if (id == LimitToleranceCommand)
-                MessageBox.Show("Select one inch or dual-unit dimension. Each click advances: +/-0.0005, +/-0.001, +/-0.002 inch, Nominal (no tolerance), then repeats. Nominal keeps the current decimal places. Other tolerances start at +/-0.0005. The dimension stays selected.", "Hammill " + ToleranceCaption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("Select one inch or dual-unit dimension. Each click advances through +/-0.0005, +/-0.001, +/-0.002 inch, Nominal (no tolerance), and Reference, then repeats. Nominal and Reference keep the current decimal places. Other tolerances start at +/-0.0005. The dimension stays selected.", "Hammill " + ToleranceCaption, MessageBoxButtons.OK, MessageBoxIcon.Information);
             else if (id == StyleCycleCommand && styleSequence != null)
             {
                 string location;
