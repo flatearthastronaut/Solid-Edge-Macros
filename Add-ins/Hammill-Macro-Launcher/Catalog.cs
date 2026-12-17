@@ -22,6 +22,7 @@ namespace Hammill.MacroLauncher
     internal sealed class MacroCatalog
     {
         public string Folder = "";
+        internal bool Direct;
         public readonly List<MacroEntry> Entries = new List<MacroEntry>();
         public readonly List<string> Notices = new List<string>();
 
@@ -111,7 +112,14 @@ namespace Hammill.MacroLauncher
 
         public static MacroCatalog Scan(string settingsPath, string documentsFolder)
         {
-            try { return ScanFolder(ManagerFolder(settingsPath, documentsFolder)); }
+            try
+            {
+                string approved = MacroFolders.ApprovedShare(settingsPath);
+                if (approved.Length == 0) return ScanFolder(ManagerFolder(settingsPath, documentsFolder));
+                if (!MacroFolders.Same(approved, ManagerSourceFolder(settingsPath)))
+                    throw new IOException("The shared folder changed. Review it in Macro folder and save the launch choice again.");
+                return ScanFolder(approved,true);
+            }
             catch (Exception error)
             {
                 var failed = new MacroCatalog();
@@ -120,13 +128,18 @@ namespace Hammill.MacroLauncher
             }
         }
 
-        internal static MacroCatalog ScanFolder(string folder)
+        internal static MacroCatalog ScanFolder(string folder, bool direct = false, string requestedKey = null)
         {
-            var result = new MacroCatalog { Folder = folder };
+            var result = new MacroCatalog { Folder = folder, Direct = direct };
             try
             {
-                if (!Directory.Exists(result.Folder)) { result.Notices.Add("Macro Manager's local folder is unavailable: " + result.Folder); return result; }
+                if (MacroFolders.Same(folder,Path.GetPathRoot(folder)))
+                    throw new IOException("Choose a dedicated macro folder inside the drive or share.");
+                if (!Directory.Exists(folder)) throw new IOException("Macro folder is unavailable: " + folder);
                 string control = Child(result.Folder, ".se-manager");
+                if (direct && Directory.Exists(control)) throw new IOException("Choose the shared publish folder for direct launch.");
+                if (!direct && (Directory.Exists(Path.Combine(folder,".se-publisher")) || File.Exists(Path.Combine(folder,".se-manager-categories.xml"))))
+                    throw new IOException("Choose this folder under Shared network folder and enable direct launch.");
                 var manual = new ManualMacros(folder);
                 var overrides = new Dictionary<string, XElement>(StringComparer.OrdinalIgnoreCase);
                 string configPath = Child(result.Folder, "HammillMacros.xml");
@@ -141,7 +154,7 @@ namespace Hammill.MacroLauncher
                         overrides.Add(key, item);
                     }
                 }
-                string[] records = Directory.Exists(control) ? Directory.GetFiles(control, "*.xml") : new string[0];
+                string[] records = !direct && Directory.Exists(control) ? Directory.GetFiles(control, "*.xml") : new string[0];
                 foreach (string file in records.OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
                 {
                     string key = Path.GetFileNameWithoutExtension(file);
@@ -173,20 +186,40 @@ namespace Hammill.MacroLauncher
                     }
                     catch (Exception error) { result.Notices.Add(System.IO.Path.GetFileName(file) + ": " + error.Message); }
                 }
-                manual.Discover(result, overrides);
+                manual.Discover(result, overrides, requestedKey);
                 result.Entries.Sort((x, y) => StringComparer.OrdinalIgnoreCase.Compare(x.Name, y.Name));
             }
             catch (Exception error) { result.Entries.Clear(); result.Notices.Add("Macro discovery stopped: " + error.Message); }
             return result;
         }
 
+        internal string ResolveExecutable(MacroEntry entry)
+        {
+            if (Direct)
+            {
+                // Bind clicks to the startup share and family. A publisher can
+                // replace the numbered EXE or revoke its category mid-session.
+                var latest = ScanFolder(Folder,true,entry.Key);
+                var match = latest.Entries.SingleOrDefault();
+                if (match == null || match.Environments != entry.Environments)
+                    throw new IOException(entry.Name + " is unavailable. Check Macro folder and refresh the preview.\r\n" +
+                        (latest.Notices.FirstOrDefault() ?? Folder));
+                entry = match;
+            }
+            string relative = entry.Path.Substring(Folder.TrimEnd('\\','/').Length + 1);
+            string path = Child(Folder,relative);
+            if (!File.Exists(path)) throw new FileNotFoundException("This macro file is missing. Check Macro folder and restart Solid Edge.", path);
+            return path;
+        }
+
         // Apply the same ribbon labels, environment filters, icons and tooltips
         // regardless of how the macro arrived. Only managed icons require ownership.
-        internal void AddEntry(string key, string path, string relative, XElement option, List<string> owned, string version)
+        internal void AddEntry(string key, string path, string relative, XElement option, List<string> owned, string version, bool launchOnly = false)
         {
             string label = Path.GetFileNameWithoutExtension(path);
             if (owned == null) label = ManualMacros.BaseName(label);
             var entry = new MacroEntry { Key = key, Path = path, Name = DisplayText(option == null ? label : ((string)option.Attribute("name") ?? label)) };
+            if (Direct) entry.Group = "Shared macros";
             if (option != null)
             {
                 if (option.Attribute("group") != null) entry.Group = DisplayText((string)option.Attribute("group"));
@@ -197,6 +230,11 @@ namespace Hammill.MacroLauncher
                     entry.Environments = String.Join(",", env);
                 }
             }
+            entry.Version = version;
+            entry.Manual = owned == null;
+            // Rechecking a shared button only needs the executable and its
+            // eligibility. Avoid artwork and tooltip network I/O on every click.
+            if (launchOnly) { Entries.Add(entry); return; }
             string customIcon = option == null ? null : (string)option.Attribute("icon");
             if (!String.IsNullOrWhiteSpace(customIcon))
             {
@@ -205,16 +243,22 @@ namespace Hammill.MacroLauncher
             }
             else
             {
-                foreach (string extension in new[] { ".png", ".ico", ".bmp" })
+                // Published EXEs often keep a versioned filename alongside
+                // unnumbered artwork (for example Turbo Callouts.png).
+                var stems = new List<string> { relative };
+                if (Direct) stems.Add(Path.Combine(Path.GetDirectoryName(relative),label + ".exe"));
+                foreach (string stem in stems.Distinct(StringComparer.OrdinalIgnoreCase))
                 {
-                    string icon = System.IO.Path.ChangeExtension(relative, extension);
-                    if ((owned == null || owned.Contains(icon, StringComparer.OrdinalIgnoreCase)) && File.Exists(Child(Folder, icon))) { entry.IconPath = Child(Folder, icon); break; }
+                    foreach (string extension in new[] { ".png", ".ico", ".bmp" })
+                    {
+                        string icon = Path.ChangeExtension(stem, extension);
+                        if ((owned == null || owned.Contains(icon, StringComparer.OrdinalIgnoreCase)) && File.Exists(Path.Combine(Folder,icon))) { entry.IconPath = Child(Folder, icon); break; }
+                    }
+                    if (entry.IconPath != null) break;
                 }
             }
             try { entry.VideoPath = VideoTooltip.Discover(entry.Path, entry.Name); }
             catch(Exception error) { Notices.Add(entry.Name + ": tooltip unavailable: " + error.Message); }
-            entry.Version = version;
-            entry.Manual = owned == null;
             Entries.Add(entry);
         }
 
@@ -229,12 +273,13 @@ namespace Hammill.MacroLauncher
             // Resource format and DPI sizes are part of the cached presentation.
             // An upgrade must rebuild both SE's GUI and our resource DLL even
             // when the installed macros and their original artwork are unchanged.
-            var lines = new List<string> { "hammill-launcher-ribbon-v12-display-places", Folder.ToLowerInvariant() };
+            var lines = new List<string> { "hammill-launcher-ribbon-v13-shared-macros", Folder.ToLowerInvariant() };
             foreach (var entry in Entries.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
             {
                 string icon = "default";
                 try { if (entry.IconPath != null) icon = Hash(File.ReadAllBytes(entry.IconPath)); } catch { icon = "unavailable"; }
-                lines.Add(entry.Key + "|" + entry.Path.ToLowerInvariant() + "|" + entry.Name + "|" + entry.Group + "|" + entry.Environments + "|" + icon + (entry.VideoPath == null ? "" : "|video:" + entry.VideoPath));
+                string target = Direct ? entry.Key : entry.Path.ToLowerInvariant();
+                lines.Add(entry.Key + "|" + target + "|" + entry.Name + "|" + entry.Group + "|" + entry.Environments + "|" + icon + (entry.VideoPath == null ? "" : "|video:" + entry.VideoPath));
             }
             return Hash(Encoding.UTF8.GetBytes(String.Join("\n", lines)));
         }

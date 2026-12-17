@@ -15,8 +15,8 @@ using Environment = System.Environment;
 [assembly: AssemblyTitle("Hammill Add-ins")]
 [assembly: AssemblyCompany("Hammill")]
 [assembly: AssemblyProduct("Hammill Add-ins")]
-[assembly: AssemblyVersion("0.14.0.0")]
-[assembly: AssemblyFileVersion("0.14.0.0")]
+[assembly: AssemblyVersion("0.15.0.0")]
+[assembly: AssemblyFileVersion("0.15.0.0")]
 [assembly: ComVisible(false)]
 
 namespace Hammill.MacroLauncher
@@ -98,7 +98,7 @@ namespace Hammill.MacroLauncher
                 string name;
                 if (native == null || catalog == null || !Environments.TryGetValue(category, out name) || connected.Contains(category)) return;
                 var extended = (ISEAddInEx2)native;
-                RegisterButton(extended, category, 1, "status", "Macro folder", "Launcher", "Choose local and shared folders and preview ribbon macros.", -1);
+                RegisterButton(extended, category, 1, "status", "Macro folder", "Launcher", "Choose local or shared macros and preview the ribbon.", -1);
                 if (name == "draft")
                 {
                     RegisterButton(extended, category, StyleCycleCommand, "dimension-style-cycle", PlacesCaption, "Drafting",
@@ -182,12 +182,9 @@ namespace Hammill.MacroLauncher
                 }
                 var macro = catalog.Entries.FirstOrDefault(x => x.CommandId == id);
                 if (macro == null) return;
-                // Recheck the resolved path at click time in case a package was removed or replaced.
-                string relative = macro.Path.Substring(catalog.Folder.TrimEnd('\\', '/').Length + 1);
-                string executable = MacroCatalog.Child(catalog.Folder, relative);
-                if (!File.Exists(executable)) throw new FileNotFoundException("This macro file is missing. Check Macro folder and restart Solid Edge.", executable);
-                using (var process = Process.Start(new ProcessStartInfo { FileName = executable, WorkingDirectory = Path.GetDirectoryName(executable), UseShellExecute = false, CreateNoWindow = true })) { }
-                Log("Launched " + macro.Name);
+                var launch = MacroStartInfo(catalog,macro);
+                using (var process = Process.Start(launch)) { }
+                Log("Launched " + launch.FileName);
             }
             catch (Exception error)
             {
@@ -196,6 +193,13 @@ namespace Hammill.MacroLauncher
                     id == StyleCycleCommand ? PlacesCaption : "Macro Launcher";
                 MessageBox.Show(error.Message, "Hammill " + title, MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        internal static ProcessStartInfo MacroStartInfo(MacroCatalog catalog, MacroEntry macro)
+        {
+            string executable = catalog.ResolveExecutable(macro);
+            return new ProcessStartInfo { FileName = executable, WorkingDirectory = Path.GetDirectoryName(executable),
+                UseShellExecute = false, CreateNoWindow = true };
         }
 
         internal static string ExecuteStyleCycle(object application, StyleSequenceFile configuration, StyleIndex index)

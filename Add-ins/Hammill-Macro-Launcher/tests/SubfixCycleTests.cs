@@ -24,7 +24,7 @@ internal static class SubfixCycleTests
         string settings=Path.Combine(run,"Subfix settings.xml");
         new XDocument(new XElement("settings",new XElement("source",share))).Save(settings);
         var config=Addin.SharedSubfixSequence(settings);
-        File.Copy(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","Compiled Executables","Hammill-Macro-Launcher-v0.14","Shared Configuration",SubfixSequence.FileName),config.Path);
+        File.Copy(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","Compiled Executables","Hammill-Macro-Launcher-v0.15","Shared Configuration",SubfixSequence.FileName),config.Path);
         typeof(Addin).GetField("subfixSequence",flags).SetValue(addin,config);
         typeof(Addin).GetField("hostApplication",flags).SetValue(addin,app);
         var command = typeof(Addin).GetMethod("OnCommand",flags);

@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-set "HAMMILL_OUTPUT=Compiled Executables\Hammill-Macro-Launcher-v0.14"
+set "HAMMILL_OUTPUT=Compiled Executables\Hammill-Macro-Launcher-v0.15"
 if not exist "%HAMMILL_OUTPUT%" mkdir "%HAMMILL_OUTPUT%"
 if errorlevel 1 exit /b 1
 set "HAMMILL_CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -10,7 +10,7 @@ set "HAMMILL_REFS=/r:System.Core.dll /r:System.Xml.Linq.dll /r:System.Drawing.dl
 if errorlevel 1 exit /b 1
 "%HAMMILL_CSC%" /nologo /target:library /platform:x64 /optimize+ /out:"%HAMMILL_OUTPUT%\Hammill.MacroLauncher.Resources.dll" ResourceTemplate.cs
 if errorlevel 1 exit /b 1
-"%HAMMILL_CSC%" /nologo /target:exe /platform:x64 /optimize+ /r:System.Core.dll /r:System.Xml.Linq.dll /out:"%HAMMILL_OUTPUT%\Hammill Macro Catalog Check.exe" Catalog.cs ManualMacros.cs VideoTooltip.cs CatalogCheck.cs
+"%HAMMILL_CSC%" /nologo /target:exe /platform:x64 /optimize+ /r:System.Core.dll /r:System.Xml.Linq.dll /out:"%HAMMILL_OUTPUT%\Hammill Macro Catalog Check.exe" Catalog.cs ManualMacros.cs VideoTooltip.cs MacroFolders.cs CatalogCheck.cs
 if errorlevel 1 exit /b 1
 copy /y "lib\Interop.SolidEdgeFramework.dll" "%HAMMILL_OUTPUT%\Interop.SolidEdgeFramework.dll" >nul
 if errorlevel 1 exit /b 1
@@ -30,4 +30,4 @@ copy /y "..\..\normal (new design).dft" "%HAMMILL_OUTPUT%\normal (new design).df
 if errorlevel 1 exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File Package.ps1
 if errorlevel 1 exit /b 1
-echo Built Hammill Macro Launcher v0.14.
+echo Built Hammill Macro Launcher v0.15.
