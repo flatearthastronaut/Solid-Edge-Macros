@@ -1,0 +1,33 @@
+# HAMMILL DIMENSION STYLE CYCLE
+# Put the EXACT style names from your draft below, one per line.
+# Cycle Places uses the displayed units and text orientation to select a list.
+# If the name is outside that list, it matches the displayed inch precision.
+# Each click advances one line in that list and wraps after the final entry.
+# Keep each style in only one family. Reorder/add/remove lines as needed.
+# Names are case-insensitive. Blank lines and lines starting # or ; are ignored.
+# A missing next style is imported from the master when available.
+# Put this file in the ROOT of Macro Manager's shared Available/source folder.
+# Everyone using Hammill v0.6+ reads that one shared Hammill.DimensionStyles.txt.
+# Edit the shared copy: changes reload on each person's next style-cycle click.
+# No rebuilding, republishing, reinstalling or SE restart is needed for list edits.
+# Local installation copies are not read or copied to the share automatically.
+
+[Inch]
+1 2 place
+1 3 place
+1 4 place
+
+[Inch-Metric]
+2 2 place m[i]
+2 3 place m[i]
+2 4 place m[i]
+
+[Vertical Inch]
+3 2 place (vert)
+3 3 place (vert)
+3 4 place (vert)
+
+[Vertical Inch-Metric]
+4 2 place m[i] (vert)
+4 3 place m[i] (vert)
+4 4 place m[i] (vert)

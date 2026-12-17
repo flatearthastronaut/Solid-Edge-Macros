@@ -87,7 +87,8 @@ internal static class LiveToleranceCycle
                         // Confirm its precision change never changes physical limits.
                         dynamic alternate=scope.Own(definitions.Add(name+" next",name));
                         alternate.PrimaryDecimalRoundOff=metricPrimary?5:6;alternate.SecondaryDecimalRoundOff=metricPrimary?6:5;
-                        var sequence=StyleSequence.Parse("[Inch]\n"+name+"\n"+name+" next\n");
+                        string group=(orientation==2?"Vertical ":"")+(dual?"Inch-Metric":"Inch");
+                        var sequence=StyleSequence.Parse("["+group+"]\n"+name+"\n"+name+" next\n");
                         CycleEngine.Run(scratch,sequence,new StyleIndex());
                         AssertDisplay((object)dim,.002m,dual,4,3);
                         Check(Addin.ExecuteLimitTolerance((object)app)==0m && (int)style.PrimaryDecimalRoundOff==(metricPrimary?5:6) && (int)style.SecondaryDecimalRoundOff==(metricPrimary?6:5),"Nominal preserves places chosen by Cycle Places");

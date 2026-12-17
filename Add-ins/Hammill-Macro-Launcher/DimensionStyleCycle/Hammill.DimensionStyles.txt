@@ -1,9 +1,11 @@
 # HAMMILL DIMENSION STYLE CYCLE
 # Put the EXACT style names from your draft below, one per line.
-# Each click advances DOWN the selected style's list, then wraps to the top.
+# Cycle Places uses the displayed units and text orientation to select a list.
+# If the name is outside that list, it matches the displayed inch precision.
+# Each click advances one line in that list and wraps after the final entry.
 # Keep each style in only one family. Reorder/add/remove lines as needed.
 # Names are case-insensitive. Blank lines and lines starting # or ; are ignored.
-# The next named style must already exist in the draft; missing names stop the click.
+# A missing next style is imported from the master when available.
 # Put this file in the ROOT of Macro Manager's shared Available/source folder.
 # Everyone using Hammill v0.6+ reads that one shared Hammill.DimensionStyles.txt.
 # Edit the shared copy: changes reload on each person's next style-cycle click.

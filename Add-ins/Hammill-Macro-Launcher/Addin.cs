@@ -15,8 +15,8 @@ using Environment = System.Environment;
 [assembly: AssemblyTitle("Hammill Add-ins")]
 [assembly: AssemblyCompany("Hammill")]
 [assembly: AssemblyProduct("Hammill Add-ins")]
-[assembly: AssemblyVersion("0.13.0.0")]
-[assembly: AssemblyFileVersion("0.13.0.0")]
+[assembly: AssemblyVersion("0.14.0.0")]
+[assembly: AssemblyFileVersion("0.14.0.0")]
 [assembly: ComVisible(false)]
 
 namespace Hammill.MacroLauncher
@@ -102,7 +102,7 @@ namespace Hammill.MacroLauncher
                 if (name == "draft")
                 {
                     RegisterButton(extended, category, StyleCycleCommand, "dimension-style-cycle", PlacesCaption, "Drafting",
-                        "Apply the next style in the selected dimension's configured family.", icons == null ? -1 : IconResources.StyleCycleImage);
+                        "Cycle decimal places using the displayed units and text orientation.", icons == null ? -1 : IconResources.StyleCycleImage);
                     RegisterButton(extended, category, LimitToleranceCommand, "limit-tolerance-cycle", ToleranceCaption, "Drafting",
                         "Cycle inch limits through +/-0.0005, +/-0.001, +/-0.002, Nominal, then Reference.", icons == null ? -1 : IconResources.LimitToleranceImage);
                     RegisterButton(extended, category, SubfixCommand, "cycle-subfix", SubfixCaption, "Drafting",
@@ -242,7 +242,7 @@ namespace Hammill.MacroLauncher
                 string location;
                 try { location = styleSequence.Path; }
                 catch (Exception error) { location = error.Message; }
-                MessageBox.Show("Select one dimension and click to advance within its family.\r\nEveryone uses this shared list; saved edits apply on the next click:\r\n\r\n" + location,
+                MessageBox.Show("Select one dimension. Cycle Places uses its displayed units and text orientation. If the style name is outside that list, the inch precision identifies the current step.\r\nEdits to the shared list apply on the next click.\r\n\r\n" + location,
                     "Hammill " + PlacesCaption, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             else OnCommand(1);

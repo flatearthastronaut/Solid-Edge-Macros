@@ -56,16 +56,31 @@ namespace Hammill.DimensionStyleCycle
         private static Exception Invalid(int line, string message)
         { return new InvalidDataException("Hammill.DimensionStyles.txt, line " + line + ": " + message); }
 
-        public string Next(string source)
+        // The caller determines the family from the selected dimension's local
+        // display. A name can only identify a position inside that family.
+        public string Next(string family, string source, Func<string,bool> equivalent = null)
         {
-            foreach (var group in groups)
+            List<string> order;
+            if (!groups.TryGetValue(family, out order) || order.Count < 2)
+                throw new InvalidOperationException("Add at least two styles to [" + family + "] in Hammill.DimensionStyles.txt.");
+            int position = order.FindIndex(s => String.Equals(s, source.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (position < 0 && equivalent != null)
             {
-                int position = group.Value.FindIndex(s => String.Equals(s, source.Trim(), StringComparison.OrdinalIgnoreCase));
-                if (position < 0) continue;
-                if (group.Value.Count < 2) throw new InvalidOperationException("Add at least two styles to [" + group.Key + "] in Hammill.DimensionStyles.txt.");
-                return group.Value[(position + 1) % group.Value.Count];
+                // Match precision independently of list order. Administrators
+                // can reorder the four lists separately and use custom names.
+                for (int i = 0; i < order.Count; i++)
+                {
+                    if (!equivalent(order[i])) continue;
+                    if (position >= 0)
+                        throw new InvalidOperationException("Both '" + order[position] + "' and '" + order[i] +
+                            "' match the displayed inch precision in [" + family + "]. Select the intended style first.");
+                    position = i;
+                }
             }
-            throw new InvalidOperationException("The selected style, '" + source + "', is not listed in Hammill.DimensionStyles.txt. Add it to the appropriate family first.");
+            if (position < 0)
+                throw new InvalidOperationException("No style in [" + family + "] matches the displayed units, text orientation and inch precision of '" +
+                    source.Trim() + "'. Select a matching style first. The dimension was not changed.");
+            return order[(position + 1) % order.Count];
         }
     }
 }

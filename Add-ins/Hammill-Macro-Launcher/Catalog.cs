@@ -229,7 +229,7 @@ namespace Hammill.MacroLauncher
             // Resource format and DPI sizes are part of the cached presentation.
             // An upgrade must rebuild both SE's GUI and our resource DLL even
             // when the installed macros and their original artwork are unchanged.
-            var lines = new List<string> { "hammill-launcher-ribbon-v11-macro-folders", Folder.ToLowerInvariant() };
+            var lines = new List<string> { "hammill-launcher-ribbon-v12-display-places", Folder.ToLowerInvariant() };
             foreach (var entry in Entries.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
             {
                 string icon = "default";

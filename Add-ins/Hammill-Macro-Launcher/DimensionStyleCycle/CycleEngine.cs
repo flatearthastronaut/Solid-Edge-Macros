@@ -11,6 +11,86 @@ namespace Hammill.DimensionStyleCycle
         // ObjectType.igDimension, verified from the bundled SDK framework interop.
         internal const int DimensionObjectType = 488188096;
 
+        // SDK DimLinearUnitConstants, DimTextOrientationConstants and
+        // DimRoundOffTypeConstants. Read the dimension's private style before
+        // assigning a name, since doing so can reset local display overrides.
+        private sealed class Display
+        {
+            private const int Inches = 5, Millimeters = 3, Horizontal = 1, Vertical = 2, DecimalMode = 1;
+            private readonly bool dual;
+            private readonly int primary, secondary, orientation, primaryPrecision, secondaryPrecision;
+            internal readonly string Family;
+
+            internal Display(dynamic style)
+            {
+                dual = (bool)style.DualDisplay;
+                primary = (int)style.PrimaryUnits;
+                secondary = (int)style.SecondaryUnits;
+                orientation = (int)style.TextOrientation;
+                if (orientation != Horizontal && orientation != Vertical)
+                    throw new InvalidOperationException("Cycle Places supports horizontal and vertical dimension text. The dimension was not changed.");
+                if (dual ? !((primary == Millimeters && secondary == Inches) || (primary == Inches && secondary == Millimeters))
+                         : primary != Inches)
+                    throw new InvalidOperationException("Cycle Places requires inch or dual inch/millimeter units. The dimension was not changed.");
+                if (!DecimalInches((object)style))
+                    throw new InvalidOperationException("Cycle Places requires decimal inches. The dimension was not changed.");
+                Family = (orientation == Vertical ? "Vertical " : "") + (dual ? "Inch-Metric" : "Inch");
+                primaryPrecision = (int)style.PrimaryDecimalRoundOff;
+                secondaryPrecision = (int)style.SecondaryDecimalRoundOff;
+            }
+
+            private bool DecimalInches(dynamic style)
+            {
+                return (primary == Inches ? (int)style.RoundOffType : (int)style.SecondaryLinearRoundOffType) == DecimalMode;
+            }
+
+            internal bool Compatible(dynamic style)
+            {
+                return (bool)style.DualDisplay == dual && (int)style.PrimaryUnits == primary &&
+                    (!dual || (int)style.SecondaryUnits == secondary) && (int)style.TextOrientation == orientation &&
+                    DecimalInches((object)style);
+            }
+
+            internal bool Equivalent(object definitions, StyleIndex index, string name)
+            {
+                int precision = primary == Inches ? primaryPrecision : secondaryPrecision;
+                using (var scope = new ComScope())
+                {
+                    dynamic candidate;
+                    try { candidate = scope.Own(index.Find(definitions, name)); }
+                    catch (MissingStyleException)
+                    {
+                        // Older drafts may lack the entire standard family. Use
+                        // only the exact standard counterpart as an order marker
+                        // when absent. Import and verify just the next style.
+                        int places = precision - 2; // SDK decimal round-off enum
+                        if (places < 2 || places > 4 || (dual && primary != Millimeters)) return false;
+                        int group = (orientation == Vertical ? 3 : 1) + (dual ? 1 : 0);
+                        string standard = group + " " + places + " place" + (dual ? " m[i]" : "") +
+                            (orientation == Vertical ? " (vert)" : "");
+                        return String.Equals(name, standard, StringComparison.OrdinalIgnoreCase);
+                    }
+                    return Compatible((object)candidate) &&
+                        (primary == Inches ? (int)candidate.PrimaryDecimalRoundOff : (int)candidate.SecondaryDecimalRoundOff) == precision;
+                }
+            }
+
+            internal void Restore(dynamic style)
+            {
+                // Restoring the old name alone loses the very overrides that
+                // selected this family. Restore them too if a write failed.
+                if ((int)style.PrimaryUnits != primary) style.PrimaryUnits = primary;
+                if ((int)style.SecondaryUnits != secondary) style.SecondaryUnits = secondary;
+                if ((bool)style.DualDisplay != dual) style.DualDisplay = dual;
+                if ((int)style.TextOrientation != orientation) style.TextOrientation = orientation;
+                if ((int)style.PrimaryDecimalRoundOff != primaryPrecision) style.PrimaryDecimalRoundOff = primaryPrecision;
+                if ((int)style.SecondaryDecimalRoundOff != secondaryPrecision) style.SecondaryDecimalRoundOff = secondaryPrecision;
+                if (!Compatible((object)style) || (int)style.PrimaryDecimalRoundOff != primaryPrecision ||
+                    (int)style.SecondaryDecimalRoundOff != secondaryPrecision)
+                    throw new InvalidOperationException("Original dimension display settings were not retained.");
+            }
+        }
+
         public static string Run(object document, StyleSequence sequence, StyleIndex index, Action<string> importMissing = null)
         {
             // The caller owns document. This scope owns only getter/Item results;
@@ -30,7 +110,9 @@ namespace Hammill.DimensionStyleCycle
                 dynamic style = scope.Own(dimension.Style);
                 string source = (string)style.Name;
                 dynamic definitions = scope.Own(((dynamic)document).DimensionStyles);
-                string target = sequence.Next(source);
+                var display = new Display((object)style);
+                string target = sequence.Next(display.Family, source,
+                    name => display.Equivalent((object)definitions, index, name));
                 object found;
                 try { found = index.Find((object)definitions, target); }
                 catch (MissingStyleException)
@@ -48,11 +130,9 @@ namespace Hammill.DimensionStyleCycle
                 target = (string)targetDefinition.Name;
                 // A misplaced entry in the text file must not silently switch
                 // inch/dual units or reverse the primary/secondary unit order.
-                if ((bool)style.DualDisplay != (bool)targetDefinition.DualDisplay ||
-                    (int)style.PrimaryUnits != (int)targetDefinition.PrimaryUnits ||
-                    (int)style.TextOrientation != (int)targetDefinition.TextOrientation ||
-                    ((bool)style.DualDisplay && (int)style.SecondaryUnits != (int)targetDefinition.SecondaryUnits))
-                    throw new InvalidOperationException("The next style has different units or text orientation. Put it in the appropriate family in Hammill.DimensionStyles.txt. The dimension was not changed.");
+                if (!display.Compatible((object)targetDefinition))
+                    throw new InvalidOperationException("The draft definition of '" + target.Trim() + "' in [" + display.Family +
+                        "] has incompatible units, unit order, decimal format or text orientation. The dimension was not changed.");
 
                 var original = new DimensionState((object)dimension);
                 try
@@ -62,8 +142,8 @@ namespace Hammill.DimensionStyleCycle
                     // shared style, so that object is strictly read-only here.
                     style.Name = target;
                     original.RestoreAndVerify((object)dimension);
-                    if (!String.Equals((string)style.Name, target, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException("Solid Edge did not retain the requested style.");
+                    if (!String.Equals((string)style.Name, target, StringComparison.OrdinalIgnoreCase) || !display.Compatible((object)style))
+                        throw new InvalidOperationException("Solid Edge did not retain the requested style, unit order or text orientation.");
                     // No SelectSet.Clear, new command, or selection tool: the same
                     // native dimension remains selected for the next button press.
                     return target;
@@ -74,10 +154,11 @@ namespace Hammill.DimensionStyleCycle
                     try
                     {
                         style.Name = source;
+                        display.Restore((object)style);
                         original.RestoreAndVerify((object)dimension);
                         if (!String.Equals((string)style.Name, source, StringComparison.OrdinalIgnoreCase))
                             throw new InvalidOperationException("Original style was not retained.");
-                        recovery = " Original style restored; review any local style overrides.";
+                        recovery = " Original style and display restored.";
                     }
                     catch (Exception restoreError) { recovery = " Recovery needs review: " + restoreError.Message; }
                     throw new InvalidOperationException("Could not change the dimension style: " + error.Message + recovery, error);

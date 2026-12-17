@@ -1,10 +1,10 @@
-# Hammill Add-ins v0.13
+# Hammill Add-ins v0.14
 
 This add-in creates a **Hammill Macros** ribbon tab from macros installed by the user edition of the Solid Edge Macro & Add-in Manager. Solid Edge scans the installation records when the add-in connects at startup. Installing a new macro through the manager makes it eligible for a button at the next Solid Edge startup. Discovery never runs the macros.
 
 This single add-in combines the macro launcher, automatic **Component Display**, and the built-in **Cycle Places**, **Cycle Tolerance**, and **Cycle Subfix** commands. **O-Ring Finder**, **Add Sketch**, **Occurrence Viewer**, and **Batch Approval Export** are standalone macros. They do not require the BWH DLL. The existing Hammill launcher COM identity and `Hammill-Macro-Launcher` package/DLL filenames are retained so Macro Manager upgrades the existing installation rather than treating the combined add-in as a second product. The displayed add-in name is **Hammill Add-ins**.
 
-Version 0.13 adds folder selection and discovery of manually copied macros. Version 0.12 reads Cycle Subfix labels from the shared `Hammill.Subfixes.txt` file on each click. Version 0.11 adds Cycle Subfix to the Drafting group and refreshes the ribbon once while keeping existing IDs and icons. Version 0.10 adds the native Reference dimension type between Nominal and the first limit preset. Version 0.7 adds Nominal (no tolerance) after +/-.002 in Cycle Tolerance and renames the style command to Cycle Places. The shared dimension-style list introduced in v0.6 remains in Macro Manager's Available/source folder. It retains v0.3's native alpha **PNG resources**, avoiding purple fringes. Following the 2026 SDK, large buttons use **32 × 32 artwork at normal DPI and 40 × 40 artwork at higher DPI**, with `seButtonIconAndCaptionBelow`. The upgrade refreshes the cached GUI once to display the new button names, retaining existing command IDs and icons. The Macro folder command and artwork-failure fallback remain caption-only.
+Version 0.14 selects the Cycle Places family from the displayed units and text orientation. Version 0.13 adds folder selection and discovery of manually copied macros. Version 0.12 reads Cycle Subfix labels from the shared `Hammill.Subfixes.txt` file on each click. Version 0.11 adds Cycle Subfix to the Drafting group and refreshes the ribbon once while keeping existing IDs and icons. Version 0.10 adds the native Reference dimension type between Nominal and the first limit preset. Version 0.7 adds Nominal (no tolerance) after +/-.002 in Cycle Tolerance and renames the style command to Cycle Places. The shared dimension-style list introduced in v0.6 remains in Macro Manager's Available/source folder. It retains v0.3's native alpha **PNG resources**, avoiding purple fringes. Following the 2026 SDK, large buttons use **32 × 32 artwork at normal DPI and 40 × 40 artwork at higher DPI**, with `seButtonIconAndCaptionBelow`. The upgrade refreshes the cached GUI once to display the new button names, retaining existing command IDs and icons. The Macro folder command and artwork-failure fallback remain caption-only.
 
 ## Folder and discovery
 
@@ -31,15 +31,15 @@ To hide a manual macro, use an entry such as `<macro package="mytool" enabled="f
 
 ## Build and distribution
 
-Run `Build.cmd` on 64-bit Windows with the .NET Framework compiler. The output is an x64 CLR 4 class library and diagnostic executable in **Compiled Executables**. The build also produces `Hammill-Macro-Launcher-v0.13.zip`, suitable for the existing Macro Manager's add-in installation workflow.
+Run `Build.cmd` on 64-bit Windows with the .NET Framework compiler. The output is an x64 CLR 4 class library and diagnostic executable in **Compiled Executables**. The build also produces `Hammill-Macro-Launcher-v0.14.zip`, suitable for the existing Macro Manager's add-in installation workflow.
 
 The framework interop in `lib` is the supplied legacy package's `Interop.SolidEdgeFramework.dll`. The add-in uses `ISolidEdgeAddIn`, `ISEAddInEx2`, `ISEApplicationEvents_Event`, and paired event subscriptions, checked against `SDK_2026_2510_English/SDK/Advanced/samples/Addins/VC/SEAddin.cpp`, the VB.NET add-in example, the ApplicationEvents sample, and `include/secatids.h`. Shared COM cleanup source in `../../Hammill Common` is compiled into the DLL. It does not load or invoke the legacy `SEAddIn.dll`.
 
 To install manually, extract the ZIP into a permanent local folder, close Solid Edge, and run its `Register.cmd` as administrator. The Macro Manager can also install the ZIP and run its registration script. Launch Solid Edge and check **Settings > Add-Ins** for **Hammill Add-ins**. Registering the add-in does not install any of the macros themselves.
 
-For a manual upgrade, close Solid Edge, run the old launcher's `UNRegister.cmd` as administrator, then run the new v0.13 folder's `Register.cmd` as administrator. Restart Solid Edge to refresh the ribbon. If installed through Macro Manager, publish v0.13 and use **Install / update selected**; the manager runs the old and new registration scripts. No manual icon-cache deletion or macro rebuilds are required.
+For a manual upgrade, close Solid Edge, run the old launcher's `UNRegister.cmd` as administrator, then run the new v0.14 folder's `Register.cmd` as administrator. Restart Solid Edge to refresh the ribbon. If installed through Macro Manager, publish v0.14 and use **Install / update selected**; the manager runs the old and new registration scripts. No manual icon-cache deletion or macro rebuilds are required.
 
-For the BWH cutover, install the four standalone macro packages as **Solid Edge Macros** and the v0.13 ZIP as **Solid Edge Add-ins**. With Solid Edge closed, run **BWH's own UNRegister.cmd**, located beside its original `SEAddIn.dll`, as administrator. Keep that old package as a recovery copy. Restart Solid Edge with only **Hammill Add-ins** enabled; do not run both Component Display handlers together. The new registration script deliberately does not unregister BWH automatically. Check the four macro workflows and Update Views on a copy of a representative drawing before distributing company-wide.
+For the BWH cutover, install the four standalone macro packages as **Solid Edge Macros** and the v0.14 ZIP as **Solid Edge Add-ins**. With Solid Edge closed, run **BWH's own UNRegister.cmd**, located beside its original `SEAddIn.dll`, as administrator. Keep that old package as a recovery copy. Restart Solid Edge with only **Hammill Add-ins** enabled; do not run both Component Display handlers together. The new registration script deliberately does not unregister BWH automatically. Check the four macro workflows and Update Views on a copy of a representative drawing before distributing company-wide.
 
 To remove this launcher, close Solid Edge and run its `UNRegister.cmd` as administrator. Both scripts check for running Solid Edge processes. They use the launcher's own COM identity and do not unregister BWH.
 
@@ -52,7 +52,7 @@ Edit **Hammill.DimensionStyles.txt at the root of Macro Manager's shared Availab
 One-time rollout:
 
 1. Publish this package with Admin Manager v1.17 or later. It creates missing `Hammill.DimensionStyles.txt` and `Hammill.Subfixes.txt` files at the root of the shared Available folder. Existing lists stay intact.
-2. Publish/install the v0.13 add-in once on each computer, with Solid Edge closed, then restart Solid Edge. Everyone must use the same Available folder and have read access to the shared file.
+2. Publish/install the v0.14 add-in once on each computer, with Solid Edge closed, then restart Solid Edge. Everyone must use the same Available folder and have read access to the shared file.
 3. Thereafter edit only the shared text file. Saved changes apply on each person's next **Cycle Places** click without rebuilding, publishing, reinstalling or restarting. Changing a saved Available-folder setting also takes effect on the next click.
 
 The add-in reads the small shared file on every click and reuses its parsed lists when the content is unchanged. This catches edits even when length and modification time are unchanged. It does not read the share during startup or ribbon enablement callbacks. A missing, inaccessible, locked, oversized or invalid file stops that click with an explanation; it never uses an old cached/local list instead. Restoring the shared file lets the next click proceed. Shared-folder response time affects click latency; live testing here used project-local fixtures, not the production network share.
@@ -68,7 +68,9 @@ The file has four ordered lists: `[Inch]`, `[Inch-Metric]`, `[Vertical Inch]`, a
 1 4 place
 ```
 
-The supplied file includes Greg's numbered inch/dual names and numbered `(vert)` names. The selected dimension's **current style name** chooses the family, not its geometric direction. A missing next style is automatically imported from the master and applied on the same click. Duplicate configured/native names, an unknown current style, or a change of units/text orientation stops the click with an explanation. Styles are never silently skipped.
+Cycle Places chooses one of the four shared lists from the selected dimension's actual inch or dual display and horizontal or vertical text. It uses the name to locate a step only within that list. When an override or an older style puts the name outside that list, Cycle Places matches the displayed inch precision to a unique compatible entry and advances from there. For example, a horizontal metric-over-inch radius labeled `1 3 place` showing `.76 [.030]` advances to `2 4 place m[i]` with the default order.
+
+The command checks the target's units, unit order and text orientation before applying it. It stops if the matching step is ambiguous or the target is incompatible. Older drafts missing the standard two-, three- or four-place counterpart can still use its exact standard name as a position in the list. Only the next style is imported if needed.
 
 ### Automatic missing-style import (v0.9)
 

@@ -157,6 +157,12 @@ internal static class Tests
             oldState.Save(migrationPath);
             Check(RibbonState.Update(migrationPath,catalog).Version==15 && catalog.Entries.Single(x=>x.Key=="tool").CommandId==150 && RibbonState.Update(migrationPath,Scan()).Version==15,
                 "folder settings update refreshes once and retains prior macro IDs");
+            oldLines[0] = "hammill-launcher-ribbon-v11-macro-folders";
+            oldState.Root.SetAttributeValue("version",15);
+            oldState.Root.SetAttributeValue("signature",MacroCatalog.Hash(Encoding.UTF8.GetBytes(String.Join("\n",oldLines))));
+            oldState.Save(migrationPath);
+            Check(RibbonState.Update(migrationPath,catalog).Version==16 && catalog.Entries.Single(x=>x.Key=="tool").CommandId==150 && RibbonState.Update(migrationPath,Scan()).Version==16,
+                "updated Cycle Places help refreshes once and retains macro IDs");
             string statePath = Path.Combine(run, "State", "ribbon.xml");
             var state1 = RibbonState.Update(statePath, catalog); int toolId = catalog.Entries.Single(x => x.Key == "tool").CommandId;
             Check(state1.Version == 1 && toolId >= 100, "first scan allocates a GUI version and command IDs");
@@ -204,7 +210,7 @@ internal static class Tests
             File.Delete(Path.Combine(local, "HammillMacros.xml")); Package("tool", true, "Tool.exe", "Tool.png");
 
             var resourcesCatalog = Scan(); var resourcesState = RibbonState.Update(statePath, resourcesCatalog);
-            string template = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "Compiled Executables", "Hammill-Macro-Launcher-v0.13", "Hammill.MacroLauncher.Resources.dll"));
+            string template = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "Compiled Executables", "Hammill-Macro-Launcher-v0.14", "Hammill.MacroLauncher.Resources.dll"));
             string stale = Path.Combine(run, "IconCache", "ribbon-" + oldSignature + ".dll");
             Directory.CreateDirectory(Path.GetDirectoryName(stale));
             File.WriteAllText(stale, "old bitmap cache fixture");

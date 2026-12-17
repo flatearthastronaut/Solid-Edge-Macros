@@ -13,7 +13,7 @@ public sealed class CycleTestStyle
     public string Reject, Ignore;
     public Action Changing;
     public int Writes;
-    public CycleTestStyle(string value) { name = value; PrimaryUnits = 5; SecondaryUnits = 5; PrimaryLinearToleranceUnits = 5; PrimaryDecimalRoundOff = 4; SecondaryDecimalRoundOff = 4; RoundOffType = 1; SecondaryLinearRoundOffType = 1; }
+    public CycleTestStyle(string value) { name = value; TextOrientation = 1; PrimaryUnits = 5; SecondaryUnits = 5; PrimaryLinearToleranceUnits = 5; PrimaryDecimalRoundOff = 4; SecondaryDecimalRoundOff = 4; RoundOffType = 1; SecondaryLinearRoundOffType = 1; }
     public string Name { get { return name; } set { Writes++; if (value == Ignore) return; name = value; if (Changing != null) Changing(); if (value == Reject) throw new InvalidOperationException("Simulated failure after mutation"); } }
     public bool DualDisplay { get; set; }
     public int PrimaryUnits { get; set; }
@@ -102,8 +102,70 @@ internal static class StyleCycleTests
         bool failed = false; try { action(); } catch (InvalidOperationException) { failed = true; } catch (InvalidDataException) { failed = true; } catch (IOException) { failed = true; }
         check(failed, message);
     }
+    private static CycleTestStyle Dual(string name, int places)
+    {
+        return new CycleTestStyle(name) { PrimaryUnits=3, SecondaryUnits=5, DualDisplay=true,
+            PrimaryDecimalRoundOff=places+1, SecondaryDecimalRoundOff=places+2 };
+    }
+
+    private static void DisplayOverrides(Action<bool,string> check)
+    {
+        var order=StyleSequence.Parse("[Inch]\nI2\nI3\nI4\n[Inch-Metric]\nFine\nNormal\nCoarse\n");
+        var doc=Document();
+        var dim=(CycleTestDimension)doc.SelectSet.Item(1);
+        var definitions=doc.DimensionStyles.Values;
+        definitions.Add("Fine",Dual("Fine",4));
+        definitions.Add("Normal",Dual("Normal",3));
+        definitions.Add("Coarse",Dual("Coarse",2));
+        dim.Style=Dual("I3",3);
+        check(CycleEngine.Run(doc,order,new StyleIndex())=="Coarse","local units and actual inch precision locate the step in an independently reordered dual list");
+        dim.Style=Dual("Legacy unknown",2);
+        check(CycleEngine.Run(doc,order,new StyleIndex())=="Fine","unlisted legacy style wraps in its displayed family");
+
+        dim.Style=Dual("I3",3);
+        definitions["Fine"]=Dual("Fine",3);
+        Fails(()=>CycleEngine.Run(doc,order,new StyleIndex()),"ambiguous display precision is rejected",check);
+        definitions["Fine"]=Dual("Fine",4);
+        definitions["Coarse"].PrimaryUnits=5; definitions["Coarse"].SecondaryUnits=3;
+        Fails(()=>CycleEngine.Run(doc,order,new StyleIndex()),"a dual target with reversed primary and secondary units stops",check);
+        definitions["Coarse"]=Dual("Coarse",2);
+        dim.Style.SecondaryDecimalRoundOff=7;
+        Fails(()=>CycleEngine.Run(doc,order,new StyleIndex()),"unknown precision does not guess a position",check);
+        dim.Style.SecondaryDecimalRoundOff=5;
+        dim.Style.TextOrientation=2;
+        Fails(()=>CycleEngine.Run(doc,order,new StyleIndex()),"missing vertical dual list cannot fall back to horizontal",check);
+        dim.Style.TextOrientation=3;
+        Fails(()=>CycleEngine.Run(doc,order,new StyleIndex()),"parallel text cannot become horizontal silently",check);
+        dim.Style.TextOrientation=1;
+        dim.Style.DualDisplay=false;
+        Fails(()=>CycleEngine.Run(doc,order,new StyleIndex()),"metric-only dimensions retain their units",check);
+        check(dim.Style.Writes==0,"all ambiguous and incompatible cases stop before assignment");
+
+        dim.Style=Dual("I3",3);
+        dim.Style.Changing=()=>{
+            dim.Style.DualDisplay=false; dim.Style.PrimaryUnits=5; dim.Style.SecondaryUnits=3;
+            dim.Style.PrimaryDecimalRoundOff=5;dim.Style.SecondaryDecimalRoundOff=6;dim.Style.TextOrientation=2;
+        };
+        Fails(()=>CycleEngine.Run(doc,order,new StyleIndex()),"unexpected display change after assignment stops the command",check);
+        check(dim.Style.Name=="I3" && dim.Style.DualDisplay && dim.Style.PrimaryUnits==3 && dim.Style.SecondaryUnits==5 &&
+            dim.Style.PrimaryDecimalRoundOff==4 && dim.Style.SecondaryDecimalRoundOff==5 && dim.Style.TextOrientation==1,
+            "failed assignment restores the original name and local overrides");
+
+        // No dual definitions exist yet. A missing standard counterpart can
+        // locate the current step, but only the actual target may be imported.
+        dim.Style=Dual("I3",3);
+        var standard=StyleSequence.Parse("[Inch-Metric]\n2 2 place m[i]\n2 3 place m[i]\n2 4 place m[i]\n");
+        int imports=0;
+        string target=CycleEngine.Run(doc,standard,new StyleIndex(),name=>{
+            imports++;
+            definitions.Add(name,Dual(name,4));
+        });
+        check(target=="2 4 place m[i]" && imports==1,"missing standard family imports only the next dual style");
+    }
+
     internal static void Run(string run, Action<bool, string> check)
     {
+        DisplayOverrides(check);
         var sequence = StyleSequence.Parse(Configuration);
         var repaired = Document();
         var selected = (CycleTestDimension)repaired.SelectSet.Item(1);
@@ -138,20 +200,23 @@ internal static class StyleCycleTests
         File.WriteAllText(Path.Combine(shared, MissingStyleImport.MasterName), "fixture");
         check(MissingStyleImport.Resolve(list, bundled) == Path.Combine(shared, MissingStyleImport.MasterName), "shared master takes precedence over bundled template");
         var index = new StyleIndex();
-        check(sequence.Next("I2") == "I4" && sequence.Next("I4") == "I3" && sequence.Next("I3") == "I2", "style order follows the text file and wraps");
+        check(sequence.Next("Inch", "I2") == "I4" && sequence.Next("Inch", "I4") == "I3" && sequence.Next("Inch", "I3") == "I2", "style order follows the text file and wraps");
         foreach (string prefix in new[] { "D", "V", "VD" })
-            check(sequence.Next(prefix + "2") == prefix + "3" && sequence.Next(prefix + "3") == prefix + "2", "cycle stays inside family " + prefix);
-        check(sequence.Next("i2") == "I4", "configured style matching is case-insensitive");
-        check(sequence.Next("I2 ") == "I4", "trailing spaces in native style names do not break matching");
-        check(StyleSequence.Parse("; comment\n[Inch]\n Custom name \n Next name \n").Next("Custom name") == "Next name", "custom names and comments work without naming-pattern assumptions");
-        Fails(() => sequence.Next("Unknown"), "unlisted source style stops before editing", check);
+        {
+            string family = prefix=="D" ? "Inch-Metric" : prefix=="V" ? "Vertical Inch" : "Vertical Inch-Metric";
+            check(sequence.Next(family, prefix + "2") == prefix + "3" && sequence.Next(family, prefix + "3") == prefix + "2", "cycle stays inside family " + prefix);
+        }
+        check(sequence.Next("Inch", "i2") == "I4", "configured style matching is case-insensitive");
+        check(sequence.Next("Inch", "I2 ") == "I4", "trailing spaces in native style names do not break matching");
+        check(StyleSequence.Parse("; comment\n[Inch]\n Custom name \n Next name \n").Next("Inch", "Custom name") == "Next name", "custom names and comments work without naming-pattern assumptions");
+        Fails(() => sequence.Next("Inch", "Unknown"), "unlisted style requires a matching display to advance", check);
         Fails(() => StyleSequence.Parse("[Inch]\nI2\ni2"), "duplicate styles in a family are rejected", check);
         Fails(() => StyleSequence.Parse("[Inch]\nI2\n[Inch-Metric]\nI2"), "one style cannot belong to multiple families", check);
         Fails(() => StyleSequence.Parse("[Inch]\nI2\n[Inch]"), "duplicate family headings are rejected", check);
         Fails(() => StyleSequence.Parse("[Unexpected]\nI2"), "unknown family headings are rejected", check);
         Fails(() => StyleSequence.Parse("I2"), "style names require a family heading", check);
         Fails(() => StyleSequence.Parse("[Inch\nI2"), "malformed heading is rejected", check);
-        Fails(() => StyleSequence.Parse("[Inch]\nI2").Next("I2"), "a one-entry family explains how to add another style", check);
+        Fails(() => StyleSequence.Parse("[Inch]\nI2").Next("Inch", "I2"), "a one-entry family explains how to add another style", check);
 
         var document = Document(); var dimension = (CycleTestDimension)document.SelectSet.Values[0];
         check(CycleEngine.Run(document, sequence, index) == "I4" && CycleEngine.Run(document, sequence, index) == "I3" && CycleEngine.Run(document, sequence, index) == "I2", "successive native-command calls advance from the dimension's current style");
@@ -204,7 +269,7 @@ internal static class StyleCycleTests
         var file = new StyleSequenceFile(user); var first = file.Get();
         check(Object.ReferenceEquals(first, file.Get()), "unchanged clicks reuse the parsed configuration");
         File.WriteAllText(user, Configuration.Replace("I2\nI4\nI3", "I2\nI3\nI4") + "# edited\n");
-        check(file.Get().Next("I2") == "I3", "editing order reloads without restart");
+        check(file.Get().Next("Inch", "I2") == "I3", "editing order reloads without restart");
         File.WriteAllText(user, "[Inch]\nI2\nI2");
         Fails(() => file.Get(), "invalid edit never falls back to stale cached order", check);
         File.WriteAllText(user, Configuration); file.Get();
