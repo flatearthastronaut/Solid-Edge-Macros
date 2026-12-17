@@ -23,7 +23,7 @@ internal static class Tests
     static void Override(params object[] attributes)
     { new XDocument(new XElement("macros", new XElement("macro", attributes))).Save(Path.Combine(local, "HammillMacros.xml")); }
 
-    static int Main()
+    [STAThread] static int Main()
     {
         try
         {
@@ -49,6 +49,7 @@ internal static class Tests
             ToleranceCycleTests.Run(Check);
             SubfixCycleTests.Run(run, Check);
             SharedStyleTests.Run(run, Check);
+            FolderTests.Run(run,Check);
             Check(MacroCatalog.ManagerFolder(settings, documents) == Path.Combine(documents, "Add-ins"), "manager default uses user's Documents/Add-ins");
             new XDocument(new XElement("settings", new XElement("source", "Z:\\NeverScanThePublishShare"), new XElement("local", local))).Save(settings);
             Check(MacroCatalog.ManagerFolder(settings, documents) == local, "manager local preference wins over source and default");
@@ -68,8 +69,11 @@ internal static class Tests
             FileAt("Unmanaged.exe");
             FileAt("Other\\Compiled Executables\\Other.exe"); FileAt("Other-v1.2\\Compiled Executables\\Other-v1.2.exe");
             Package("other", true, "Other\\Compiled Executables\\Other.exe", "Other-v1.2\\Compiled Executables\\Other-v1.2.exe");
+            var combined = Scan();
+            Check(combined.Entries.Count==3 && combined.Entries.Single(x=>x.Key=="unmanaged").Manual, "managed and manually copied macros appear together");
+            File.Delete(Path.Combine(local,"Unmanaged.exe"));
             var catalog = Scan();
-            Check(catalog.Entries.Count == 2, "one main EXE per managed macro; no numbered releases, helpers, Windows programs or unmanaged EXEs");
+            Check(catalog.Entries.Count == 2, "one main EXE per managed macro; no duplicated releases, helpers or managed Windows programs");
             Check(catalog.Entries.Single(x => x.Key == "tool").IconPath == Path.Combine(local, "Tool.png"), "stable companion icon is discovered");
             Check(catalog.Entries.Single(x => x.Key == "other").Path.EndsWith("Other\\Compiled Executables\\Other.exe"), "nested stable package target works");
             Check(catalog.Notices.Count == 0, "valid manager packages produce no warnings");
@@ -147,6 +151,12 @@ internal static class Tests
             Check(RibbonState.Update(migrationPath, catalog).Version == 14 && catalog.Entries.Single(x => x.Key == "tool").CommandId == 150 && RibbonState.Update(migrationPath, Scan()).Version == 14,
                 "Cycle Subfix refreshes the ribbon once and retains existing macro IDs");
 
+            oldLines[0] = "hammill-launcher-ribbon-v10-shared-subfix";
+            oldState.Root.SetAttributeValue("version",14);
+            oldState.Root.SetAttributeValue("signature",MacroCatalog.Hash(Encoding.UTF8.GetBytes(String.Join("\n",oldLines))));
+            oldState.Save(migrationPath);
+            Check(RibbonState.Update(migrationPath,catalog).Version==15 && catalog.Entries.Single(x=>x.Key=="tool").CommandId==150 && RibbonState.Update(migrationPath,Scan()).Version==15,
+                "folder settings update refreshes once and retains prior macro IDs");
             string statePath = Path.Combine(run, "State", "ribbon.xml");
             var state1 = RibbonState.Update(statePath, catalog); int toolId = catalog.Entries.Single(x => x.Key == "tool").CommandId;
             Check(state1.Version == 1 && toolId >= 100, "first scan allocates a GUI version and command IDs");
@@ -194,7 +204,7 @@ internal static class Tests
             File.Delete(Path.Combine(local, "HammillMacros.xml")); Package("tool", true, "Tool.exe", "Tool.png");
 
             var resourcesCatalog = Scan(); var resourcesState = RibbonState.Update(statePath, resourcesCatalog);
-            string template = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "Compiled Executables", "Hammill-Macro-Launcher-v0.12", "Hammill.MacroLauncher.Resources.dll"));
+            string template = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "Compiled Executables", "Hammill-Macro-Launcher-v0.13", "Hammill.MacroLauncher.Resources.dll"));
             string stale = Path.Combine(run, "IconCache", "ribbon-" + oldSignature + ".dll");
             Directory.CreateDirectory(Path.GetDirectoryName(stale));
             File.WriteAllText(stale, "old bitmap cache fixture");

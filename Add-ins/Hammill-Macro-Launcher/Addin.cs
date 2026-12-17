@@ -15,8 +15,8 @@ using Environment = System.Environment;
 [assembly: AssemblyTitle("Hammill Add-ins")]
 [assembly: AssemblyCompany("Hammill")]
 [assembly: AssemblyProduct("Hammill Add-ins")]
-[assembly: AssemblyVersion("0.12.0.0")]
-[assembly: AssemblyFileVersion("0.12.0.0")]
+[assembly: AssemblyVersion("0.13.0.0")]
+[assembly: AssemblyFileVersion("0.13.0.0")]
 [assembly: ComVisible(false)]
 
 namespace Hammill.MacroLauncher
@@ -52,7 +52,8 @@ namespace Hammill.MacroLauncher
         private readonly StyleIndex cycleStyleIndex = new StyleIndex();
         private MacroCatalog catalog;
         private IconResources icons;
-        private string logPath;
+        private string logPath, managerSettings;
+        private MacroFoldersForm folderDialog;
         private readonly HashSet<string> connected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public void OnConnection(object application, SeConnectMode mode, SolidEdgeFramework.AddIn addIn)
@@ -65,7 +66,7 @@ namespace Hammill.MacroLauncher
             try
             {
                 Directory.CreateDirectory(cache);
-                string managerSettings = Path.Combine(userData, "Coop", "SEMacroManager", "settings.xml");
+                managerSettings = Path.Combine(userData, "Coop", "SEMacroManager", "settings.xml");
                 catalog = MacroCatalog.Scan(managerSettings, Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
                 // Avoid network reads during connection and ribbon UI updates.
                 styleSequence = SharedStyleSequence(managerSettings);
@@ -97,7 +98,7 @@ namespace Hammill.MacroLauncher
                 string name;
                 if (native == null || catalog == null || !Environments.TryGetValue(category, out name) || connected.Contains(category)) return;
                 var extended = (ISEAddInEx2)native;
-                RegisterButton(extended, category, 1, "status", "Macro folder", "Launcher", "Show the macro folder, detected tools and startup scan results.", -1);
+                RegisterButton(extended, category, 1, "status", "Macro folder", "Launcher", "Choose local and shared folders and preview ribbon macros.", -1);
                 if (name == "draft")
                 {
                     RegisterButton(extended, category, StyleCycleCommand, "dimension-style-cycle", PlacesCaption, "Drafting",
@@ -145,16 +146,17 @@ namespace Hammill.MacroLauncher
             {
                 if (id == 1)
                 {
-                    string summary = catalog.Folder + "\r\n\r\n" + catalog.Entries.Count + " installed macro(s).\r\nRestart Solid Edge after installing or removing macros.\r\n\r\n";
-                    summary += String.Join("\r\n", catalog.Notices.Count == 0 ? catalog.Entries.Select(x => x.Name) : catalog.Notices);
-                    if (styleSequence != null)
+                    // Keep the current catalog and IDs together until Solid Edge
+                    // rebuilds the ribbon on startup. Shared lists resolve on every click.
+                    if (folderDialog != null) { folderDialog.Activate(); return; }
+                    var folders = new MacroFolders(managerSettings,Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+                    using (var dialog = new MacroFoldersForm(folders,catalog))
                     {
-                        try { summary += "\r\n\r\nShared dimension style order: " + styleSequence.Path; }
-                        catch (Exception error) { summary += "\r\n\r\nShared dimension style order: " + error.Message; }
-                        try { summary += "\r\n\r\nShared subfix order: " + subfixSequence.Path; }
-                        catch (Exception error) { summary += "\r\n\r\nShared subfix order: " + error.Message; }
+                        folderDialog = dialog;
+                        try { dialog.ShowDialog(); }
+                        finally { folderDialog = null; }
                     }
-                    MessageBox.Show(summary, "Hammill Macro Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information); return;
+                    return;
                 }
                 if (id == StyleCycleCommand || id == LimitToleranceCommand || id == SubfixCommand)
                 {
@@ -183,7 +185,7 @@ namespace Hammill.MacroLauncher
                 // Recheck the resolved path at click time in case a package was removed or replaced.
                 string relative = macro.Path.Substring(catalog.Folder.TrimEnd('\\', '/').Length + 1);
                 string executable = MacroCatalog.Child(catalog.Folder, relative);
-                if (!File.Exists(executable)) throw new FileNotFoundException("This macro is no longer installed. Refresh Macro Manager and restart Solid Edge.", executable);
+                if (!File.Exists(executable)) throw new FileNotFoundException("This macro file is missing. Check Macro folder and restart Solid Edge.", executable);
                 using (var process = Process.Start(new ProcessStartInfo { FileName = executable, WorkingDirectory = Path.GetDirectoryName(executable), UseShellExecute = false, CreateNoWindow = true })) { }
                 Log("Launched " + macro.Name);
             }
@@ -268,6 +270,7 @@ namespace Hammill.MacroLauncher
 
         public void OnDisconnection(SeDisconnectMode mode)
         {
+            if (folderDialog != null) folderDialog.Close();
             var hostEvents=applicationEvents; applicationEvents=null;
             if(hostEvents != null)
             {
