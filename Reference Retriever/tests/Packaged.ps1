@@ -1,7 +1,7 @@
 param([string]$LiveRequest, [string]$ExpectedSheet, [string]$ExpectedDraft, [switch]$WindowLifecycle, [string]$LiveModel)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $project 'Compiled Executables\Reference Retriever v2.0.exe'
+$exe = Join-Path $project 'Compiled Executables\Reference Retriever v2.1.exe'
 $workRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '.work'))
 $work = Join-Path $workRoot ([guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)
@@ -27,12 +27,8 @@ function Test-CodexSearch {
     $ctor = $type.GetConstructors($instance)[0]
     $folder = Join-Path $work 'Search & return #1'
     $query = 'wedge grip body with air sensing, closest to a 16" O.D.'
-    $request = $type.GetMethod('Request', $static)
-    $plain = $request.Invoke($null, [object[]]@($query, '', '', '', '', '', '', $false))
-    Check ($plain -ceq $query) 'The exact original query must reach Codex.'
     $query += " & #5 + 25% / $([char]0x2300) with unequal fingers, without coolant"
-    $text = $request.Invoke($null, [object[]]@($query, 'SLIDE', '8', '16', '12345', 'A & B', 'Smith', $true))
-    $job = $ctor.Invoke([object[]]@([string]$folder, [string]$text))
+    $job = $ctor.Invoke([object[]]@([string]$folder, [string]$query))
     $result = $type.GetField('ResultPath', $instance).GetValue($job)
     $link = [uri]$type.GetField('Link', $instance).GetValue($job)
     $fields = [Web.HttpUtility]::ParseQueryString($link.Query)
@@ -41,9 +37,7 @@ function Test-CodexSearch {
     foreach ($fragment in @('$coop-design-search', 'newest original Jobs assembly release', 'check chuck BOMs',
         'DMD means diamond', 'Stop at the requested count', 'Immediately save', 'requestedCount', 'previews and folder picker', 'Skip the PDF report',
         'rank feature shape ahead of size unless I request a size', 'primary first', 'supplemental feature in reason',
-        $query, 'BOM component: SLIDE', 'Grip near (in.): 8',
-        'Chuck O.D. near (in.): 16', 'Design drawing #: 12345', 'Customer or end user: A & B',
-        'Designer: Smith', 'Air sensing required', [IO.Path]::GetFileName($result))) {
+        $query, [IO.Path]::GetFileName($result))) {
         Check ($fields['prompt'].Contains($fragment)) ('Prompt lost ' + $fragment)
     }
     # Run from a clean workspace. The installed app has to supply the
@@ -131,7 +125,7 @@ function Test-CodexSearch {
     Check (!$legacy.ReadyForModel) 'An incomplete reply should stay manual.'
     [IO.File]::WriteAllText($nextResult, $one.Replace(':null,', ':3,'))
     Check (!$read.Invoke($null, [object[]]@($nextResult)).ReadyForModel) 'A model request with a count must honor it.'
-    Write-Output 'PASS packaged Codex prompt, filters, escaping, long request, result isolation, validation and ranking'
+    Write-Output 'PASS packaged Codex prompt, escaping, long request, result isolation, validation and ranking'
 }
 function Test-ModelSearch {
     $instance = [Reflection.BindingFlags]'NonPublic,Instance'
@@ -185,6 +179,19 @@ function Test-ModelSearch {
         $form.Show()
         $box = Get-SearchControl 'model'
         $inputBox = Get-SearchControl 'query'
+        # Check the search page only. Manual BOM review still needs its two
+        # editable fields and draft previews still have selection checkboxes.
+        function Get-SearchInputs($parent) {
+            foreach ($control in $parent.Controls) {
+                if ($control -is [Windows.Forms.CheckBox] -or
+                    ($control -is [Windows.Forms.TextBox] -and !$control.ReadOnly)) { $control }
+                if ($control.HasChildren) { Get-SearchInputs $control }
+            }
+        }
+        $inputs = @(Get-SearchInputs (Get-SearchControl 'searchPage'))
+        Check ($inputs.Count -eq 1 -and $inputs[0] -eq $inputBox -and
+            $inputBox.Width -ge 0.95 * $box.Width) 'Expected one full-width query field and no search checkboxes.'
+        Write-Output 'PASS single full-width text search with optional model'
         $inputBox.Text = $query
         $local = Get-SearchControl 'local'
         Check ($box.AllowDrop -and $local.Enabled) 'The default search should allow drops and local search.'

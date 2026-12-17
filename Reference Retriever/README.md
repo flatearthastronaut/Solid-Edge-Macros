@@ -1,11 +1,11 @@
 # Reference Retriever
 
-Close any older running version and open **Compiled Executables\Reference Retriever v2.0.exe**. Look for the golden retriever carrying a blue drawing.
+Close any older running version and open **Compiled Executables\Reference Retriever v2.1.exe**. Look for the golden retriever carrying a blue drawing.
 
 ## Search with a part model
 
 1. Save the part in Solid Edge. Drag one **.par** file from File Explorer onto the blue area above the search box, or click **Browse…**. Check the filename and folder shown there.
-2. Describe the part or the features you need in **What are you looking for?** You can enter the name used on older drawings in **BOM component**. For example, drop a drive pin model and ask *Find diamond pin references for the overall layout, angular notch and nose.* Give a count or target dimension only if it matters.
+2. Describe the part or the features you need in **What are you looking for?** Include any alternate names used on older drawings. For example, drop a drive pin model and ask *Find diamond pin references for the overall layout, angular notch and nose.* Give a count or target dimension only if it matters.
 3. Click **Search in Codex**, review the request and press **Send** in Codex. Leave Retriever open. Without a count, Codex picks the smallest set covering the features. Retriever opens the verified drafts for review. Only the drafts you check go to the folder you choose and confirm.
 
 Retriever passes the saved path and your description to Codex. The model stays in its original folder and must be readable from Codex. Save any edits before searching. Use **Replace…** or drop a different part to keep your wording and start over. **Remove** clears the model and restores **Search index**, which only searches indexed fields. Changing the model or search text stops waiting for an earlier reply. That chat stays open.
@@ -14,7 +14,7 @@ Retriever passes the saved path and your description to Codex. The model stays i
 
 **Search in Codex** follows [ComponentSearch.md](ComponentSearch.md). Design Search first narrows the indexed Jobs descriptions to the assembly family that could contain the part. For parts shared across chuck types, it starts with chucks. It then checks the shortlisted assemblies for the BOM item and verifies the specific feature in the drawing views.
 
-For instance, an 8-inch cap needs a CAP balloon and a dimension on the cap itself. An adapter for an A2-8 spindle needs the spindle designation and the corresponding adapter at that mounting interface. Put component dimensions in the request. The **Chuck O.D.** field describes the entire chuck.
+For instance, an 8-inch cap needs a CAP balloon and a dimension on the cap itself. An adapter for an A2-8 spindle needs the spindle designation and the corresponding adapter at that mounting interface. Name the part or assembly that each dimension applies to in your request.
 
 The project and the executable use the same guide. Edit the guide and run **Build.cmd** to include a rule change. Retriever places a versioned copy in its search workspace and refers to it in both short and long Codex requests. The **Search index** shortcut still runs its local filters.
 
@@ -45,7 +45,7 @@ Shared drafts are copied once. Retriever skips existing files, conflicting filen
 
 ## Retrieve a component drawing
 
-1. Enter a request in your own words, such as *wedge grip body with air sensing, closest to a 16" O.D.* or *I.D. collet with a grip diameter of approx. 8.0"*. The other fields are optional. Click **Search in Codex** or press **Enter**.
+1. Enter a request in your own words, such as *wedge grip body with air sensing, closest to a 16" O.D.* or *I.D. collet with a grip diameter of approx. 8.0"*. Include any customer, designer or drawing number in the same box. Click **Search in Codex** or press **Enter**.
 2. Review the prefilled request and press **Send** in Codex. Leave Reference Retriever open. If the preview window opens, click **Back** to review individual matches. To check one match, click **Review selected design**.
 3. On **Retrieve component**, select the BOM row. **Search source** marks the relevant assembly PDF and page. **Open assembly PDF** lets you check the numbered balloon, sensor callouts and dimension. The chuck O.D. is an assembly dimension and may differ from the body O.D. Check the actual contact for a grip search. For wrapped or unreadable tables, use the PDF to enter the component drawing and detail manually.
 4. Click **Find drafts on H:**. The program reads the stamped CAD job path for that assembly and lists the matching Solid Edge drafts in that directory. **Choose source folder** lets you point to a moved job or the correct folder when a stamp is missing.
@@ -55,13 +55,13 @@ Shared drafts are copied once. Retriever skips existing files, conflicting filen
 
 Codex reviews the newest original Jobs assembly releases first. For detailing references, it ranks the verified results by feature coverage. For a closest-size request, it ranks by distance from the requested size. Reused parts keep their own drawing numbers. **Search index** only filters indexed values. Use Codex for feature comparisons.
 
-**Search in Codex** uses the [desktop link](https://learn.chatgpt.com/docs/app/commands) to open a new chat. The prompt names the Co-op Design Search skill, includes your wording and any filled fields, and tells Codex where to save the results. Keep the return instructions in the prompt. You can answer follow-up questions in that chat.
+**Search in Codex** uses the [desktop link](https://learn.chatgpt.com/docs/app/commands) to open a new chat. The prompt names the Co-op Design Search skill, includes your wording and any selected model path, and tells Codex where to save the results. Keep the return instructions in the prompt. You can answer follow-up questions in that chat.
 
 Each search has its own matches file in the **Reference Retriever Searches** folder under **Documents\Codex**. If Documents is unavailable or uses a UNC path, the program uses the same subfolder under local application data. Requests too long for a desktop link are saved as UTF-8 text in the same folder and referenced in the prompt. These files remain available after the window closes.
 
 Editing the criteria, starting another search or clicking **Stop waiting** stops watching for that reply. The Codex chat stays open. Use **Load results…** to reopen a saved matches file. If Codex finishes without matches appearing in the window, ask it in the same chat to finish writing the requested JSON file. The status line shows the expected filename.
 
-**Search index** runs the local helper directly. Use this for a quick drawing-number lookup or for the existing description, customer, designer, grip, outside diameter and air-sensing filters. Only this shortcut uses the built-in phrase rules.
+**Search index** runs the local helper directly. Enter a five-digit drawing number by itself or a short design description. This shortcut also recognizes grip diameter, chuck O.D. and air sensing in the text. Use **Search in Codex** for more detailed requests.
 
 The local **First release** column shows the earliest available release for each drawing across the indexed Jobs rows, excluding cancelled and unused entries. It is an estimate for the whole design. Verified evidence and any requested nearest diameter take priority, then newer releases sort first, with unknown dates last within that group. Loading a saved search keeps its original order.
 

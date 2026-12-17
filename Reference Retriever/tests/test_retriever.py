@@ -26,6 +26,12 @@ def workspace():
 
 
 class RetrievalTests(unittest.TestCase):
+    def test_single_search_box(self):
+        self.assertEqual(rr.criteria(dict(query=" 21288 ")), rr.criteria(dict(drawing="21288")))
+        self.assertEqual(rr.criteria(dict(query="case 21288")).args[-2:], ["--type", "case 21288"])
+        self.assertTrue(rr.criteria(dict(query="wedge grip with air sensing")).air)
+        self.assertFalse(rr.criteria(dict(query="wedge grip")).air)
+
     def test_prompt(self):
         parsed = rr.criteria(dict(query='I\'m looking for an I.D. collet with a grip diameter of approx. 8.0"'))
         self.assertEqual(parsed.args[-2:], ["--type", "I.D. collet"])

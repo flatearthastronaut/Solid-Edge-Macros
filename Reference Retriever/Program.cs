@@ -10,8 +10,8 @@ using System.Windows.Forms;
 using Hammill.Automation;
 
 [assembly: AssemblyTitle("Reference Retriever")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyFileVersion("2.1.0.0")]
 
 namespace Hammill.ReferenceRetriever
 {
@@ -41,9 +41,7 @@ namespace Hammill.ReferenceRetriever
         readonly TabControl tabs = new TabControl { Dock = DockStyle.Fill };
         readonly TabPage searchPage = new TabPage("Co-op Design Search"), reviewPage = new TabPage("Retrieve component");
         readonly PartModelBox model = new PartModelBox();
-        readonly TextBox query = Input(), component = Input(), grip = Input(), drawing = Input(),
-                         outside = Input(), customer = Input(), designer = Input(), partDesign = Input(), detail = Input();
-        readonly CheckBox air = new CheckBox { Text = "Air sensing", AutoSize = true, Margin = new Padding(10, 9, 3, 3) };
+        readonly TextBox query = Input(), partDesign = Input(), detail = Input();
         readonly ListView designs = Grid(), bom = Grid(), files = Grid();
         readonly TextBox evidence = Note(), bomEvidence = Note();
         readonly Label scope = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
@@ -130,19 +128,11 @@ namespace Hammill.ReferenceRetriever
             Shown += (a,b) => query.Focus();
             var primary = Fields();
             query.MaxLength = 8000;
-            Field(primary, "What are you looking for?", query, 74);
-            Field(primary, "BOM component (optional)", component, 26);
+            Field(primary, "What are you looking for?", query, 100);
             Add(s, primary, SizeType.Absolute, 62);
-            var filters = Fields();
-            Field(filters, "Design drawing #", drawing, 17);
-            Field(filters, "Customer or end user", customer, 25);
-            Field(filters, "Designer", designer, 23);
-            Field(filters, "Grip near (in.)", grip, 15);
-            Field(filters, "Chuck O.D. near (in.)", outside, 20);
-            Add(s, filters, SizeType.Absolute, 62);
             var searchBar = Bar();
             stop.Visible = false;
-            searchBar.Controls.AddRange(new Control[] { search, local, load, stop, air });
+            searchBar.Controls.AddRange(new Control[] { search, local, load, stop });
             Add(s, searchBar, SizeType.Absolute, 46);
             Add(s, scope, SizeType.Absolute, 30);
             CodexColumns();
@@ -240,9 +230,7 @@ namespace Hammill.ReferenceRetriever
                 if (searching) reviewStatus = status.Text;
                 status.Text = searching ? searchStatus : reviewStatus;
             };
-            foreach (var field in new[] { query, component, grip, outside, drawing, customer, designer })
-                field.TextChanged += (a,b) => ClearResults();
-            air.CheckedChanged += (a,b) => ClearResults();
+            query.TextChanged += (a,b) => ClearResults();
             AcceptButton = search;
             FormClosing += (a,b) =>
             {
@@ -390,7 +378,7 @@ namespace Hammill.ReferenceRetriever
             scope.Text = Instructions;
             evidence.Clear();
             status.Text = model.FilePath == null ? "Press Enter to search in Codex. Use Search index for a local lookup."
-                : "Describe the part or enter its BOM name. Codex reads the saved model. Remove it to use Search index.";
+                : "Describe the part and any features to match. Codex reads the saved model. Remove it to use Search index.";
             UpdateActions();
         }
         void CodexColumns()
@@ -409,12 +397,10 @@ namespace Hammill.ReferenceRetriever
         async Task SearchInCodex(CancellationToken token)
         {
             string path = model.FilePath;
-            if (path != null && String.IsNullOrWhiteSpace(query.Text) && String.IsNullOrWhiteSpace(component.Text))
-            {
-                throw new ArgumentException("Describe the part or enter a BOM component to search for with this model.");
-            }
-            string request = CodexSearch.Request(query.Text, component.Text, grip.Text, outside.Text,
-                                                 drawing.Text, customer.Text, designer.Text, air.Checked);
+            // Keep the complete request, including any sizes, aliases and exclusions.
+            string request = query.Text;
+            if (String.IsNullOrWhiteSpace(request))
+                throw new ArgumentException("Enter what you are looking for in the search box.");
             if (path != null)
             {
                 status.Text = "Checking read access to " + Path.GetFileName(path) + "…";
@@ -448,7 +434,7 @@ namespace Hammill.ReferenceRetriever
                 status.Text = "Waiting for complete Codex results. " + ex.Message;
                 return;
             }
-            ShowResults(results, component.Text.Trim(), model.FilePath != null);
+            ShowResults(results, model.FilePath != null);
         }
         void LoadResults()
         {
@@ -465,11 +451,11 @@ namespace Hammill.ReferenceRetriever
             {
                 if (!String.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Select a JSON results file.");
-                ShowResults(CodexSearch.Read(path), "");
+                ShowResults(CodexSearch.Read(path));
             }
             catch (Exception ex) { Error(ex); }
         }
-        void ShowResults(CodexSearch.Results results, string fallbackComponent, bool modelSearch = false)
+        void ShowResults(CodexSearch.Results results, bool modelSearch = false)
         {
             // Stop polling before opening the previews so a timer tick
             // cannot reload the results or repeat a cancelled operation.
@@ -479,7 +465,6 @@ namespace Hammill.ReferenceRetriever
             var matches = results.designs;
             foreach (var d in matches)
             {
-                if (d.component == "") d.component = fallbackComponent;
                 string part = d.componentDrawing;
                 if (d.requestedDetail != "") part = (part == "" ? d.number : part) + "-" + d.requestedDetail;
                 Row(designs, d, d.number, d.component, part, d.preferred,
@@ -508,9 +493,7 @@ namespace Hammill.ReferenceRetriever
             Columns(designs, new[] { "Drawing", "Design description", "Customer / end user", "Indexed grip (in.)", "Δ in.", "Air sensing", "BOM detail", "First release" },
                     new[] { 80, 310, 175, 205, 75, 0, 0, 108 });
             status.Text = "Co-op Design Search is checking indexed Jobs and assembly evidence…";
-            var result = await Lookup.Run(new { op = "search", query = query.Text, component = component.Text,
-                grip = grip.Text, outside = outside.Text, air = air.Checked, drawing = drawing.Text,
-                customer = customer.Text, designer = designer.Text, doctor = !initialized }, token);
+            var result = await Lookup.Run(new { op = "search", query = query.Text, doctor = !initialized }, token);
             initialized = true;
             string wanted = result.component;
             string dimension = result.outside ? "chuck O.D." : "grip";
@@ -538,7 +521,7 @@ namespace Hammill.ReferenceRetriever
             finally { designs.EndUpdate(); }
             if (designs.Items.Count > 0) designs.Items[0].Selected = true;
             else evidence.Text = result.shortlisted == 0
-                ? "No matching Jobs descriptions. Try the mechanism alone in the request and enter the part in BOM component."
+                ? "No matching jobs. Try a five-digit drawing number or a shorter description, or use Search in Codex."
                 : "The shortlisted drawings have no indexed air-sensing evidence. Clear that criterion to review other designs.";
             searchStatus = String.Format("Co-op Design Search   ·   {0} Jobs matches   ·   {1} candidates",
                                         result.shortlisted, result.designs.Length)

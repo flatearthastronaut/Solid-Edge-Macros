@@ -85,10 +85,14 @@ def criteria(request):
     if grip and outside:
         raise ValueError("Choose one diameter to rank by, either grip or chuck O.D.")
     if re.search(r"\bgrip(?:ping)?\s+dia(?:meter)?\b", query, re.I):
-        raise ValueError("Put the target diameter in Grip near (in.).")
+        raise ValueError('Include the size in the request, for example "grip diameter 8 inches".')
     query = re.sub(r"[\s,]+", " ", query).strip(" .")
     query = re.sub(r"\s+(?:with|and|having)$", "", query, flags=re.I)
     drawing = request.get("drawing", "").strip()
+    # The same text box now accepts a description or a design number. Leave
+    # numbers within descriptions alone so sizes and customer part IDs survive.
+    if not drawing and re.fullmatch(r"[0-9]{5}", query):
+        drawing, query = query, ""
     if drawing and not re.fullmatch(r"\d{5}", drawing):
         raise ValueError("A design drawing number has five digits.")
     component = request.get("component", "").strip()
@@ -98,7 +102,7 @@ def criteria(request):
                      r"(body|part stop|adapter|piston|puller|master jaw|top jaw)$", query, re.I)
     if part:
         if component and tokens(component) != tokens(part[2]):
-            raise ValueError("The request and BOM component field specify different parts.")
+            raise ValueError("The request specifies two different BOM components.")
         component = part[2].lower()
         query = query[:part.end(1)]
     if not component and re.search(r"\bcollet\b", query, re.I):
@@ -296,7 +300,7 @@ def search_designs(lib, skill, request):
     return dict(designs=sorted(recent, key=rank), component=filters.component,
                 air=filters.air, outside=bool(filters.outside), shortlisted=shortlist["total_candidates"],
                 scope=", ".join(str(v) for v in shortlist["spreadsheet_filters"].values())
-                      or request.get("drawing") or "all jobs",
+                      or request.get("drawing") or request.get("query", "").strip() or "all jobs",
                 target="" if target is None else str(target))
 
 

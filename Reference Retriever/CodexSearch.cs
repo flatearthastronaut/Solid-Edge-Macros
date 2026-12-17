@@ -26,23 +26,6 @@ namespace Hammill.ReferenceRetriever
             }
         }
 
-        internal static string Request(string query, string component, string grip, string outside,
-                                       string drawing, string customer, string designer, bool air)
-        {
-            // Leave the wording, numbers, units and negations for the skill.
-            var text = new StringBuilder(query);
-            string[] fields = { component, grip, outside, drawing, customer, designer };
-            string[] labels = { "BOM component", "Grip near (in.)", "Chuck O.D. near (in.)",
-                                "Design drawing #", "Customer or end user", "Designer" };
-            for (int i = 0; i < fields.Length; i++)
-                if (!String.IsNullOrWhiteSpace(fields[i]))
-                    text.AppendLine().Append(labels[i]).Append(": ").Append(fields[i]);
-            if (air) text.AppendLine().Append("Air sensing required");
-            if (String.IsNullOrWhiteSpace(text.ToString()))
-                throw new ArgumentException("Enter a request or a search criterion first.");
-            return text.ToString();
-        }
-
         static string DesktopLink(string folder, string prompt)
         {
             return "codex://threads/new?path=" + Uri.EscapeDataString(folder)
@@ -103,7 +86,7 @@ namespace Hammill.ReferenceRetriever
             string name = "matches-" + id + ".json";
             ResultPath = Path.Combine(folder, name);
             // Keep the schema in the versioned guide to leave the desktop
-            // link enough room for normal requests with all filters filled.
+            // link enough room for the request and an optional model path.
             string skill = "Use $coop-design-search. First follow " + ComponentGuide(folder, id)
                 + " here. Shortlist the assembly family in Jobs, then verify BOM and views.\n\n";
             string reply = "\n\nReview newest original Jobs assembly release first. For shared parts check chuck BOMs."
