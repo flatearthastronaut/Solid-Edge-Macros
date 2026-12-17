@@ -10,8 +10,8 @@ using System.Windows.Forms;
 using Hammill.Automation;
 
 [assembly: AssemblyTitle("Reference Retriever")]
-[assembly: AssemblyVersion("1.9.0.0")]
-[assembly: AssemblyFileVersion("1.9.0.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
 
 namespace Hammill.ReferenceRetriever
 {
@@ -40,6 +40,7 @@ namespace Hammill.ReferenceRetriever
     {
         readonly TabControl tabs = new TabControl { Dock = DockStyle.Fill };
         readonly TabPage searchPage = new TabPage("Co-op Design Search"), reviewPage = new TabPage("Retrieve component");
+        readonly PartModelBox model = new PartModelBox();
         readonly TextBox query = Input(), component = Input(), grip = Input(), drawing = Input(),
                          outside = Input(), customer = Input(), designer = Input(), partDesign = Input(), detail = Input();
         readonly CheckBox air = new CheckBox { Text = "Air sensing", AutoSize = true, Margin = new Padding(10, 9, 3, 3) };
@@ -123,6 +124,10 @@ namespace Hammill.ReferenceRetriever
             Add(root, status, SizeType.Absolute, 32);
             tabs.TabPages.Add(searchPage);
             var s = Stack(searchPage);
+            Add(s, model, SizeType.Absolute, 68);
+            // Keep the normal keyboard workflow even though Browse is now
+            // above the request field. A drop returns focus here as well.
+            Shown += (a,b) => query.Focus();
             var primary = Fields();
             query.MaxLength = 8000;
             Field(primary, "What are you looking for?", query, 74);
@@ -170,7 +175,15 @@ namespace Hammill.ReferenceRetriever
 
             scope.Text = Instructions;
             status.Text = "Use Search index for a quick local lookup by drawing number or description.";
-            search.Click += (a,b) => SearchInCodex();
+            model.ModelChanged += (a,b) =>
+            {
+                // A different part invalidates the previous search, including a
+                // late reply from an earlier chat. Keep the user's wording.
+                local.Enabled = model.FilePath == null;
+                ClearResults();
+                query.Focus();
+            };
+            search.Click += (a,b) => Start(SearchInCodex);
             local.Click += (a,b) => Start(SearchIndex);
             load.Click += (a,b) => LoadResults();
             stop.Click += (a,b) =>
@@ -376,7 +389,8 @@ namespace Hammill.ReferenceRetriever
             tabs.TabPages.Remove(reviewPage);
             scope.Text = Instructions;
             evidence.Clear();
-            status.Text = "Press Enter to search in Codex. Use Search index for a local lookup.";
+            status.Text = model.FilePath == null ? "Press Enter to search in Codex. Use Search index for a local lookup."
+                : "Describe the part or enter its BOM name. Codex reads the saved model. Remove it to use Search index.";
             UpdateActions();
         }
         void CodexColumns()
@@ -392,17 +406,24 @@ namespace Hammill.ReferenceRetriever
             stop.Visible = false;
             search.Enabled = true;
         }
-        void SearchInCodex()
+        async Task SearchInCodex(CancellationToken token)
         {
-            try
+            string path = model.FilePath;
+            if (path != null && String.IsNullOrWhiteSpace(query.Text) && String.IsNullOrWhiteSpace(component.Text))
             {
-                string request = CodexSearch.Request(query.Text, component.Text, grip.Text, outside.Text,
-                                                     drawing.Text, customer.Text, designer.Text, air.Checked);
-                var next = new CodexSearch(CodexSearch.Workspace, request);
-                next.Open();
-                WaitForResults(next);
+                throw new ArgumentException("Describe the part or enter a BOM component to search for with this model.");
             }
-            catch (Exception ex) { Error(ex); }
+            string request = CodexSearch.Request(query.Text, component.Text, grip.Text, outside.Text,
+                                                 drawing.Text, customer.Text, designer.Text, air.Checked);
+            if (path != null)
+            {
+                status.Text = "Checking read access to " + Path.GetFileName(path) + "…";
+                request = await Task.Run(() => CodexSearch.WithModel(request, path), token);
+                token.ThrowIfCancellationRequested();
+            }
+            var next = new CodexSearch(CodexSearch.Workspace, request);
+            next.Open();
+            WaitForResults(next);
         }
         void WaitForResults(CodexSearch next)
         {
@@ -427,7 +448,7 @@ namespace Hammill.ReferenceRetriever
                 status.Text = "Waiting for complete Codex results. " + ex.Message;
                 return;
             }
-            ShowResults(results, component.Text.Trim());
+            ShowResults(results, component.Text.Trim(), model.FilePath != null);
         }
         void LoadResults()
         {
@@ -448,7 +469,7 @@ namespace Hammill.ReferenceRetriever
             }
             catch (Exception ex) { Error(ex); }
         }
-        void ShowResults(CodexSearch.Results results, string fallbackComponent)
+        void ShowResults(CodexSearch.Results results, string fallbackComponent, bool modelSearch = false)
         {
             // Stop polling before opening the previews so a timer tick
             // cannot reload the results or repeat a cancelled operation.
@@ -468,7 +489,7 @@ namespace Hammill.ReferenceRetriever
             if (matches.Length > 0) designs.Items[0].Selected = true;
             else evidence.Text = "Codex returned no matches. See the Codex chat for details.";
             searchStatus = status.Text = String.Format("Codex returned {0} candidate(s).", matches.Length);
-            if (results.Ready)
+            if (results.Ready || (modelSearch && results.ReadyForModel))
             {
                 if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
                 Activate();

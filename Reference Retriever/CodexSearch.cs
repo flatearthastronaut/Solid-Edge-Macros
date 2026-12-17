@@ -49,6 +49,28 @@ namespace Hammill.ReferenceRetriever
                 + "&prompt=" + Uri.EscapeDataString(prompt);
         }
 
+        internal static string WithModel(string request, string path)
+        {
+            if (!String.Equals(Path.GetExtension(path), ".par", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Choose one Solid Edge part (.par).");
+            // Recheck at send time. A job can be renamed, disconnected or
+            // open for editing in Solid Edge after the user drops the file.
+            // The chat receives only a literal path, never a staged CAD copy.
+            path = Path.GetFullPath(path);
+            try
+            {
+                using (var part = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    if (part.Length == 0) throw new InvalidDataException("The selected part is empty.");
+            }
+            catch (Exception ex)
+            {
+                if (!(ex is IOException || ex is UnauthorizedAccessException)) throw;
+                throw new IOException("Cannot read the selected part. Check the saved file or choose another model. " + ex.Message, ex);
+            }
+            return "Find detailing references for this Solid Edge part. Inspect its saved geometry read-only."
+                + "\nPart model (literal file path): \"" + path + "\"\n\n" + request;
+        }
+
         static string ComponentGuide(string folder, string id)
         {
             // Codex opens in the searches workspace, which may be on another
@@ -124,15 +146,23 @@ namespace Hammill.ReferenceRetriever
             public Design[] designs;
             public int? requestedCount;
 
-            // Stop at the exact number of distinct assemblies. Empty, partial,
-            // duplicate and legacy replies remain available for manual review.
+            bool DistinctDesigns
+            {
+                get { return designs.Length > 0 && designs.Select(d => d.number).Distinct().Count() == designs.Length; }
+            }
+
             public bool Ready
             {
-                get
-                {
-                    return designs.Length > 0 && requestedCount == designs.Length &&
-                           designs.Select(d => d.number).Distinct().Count() == designs.Length;
-                }
+                get { return requestedCount == designs.Length && DistinctDesigns; }
+            }
+
+            // Only a live, open-ended model request can have a variable number
+            // of feature references. Keep partial and legacy loads manual.
+            public bool ReadyForModel
+            {
+                get { return !requestedCount.HasValue && DistinctDesigns && designs.All(d =>
+                    d.component != "" && d.componentDrawing != "" && d.requestedDetail != "" &&
+                    d.preferred != "" && d.preferredPage > 0 && !String.IsNullOrWhiteSpace(d.evidence)); }
             }
         }
 

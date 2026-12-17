@@ -1,6 +1,14 @@
 # Reference Retriever
 
-Close any older running version and open **Compiled Executables\Reference Retriever v1.9.exe**. Look for the golden retriever carrying a blue drawing.
+Close any older running version and open **Compiled Executables\Reference Retriever v2.0.exe**. Look for the golden retriever carrying a blue drawing.
+
+## Search with a part model
+
+1. Save the part in Solid Edge. Drag one **.par** file from File Explorer onto the blue area above the search box, or click **Browse…**. Check the filename and folder shown there.
+2. Describe the part or the features you need in **What are you looking for?** You can enter the name used on older drawings in **BOM component**. For example, drop a drive pin model and ask *Find diamond pin references for the overall layout, angular notch and nose.* Give a count or target dimension only if it matters.
+3. Click **Search in Codex**, review the request and press **Send** in Codex. Leave Retriever open. Without a count, Codex picks the smallest set covering the features. Retriever opens the verified drafts for review. Only the drafts you check go to the folder you choose and confirm.
+
+Retriever passes the saved path and your description to Codex. The model stays in its original folder and must be readable from Codex. Save any edits before searching. Use **Replace…** or drop a different part to keep your wording and start over. **Remove** clears the model and restores **Search index**, which only searches indexed fields. Changing the model or search text stops waiting for an earlier reply. That chat stays open.
 
 ## Finding individual parts
 
@@ -16,7 +24,7 @@ When comparing a part model or looking for detailing examples, Codex ranks featu
 
 ## Automatic handoff
 
-When a component search reaches the requested number of distinct designs, Retriever selects the complete result list, checks the BOMs and drafts, and opens **Choose drafts to copy** with all verified drafts checked. Partial, duplicate and older uncounted results stay available for manual review. Give a short summary in chat and skip the PDF report unless requested.
+When a component search reaches the requested number of distinct designs, Retriever selects the complete result list, checks the BOMs and drafts, and opens **Choose drafts to copy** with all verified drafts checked. An active model search without a requested count also opens previews when the returned designs are distinct and include the component, detail, sheet and reason. Partial, duplicate and manually loaded uncounted results stay available for manual review. Give a short summary in chat and skip the PDF report unless requested.
 
 For Codex searches, save one complete UTF-8 `matches-*.json` file immediately after verification. Set the top-level `requestedCount` to the positive integer the user asked for, even when there is a shortfall. Use null for searches without a requested component count. In `results`, include only the ranked matches with `drawing`, `component`, `componentDrawing`, `detail`, `assembly`, `page` and `reason`. Use strings for drawing and detail numbers, and a one-based integer for the page.
 
@@ -78,4 +86,4 @@ The default search needs the Codex desktop app with its Windows link handler and
 
 ## Build and test
 
-Run **Build.cmd** to compile the Windows executable. From this program's directory, run `python -B -m unittest discover -s tests -v` for the search, BOM and filename regression tests. Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Packaged.ps1 -WindowLifecycle` to exercise the Codex prompt and response format, embedded adapter, preview paging, checked-only copying, copy protection, cancellation, duplicate launch, close, executable replacement and relaunch. These tests use simulated replies and never submit a chat. The optional `-LiveRequest`, `-ExpectedSheet` and `-ExpectedDraft` arguments test a known local lookup against the configured index and CAD folder.
+Run **Build.cmd** to compile the Windows executable. From this program's directory, run `python -B -m unittest discover -s tests -v` for the search, BOM and filename regression tests. Run `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests\Packaged.ps1 -WindowLifecycle` to exercise model drops, the Codex prompt and response format, embedded adapter, preview paging, checked-only copying, copy protection, cancellation, duplicate launch, close, executable replacement and relaunch. These tests use simulated replies and never submit a chat. Pass `-LiveModel` with a saved .par path to check the read-only model handoff. The optional `-LiveRequest`, `-ExpectedSheet` and `-ExpectedDraft` arguments test a known local lookup against the configured index and CAD folder.

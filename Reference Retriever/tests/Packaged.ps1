@@ -1,7 +1,7 @@
-param([string]$LiveRequest, [string]$ExpectedSheet, [string]$ExpectedDraft, [switch]$WindowLifecycle)
+param([string]$LiveRequest, [string]$ExpectedSheet, [string]$ExpectedDraft, [switch]$WindowLifecycle, [string]$LiveModel)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $project 'Compiled Executables\Reference Retriever v1.9.exe'
+$exe = Join-Path $project 'Compiled Executables\Reference Retriever v2.0.exe'
 $workRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '.work'))
 $work = Join-Path $workRoot ([guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)
@@ -124,7 +124,85 @@ function Test-CodexSearch {
         [IO.File]::WriteAllText($nextResult, $incomplete)
         Check (!$read.Invoke($null, [object[]]@($nextResult)).Ready) 'An incomplete or duplicate reply triggered the destination picker.'
     }
+    $one = '{"requestedCount":null,"results":[{"drawing":"12345","component":"DMD PIN","componentDrawing":"12345","detail":"07","assembly":"12345-00.pdf","page":1,"reason":"Primary - pin layout"}]}'
+    [IO.File]::WriteAllText($nextResult, $one)
+    $modelHits = $read.Invoke($null, [object[]]@($nextResult))
+    Check ($modelHits.ReadyForModel -and !$modelHits.Ready) 'Only an active model comparison should preview an uncounted set.'
+    Check (!$legacy.ReadyForModel) 'An incomplete reply should stay manual.'
+    [IO.File]::WriteAllText($nextResult, $one.Replace(':null,', ':3,'))
+    Check (!$read.Invoke($null, [object[]]@($nextResult)).ReadyForModel) 'A model request with a count must honor it.'
     Write-Output 'PASS packaged Codex prompt, filters, escaping, long request, result isolation, validation and ranking'
+}
+function Test-ModelSearch {
+    $instance = [Reflection.BindingFlags]'NonPublic,Instance'
+    $type = $assembly.GetType('Hammill.ReferenceRetriever.CodexSearch', $true)
+    $withModel = $type.GetMethod('WithModel', $static)
+    $folder = Join-Path $work 'Model search'
+    $file = Join-Path $work "drive pin, A 21998 & #5 + 25% $([char]0x2300).PAR"
+    [IO.File]::WriteAllText($file, 'test part')
+    $query = 'Search for a diamond pin with a notch. Keep the primary and any useful details.'
+    $path = if ($LiveModel) { $LiveModel } else { $file }
+    $request = $withModel.Invoke($null, [object[]]@($query, [string]$path))
+    foreach ($value in @($request, ($request + (' more detail' * 300)))) {
+        $job = $type.GetConstructors($instance)[0].Invoke([object[]]@([string]$folder, [string]$value))
+        $link = [uri]$type.GetField('Link',$instance).GetValue($job)
+        $fields = [Web.HttpUtility]::ParseQueryString($link.Query)
+        $prompt = $fields['prompt']
+        Check ($fields.Count -eq 2 -and $prompt.Contains('$coop-design-search')) 'Broken model link.'
+        if ($prompt -match 'request-[a-f0-9]{32}\.txt') { $prompt = [IO.File]::ReadAllText((Join-Path $folder $Matches[0])) }
+        Check ($prompt.Contains($value) -and $prompt.Contains($path) -and $prompt.Contains($query) -and
+            $prompt.Contains('saved geometry read-only')) 'Model path or instructions changed in transit.'
+    }
+    Check (@(Get-ChildItem -LiteralPath $folder -Filter '*.par').Count -eq 0) 'A model was staged in the search folder.'
+    foreach ($bad in @('missing.par', 'not-a-part.dft')) {
+        $failed = $false
+        try { [void]$withModel.Invoke($null, [object[]]@($query, [string](Join-Path $work $bad))) }
+        catch { $failed = $true }
+        Check $failed 'An unavailable or invalid model was passed to Codex.'
+    }
+    Write-Output 'PASS model path, description, short and long Codex requests, no staged model, unavailable file'
+
+    if (!$WindowLifecycle) { return }
+    Add-Type -AssemblyName System.Windows.Forms
+    [Windows.Forms.Application]::EnableVisualStyles()
+    $formType = $assembly.GetType('Hammill.ReferenceRetriever.RetrieverForm', $true)
+    $form = [Activator]::CreateInstance($formType, $true)
+    function Get-SearchControl($key) { $formType.GetField($key, $instance).GetValue($form) }
+    function Get-ModelPath { $box.GetType().GetProperty('FilePath',$instance).GetValue($box,$null) }
+    function Invoke-TestDrop([string[]]$paths) {
+        # Exercise the real WinForms drag handlers without dragging a user's
+        # Explorer selection, opening a chat, or submitting the search.
+        $data = New-Object Windows.Forms.DataObject
+        $data.SetData([Windows.Forms.DataFormats]::FileDrop, $paths)
+        $eventData = [Windows.Forms.DragEventArgs]::new($data,1,0,0,'Copy, Move','None')
+        foreach ($action in 'OnDragEnter','OnDragDrop') {
+            [void]$box.GetType().GetMethod($action,$instance).Invoke($box, (,$eventData))
+        }
+        return $eventData.Effect
+    }
+    try {
+        $form.Opacity = 0
+        $form.Show()
+        $box = Get-SearchControl 'model'
+        $inputBox = Get-SearchControl 'query'
+        $inputBox.Text = $query
+        $local = Get-SearchControl 'local'
+        Check ($box.AllowDrop -and $local.Enabled) 'The default search should allow drops and local search.'
+        $effect = Invoke-TestDrop @($path)
+        Check ($effect -eq 'Copy' -and (Get-ModelPath) -ceq $path -and !$local.Enabled) "Single model drop failed. Effect $effect, model $(Get-ModelPath), local $($local.Enabled)"
+        $formType.GetMethod('WaitForResults',$instance).Invoke($form,(,$job))
+        foreach ($paths in @(@($file, $path), @('wrong.dft'))) {
+            Check ((Invoke-TestDrop $paths) -eq 'None' -and (Get-ModelPath) -ceq $path) 'Invalid drop replaced the selected model.'
+        }
+        Check ((Get-SearchControl 'poll').Enabled) 'Invalid drop cancelled an active search.'
+        $other = Join-Path $work 'replacement.par'
+        [IO.File]::WriteAllText($other, 'replacement')
+        Check ((Invoke-TestDrop @($other)) -eq 'Copy' -and (Get-ModelPath) -ceq $other -and
+            !(Get-SearchControl 'poll').Enabled) 'Replacing a part did not detach the old reply.'
+        $box.GetType().GetField('remove',$instance).GetValue($box).PerformClick()
+        Check (!(Get-ModelPath) -and $local.Enabled -and $inputBox.Text -ceq $query) 'Removing the model lost the query or local search.'
+        Write-Output 'PASS packaged model drop, invalid selection, replacement, stale reply isolation and removal'
+    } finally { $form.Dispose() }
 }
 function Test-DraftBatch {
     # Use local stand-ins so this exercises the shipped copy code without
@@ -267,10 +345,12 @@ function Close-TestWindow($proc) {
     }
 }
 try {
-    $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe))
+    # The main form loads the dog icon from the packaged executable's location.
+    $assembly = [Reflection.Assembly]::LoadFrom($exe)
     $lookup = $assembly.GetType('Hammill.ReferenceRetriever.Lookup', $true)
     $static = [Reflection.BindingFlags]'Static,NonPublic'
     Test-CodexSearch
+    Test-ModelSearch
     Test-DraftBatch
     $clamp = Join-Path $work '21544-15_clamp1.dft'
     [IO.File]::WriteAllBytes($clamp, [byte[]](1))
