@@ -9,7 +9,7 @@ namespace CoopManager
 {
     internal static class BuildCatalog
     {
-        static IEnumerable<string> OutputFolders(string root)
+        static IEnumerable<string> OutputFolders(string root,bool direct)
         {
             if(Files.ExcludedFolder(root))yield break;
             Files.NoLinks(root);
@@ -19,14 +19,18 @@ namespace CoopManager
                 // Prune before opening. Never descend into source control, tests, or SDK examples.
                 string name=Path.GetFileName(child);
                 if(Files.ExcludedFolder(child)||name.StartsWith(".")||name.Equals("tests",StringComparison.OrdinalIgnoreCase)||name.StartsWith("SDK_",StringComparison.OrdinalIgnoreCase))continue;
-                foreach(string folder in OutputFolders(child))yield return folder;
+                if(direct && DirectPublisher.Archived(name))continue;
+                foreach(string folder in OutputFolders(child,direct))yield return folder;
             }
         }
         public static List<Package> Scan(string root)
+        { return ScanBuilds(root,false); }
+        internal static List<Package> ScanBuilds(string root,bool direct)
         {
             if(!Directory.Exists(root))throw new IOException("Local builds folder cannot be reached: "+root);
             if(Files.ExcludedFolder(root))return new List<Package>();
-            var folders=OutputFolders(root).ToList();
+            if(direct && DirectPublisher.Archived(Path.GetFileName(Files.Full(root))))return new List<Package>();
+            var folders=OutputFolders(root,direct).ToList();
             if(folders.Count==0)folders.Add(root); // Also accept an explicitly selected distribution folder.
             var result=new List<Package>();
             foreach(string folder in folders)
@@ -40,7 +44,8 @@ namespace CoopManager
                 }
                 // Older projects keep distribution ZIPs beside Build.cmd rather than in the output
                 // directory. Include only matching families, never unrelated documents/source ZIPs.
-                if(Path.GetFileName(folder).Equals("Compiled Executables",StringComparison.OrdinalIgnoreCase))
+                if(Path.GetFileName(folder).Equals("Compiled Executables",StringComparison.OrdinalIgnoreCase) &&
+                    (!direct || Files.Inside(root,folder)))
                     foreach(string zip in Directory.GetFiles(Path.GetDirectoryName(folder),"*.zip"))
                     {
                         var release=ReleaseName.Parse(Path.GetFileName(zip),true);
@@ -48,6 +53,7 @@ namespace CoopManager
                     }
                 foreach(var family in packages.GroupBy(p=>p.Release.Key))
                 {
+                    if(direct && family.Any(p=>Directory.Exists(p.Path) && DirectPublisher.Archived(Path.GetFileName(p.Path))))continue;
                     var latest=family.OrderByDescending(p=>p.Release,Comparer<ReleaseName>.Create(ReleaseName.Compare)).First();
                     var candidates=family.Where(p=>ReleaseName.Compare(p.Release,latest.Release)==0).ToList();
                     if(candidates.Any(p=>p.Kind=="ZIP"))candidates=candidates.Where(p=>p.Kind=="ZIP").ToList();
@@ -101,7 +107,7 @@ namespace CoopManager
             // aliases of that same family are superseded by a numbered release as well.
             return shared.Where(p=>!p.Bundle && p.Key==next.Release.Key && ReleaseName.Compare(p.Release,next.Release)<0);
         }
-        static void CheckRemovable(string path)
+        internal static void CheckRemovable(string path)
         {
             Files.NoLinks(path);
             if(Directory.Exists(path))
@@ -130,7 +136,7 @@ namespace CoopManager
             }
             catch{gate.Dispose();throw;}
         }
-        static void WriteJournal(string txn,XElement journal)
+        internal static void WriteJournal(string txn,XElement journal)
         {
             // Never truncate the only recovery record while marking the publication committed.
             // If writing/replacing fails, the original uncommitted record remains available.
@@ -181,7 +187,10 @@ namespace CoopManager
             if(journal==null || journal.Name!="publication" || (string)journal.Attribute("committed")!="true" || string.IsNullOrEmpty((string)journal.Attribute("publishedHash")))
                 throw new IOException("An interrupted or older publication needs recovery at "+txn+". Review recovery.xml and backups before publishing again.");
             string destination=SharedJournalPath(shared,(string)journal.Attribute("destination"));
-            if(!File.Exists(destination) || Files.Hash(destination)!=(string)journal.Attribute("publishedHash"))
+            bool direct=(string)journal.Attribute("format")=="shared-folder";
+            if(direct)DirectPublisher.VerifyHistory(control,journal);
+            if(direct ? !Directory.Exists(destination) || MacroPayload.FolderHash(destination)!=(string)journal.Attribute("publishedHash") :
+                !File.Exists(destination) || Files.Hash(destination)!=(string)journal.Attribute("publishedHash"))
                 throw new IOException("Published build does not match its recovery record: "+destination+". Backups retained at "+txn);
             foreach(var support in journal.Elements("support"))
             {

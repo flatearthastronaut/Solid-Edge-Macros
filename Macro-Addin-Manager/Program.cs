@@ -6,6 +6,13 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Xml.Linq;
+using Hammill.Automation;
+
+#if DIRECT
+[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyTitle("SE Macro Manager Admin")]
+#endif
 
 namespace CoopManager
 {
@@ -22,16 +29,16 @@ namespace CoopManager
         readonly TableLayoutPanel frames=new TableLayoutPanel();
         readonly string settings;
         readonly Icon windowIcon;
-        readonly bool admin;
+        readonly bool admin,direct;
         List<Entry> catalog=new List<Entry>();
         bool busy, rendering, categoryEditPending, sizingFrames;
-        public ManagerForm():this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Coop",AppInfo.SettingsFolder,"settings.xml"),true,AppInfo.Admin){}
-        internal ManagerForm(string settingsPath,bool autoRefresh,bool adminEdition=false)
+        public ManagerForm():this(Program.SettingsPath,true,AppInfo.Admin,AppInfo.Direct){}
+        internal ManagerForm(string settingsPath,bool autoRefresh,bool adminEdition=false,bool directEdition=false)
         {
-            settings=settingsPath;admin=adminEdition;
+            settings=settingsPath;admin=adminEdition;direct=admin && directEdition;
             using(var stream=typeof(ManagerForm).Assembly.GetManifestResourceStream("ManagerIcon.ico"))
                 if(stream!=null)using(var embedded=new Icon(stream)){windowIcon=(Icon)embedded.Clone();Icon=windowIcon;}
-            Text="Solid Edge Macro & Add-in Manager"+(admin?" Admin":"")+" — v"+AppInfo.Version;
+            Text="Solid Edge Macro & Add-in Manager"+(admin?" Admin":"")+" — v"+(direct?"2.0  |  Shared macros":AppInfo.Version);
             Size=new Size(1140,850); MinimumSize=new Size(1080,740); StartPosition=FormStartPosition.CenterScreen;
             Font=new Font("Segoe UI",9.5f);
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Padding=new Padding(12)};
@@ -56,8 +63,11 @@ namespace CoopManager
                     string helpCategory=Categories.All[i];
                     var helpBar=new Panel{Dock=DockStyle.Top,Height=32};
                     var help=new Button{Name="ImplementationHelp",Text="How to Implement",Tag=helpCategory,Dock=DockStyle.Left,Width=165};
-                    help.Click+=delegate{using(var dialog=new ImplementationHelp(helpCategory,admin?"The Local folder chosen in the user manager on each user's PC.":local.Text.Trim()))dialog.ShowDialog(this);};
+                    help.Click+=delegate{using(var dialog=new ImplementationHelp(helpCategory,admin && !direct?"The Local folder chosen in the user manager on each user's PC.":local.Text.Trim(),direct))dialog.ShowDialog(this);};
                     helpBar.Controls.Add(help);group.Controls.Add(helpBar);
+                    if(direct)helpBar.Controls.Add(new Label{Left=178,Top=6,AutoSize=true,Text=i==0?
+                        "Each release gets a versioned folder with a stable EXE. Previous releases go to .se-publisher\\Archive.":
+                        "Use Manager v1.17 to distribute Windows programs and add-ins."});
                 }
                 frames.Controls.Add(group,0,i);
             }
@@ -68,7 +78,7 @@ namespace CoopManager
             buttonHost.Controls.Add(buttons,0,0);
             AddButton(buttons,"Refresh",async delegate{await RefreshList();});
             AddButton(buttons,admin?"Publish selected":"Install / update selected",async delegate{if(admin)await Publish(false);else await Apply(false);});
-            AddButton(buttons,admin?"Publish / clean all":"Update all installed",async delegate{if(admin)await Publish(true);else await Apply(true);});
+            AddButton(buttons,direct?"Publish all macros":admin?"Publish / clean all":"Update all installed",async delegate{if(admin)await Publish(true);else await Apply(true);});
             layout.Controls.Add(buttonHost,0,3);
             status.Dock=DockStyle.Fill; status.AutoEllipsis=true; status.Text=admin?"Assign categories in the table; publish selected builds to the shared folder.":"Close Solid Edge before updating add-ins."; layout.Controls.Add(status,0,4);
             try{if(File.Exists(settings)){var x=XDocument.Load(settings);source.Text=admin?((string)x.Root.Element("source")??source.Text):AppInfo.SourceSetting((string)x.Root.Element("source"));local.Text=(string)x.Root.Element("local")??local.Text;}}
@@ -160,15 +170,18 @@ namespace CoopManager
             new XDocument(new XElement("settings",new XElement("source",source.Text.Trim()),new XElement("local",local.Text.Trim()))).Save(tmp);
             if(File.Exists(settings))File.Replace(tmp,settings,null);else File.Move(tmp,settings);
         }
-        internal async Task RefreshList()
+        internal async Task RefreshList(bool afterCategory=false)
         {
-            if(busy||categoryEditPending)return;Busy(true);
+            if(busy||(categoryEditPending && !afterCategory))return;Busy(true);
             try
             {
+                var picked=afterCategory?Rows().Where(r=>r.Tag is Entry && Convert.ToBoolean(r.Cells[0].Value)).Select(r=>((Entry)r.Tag).PackageKey).ToArray():new string[0];
                 SavePaths();string s=source.Text.Trim(),l=local.Text.Trim();Diagnostics.Info("SCAN START source="+s+" local="+l);ShowStatus("Checking available and installed programs…");Installer.ValidateRoots(s,l);ClearCatalog();
                 CategoryPreferences sharedCategories=null;
-                var entries=await Task.Run(()=>{sharedCategories=CategoryPreferences.ReadShared(admin?l:s);var result=admin?BuildCatalog.Compare(s,l):Catalog.Compare(s,l);foreach(var entry in result)icons.Get(entry);return result;});
-                categories=sharedCategories;PopulateEntries(entries);Log("SCAN SUCCESS: "+entries.Count+" packages found.");
+                var entries=await Task.Run(()=>{sharedCategories=CategoryPreferences.ReadShared(admin?l:s);var result=direct?DirectPublisher.Compare(s,l,sharedCategories):admin?BuildCatalog.Compare(s,l):Catalog.Compare(s,l);foreach(var entry in result)icons.Get(entry);return result;});
+                categories=sharedCategories;PopulateEntries(entries);
+                foreach(var row in Rows())if(((Entry)row.Tag).Actionable && picked.Contains(((Entry)row.Tag).PackageKey))row.Cells[0].Value=true;
+                Log(direct?"Macros ready to publish — "+entries.Count(e=>e.Actionable)+". Select a row to review its files.":"SCAN SUCCESS: "+entries.Count+" packages found.");
             }
             catch(Exception ex){ClearCatalog();ReportError("SCAN FAILED",ex);}finally{Busy(false);}
         }
@@ -203,6 +216,7 @@ namespace CoopManager
             }
             catch(Exception ex){ReportError("Could not save shared category",ex);}
             finally{PopulateEntries(catalog);Busy(false);}
+            if(direct)await RefreshList(true);
         }
         void ClearCatalog(){foreach(var grid in grids.Values)grid.Rows.Clear();details.Clear();catalog.Clear();icons.Dispose();}
         protected override void Dispose(bool disposing)
@@ -216,9 +230,10 @@ namespace CoopManager
             foreach(var grid in grids.Values)grid.EndEdit();
             if(categoryEditPending){ShowStatus("Wait for the category change to finish, then publish.");return;}
             var chosen=Rows().Where(r=>r.Tag is Entry && (all||Convert.ToBoolean(r.Cells[0].Value))).Select(r=>(Entry)r.Tag).Where(e=>e.Actionable).ToList();
-            if(chosen.Count==0 && !all){ShowStatus("Select a new or changed build, or use Publish / clean all to retry backup cleanup.");return;}
+            if(chosen.Count==0 && !all){ShowStatus(direct?"Select a new or changed Solid Edge macro.":"Select a new or changed build, or use Publish / clean all to retry backup cleanup.");return;}
             if(chosen.Count>0 && MessageBox.Show(this,"Publish these builds to "+local.Text.Trim()+"?\r\n\r\n"+string.Join("\r\n",chosen.Select(e=>e.Name+" "+e.AvailableVersion+" — "+categories.Get(e)))+
-                "\r\n\r\nOlder releases and unversioned aliases of these programs will be removed from the share after the new builds are verified.","Review publication",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;
+                (direct?"\r\n\r\nEach macro will run directly from its own versioned folder. Matching old folders, EXEs and ZIPs will be archived under .se-publisher\\Archive. Old ZIPs are archived unpacked.":
+                "\r\n\r\nOlder releases and unversioned aliases of these programs will be removed from the share after the new builds are verified."),"Review publication",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;
             Busy(true);
             try
             {
@@ -230,7 +245,15 @@ namespace CoopManager
                     await Task.Run(()=>{Installer.ValidateRoots(builds,shared);using(Publisher.Lock(shared)){} });
                     Log("Publication backup cleanup complete; no new builds to publish.");
                 }
-                foreach(var entry in chosen){string category=categories.Get(entry);Log("Publishing "+entry.Name+"…");await Task.Run(()=>Publisher.Publish(entry.Available,builds,shared,category));Log("Published "+entry.Name);}
+                foreach(var entry in chosen)
+                {
+                    string category=categories.Get(entry);Log("Publishing "+entry.Name+"…");
+                    await Task.Run(delegate {
+                        if(direct)DirectPublisher.Publish(entry,builds,shared);
+                        else Publisher.Publish(entry.Available,builds,shared,category);
+                    });
+                    Log("Published "+entry.Name);
+                }
             }
             catch(Exception ex){ReportError("PUBLICATION STOPPED",ex);MessageBox.Show(this,ex.Message,"Publication stopped",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
             finally{Busy(false);}
@@ -249,9 +272,19 @@ namespace CoopManager
     }
     internal static class Program
     {
+        internal static string SettingsPath { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Coop",AppInfo.SettingsFolder,"settings.xml"); } }
         [STAThread] static void Main()
         {
-            Diagnostics.Initialize(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Coop", AppInfo.SettingsFolder, "Logs"));
+            if(AppInfo.Direct)RunAdmin(SettingsPath);
+            else Run(SettingsPath);
+        }
+        internal static void RunAdmin(string settings)
+        {
+            SingleInstanceWindow.Run(@"Local\Hammill.SEMacroManagerAdmin","Solid Edge Macro & Add-in Manager Admin",()=>Run(settings));
+        }
+        static void Run(string settings)
+        {
+            Diagnostics.Initialize(Path.Combine(Path.GetDirectoryName(settings),"Logs"));
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += delegate(object sender, System.Threading.ThreadExceptionEventArgs e)
             {
@@ -263,7 +296,7 @@ namespace CoopManager
             };
             AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e) { Diagnostics.Error("UNHANDLED PROCESS EXCEPTION", e.ExceptionObject as Exception); };
             Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
-            try { Application.Run(new ManagerForm()); }
+            try { using(var form=new ManagerForm(settings,true,AppInfo.Admin,AppInfo.Direct))Application.Run(form); }
             catch (Exception ex) { Diagnostics.Error("STARTUP/MAIN FAILURE", ex); MessageBox.Show(ex.Message + "\r\nLogs: " + Diagnostics.LogDirectory); }
             finally { Diagnostics.Info("SESSION END"); }
         }

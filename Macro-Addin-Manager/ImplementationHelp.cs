@@ -11,7 +11,7 @@ namespace CoopManager
         readonly Bitmap illustration;
         readonly Font titleFont=new Font("Segoe UI",18,FontStyle.Bold);
         readonly Font stepFont=new Font("Segoe UI",11,FontStyle.Bold);
-        internal ImplementationHelp(string category,string localFolder)
+        internal ImplementationHelp(string category,string localFolder,bool direct=false)
         {
             bool macro=category==Categories.Macros;
             Text="How to Implement — "+category;Size=new Size(1180,900);MinimumSize=new Size(780,640);
@@ -19,10 +19,26 @@ namespace CoopManager
             BackColor=Color.White;
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(18)};
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,44));Controls.Add(layout);
-            layout.Controls.Add(new Label{Text=macro?"Add a macro to the Solid Edge ribbon":"Run a Windows program",Font=titleFont,Dock=DockStyle.Fill},0,0);
+            layout.Controls.Add(new Label{Text=direct && macro?"Run macros from the shared folder":macro?"Add a macro to the Solid Edge ribbon":"Run a Windows program",Font=titleFont,Dock=DockStyle.Fill},0,0);
             var scroll=new Panel{Dock=DockStyle.Fill,AutoScroll=true};layout.Controls.Add(scroll,0,1);
             var body=new TableLayoutPanel{ColumnCount=1,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Top,Padding=new Padding(0,0,12,10)};
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));scroll.Controls.Add(body);
+            if(direct)
+            {
+                if(macro)
+                {
+                    Step(body,"1. Publish selected macros","Review the files listed for each numbered build. Publish selected stages the EXE, README and supporting files, then archives previous releases under .se-publisher\\Archive.");
+                    Step(body,"2. Choose the shared folder","Install Hammill Add-ins v0.15 or later on each PC. In Solid Edge, open Add Ins > Macro folder and set Shared network folder to\r\n"+localFolder);
+                    Step(body,"3. Enable shared launch","Check Run macros directly from the shared network folder, including subfolders. Refresh the preview, save and restart Solid Edge.");
+                    Step(body,"4. Use the launcher's buttons","An update changes the folder from Tool v1.0 to Tool v1.1. The button finds Tool.exe in the newest folder on the next click. A manually pinned path to an older folder will break.");
+                    Step(body,"Adding a new macro","Restart Solid Edge for new buttons. Users need read and execute access. Only publishers should change shared files.");
+                }
+                else Step(body,"Use Manager v1.17 for Windows programs","Admin v2.0 publishes only the Solid Edge Macros category. Use the previous manager to distribute Windows programs, then open them from File Explorer.");
+                var done=new Button{Text="Close",DialogResult=DialogResult.OK,Anchor=AnchorStyles.Right,Size=new Size(105,32)};
+                layout.Controls.Add(done,0,2);AcceptButton=done;CancelButton=done;
+                body.SizeChanged+=delegate{foreach(Control child in body.Controls)if(child is Label)child.MaximumSize=new Size(Math.Max(100,body.ClientSize.Width-24),0);};
+                return;
+            }
             AddText(body,"Start by using Install / update selected in the user manager. Your installed programs are in:\r\n"+localFolder,false);
             if(macro)
             {

@@ -52,6 +52,7 @@ namespace CoopManager
     {
         public Package Available;
         public string Name, AvailableVersion, InstalledVersion, Status, Details, PackageKey;
+        public string PayloadHash;
         public bool Actionable;
         public string Category = Categories.Macros;
     }

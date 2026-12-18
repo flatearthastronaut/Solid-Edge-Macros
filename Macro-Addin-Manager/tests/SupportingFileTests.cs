@@ -106,7 +106,8 @@ internal static partial class Tests
         });
         Case("real-distribution-support-files",(s,l)=>{
             string repository=Path.GetFullPath("..");
-            string launcher=Path.Combine(repository,"Add-ins","Hammill-Macro-Launcher","Compiled Executables","Hammill-Macro-Launcher-v0.12.zip");
+            string launcher=BuildCatalog.Scan(Path.Combine(repository,"Add-ins","Hammill-Macro-Launcher","Compiled Executables"))
+                .Single(p=>p.Key=="hammillmacrolauncher" && p.Kind=="ZIP").Path;
             string ring=Path.Combine(repository,"O-Ring Finder","Compiled Executables","O-Ring Finder v1.1.zip");
             File.Copy(launcher,Path.Combine(s,Path.GetFileName(launcher)));File.Copy(ring,Path.Combine(s,Path.GetFileName(ring)));
             foreach(var p in BuildCatalog.Scan(s))Publisher.Publish(p,s,l,p.Key=="oringfinder"?Categories.Macros:Categories.Addins);

@@ -9,13 +9,19 @@ namespace CoopManager
 {
     internal static class AppInfo
     {
+#if DIRECT
+        public const string Version = "2.0";
+        public static readonly bool Direct = true;
+#else
         public const string Version = "1.17";
+        public static readonly bool Direct = false;
+#endif
 #if ADMIN
         public static readonly bool Admin = true;
 #else
         public static readonly bool Admin = false;
 #endif
-        public static string SettingsFolder { get { return Admin ? "SEMacroManagerAdmin" : "SEMacroManager"; } }
+        public static string SettingsFolder { get { return Direct ? "SEMacroManagerAdmin2" : Admin ? "SEMacroManagerAdmin" : "SEMacroManager"; } }
         public static string DefaultBuilds { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"Codex","Solid-Edge-Macros"); } }
         public const string DefaultSource = @"H:\Coop\internal\Macros and Add-ins";
         public static string SourceSetting(string saved)

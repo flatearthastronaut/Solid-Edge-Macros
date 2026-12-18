@@ -1,11 +1,52 @@
-# Solid Edge Macro & Add-in Manager v1.17
+# SE Macro Manager Admin v2.0
+
+Run `Compiled Executables\SE Macro Manager Admin v2.0.exe` on the publisher's computer. This edition supplies runnable shared **Solid Edge Macros** for Hammill Add-ins v0.15 or later. Users only need the launcher installed locally. The existing v1.17 admin and user applications remain available for the installation workflow, Windows programs and add-ins. Admin v2.0 remembers its folders separately under `%LOCALAPPDATA%\Coop\SEMacroManagerAdmin2`.
+
+## Try the shared workflow
+
+1. For a reversible trial, choose a dedicated empty network folder alongside your existing distribution folder. Give users read and execute access and limit changes to publishers. The usual Windows and ThreatLocker approvals still apply. Keep your existing shared `Hammill.DimensionStyles.txt` and `Hammill.Subfixes.txt` at the selected root for the drafting commands. If using a new root, copy those two lists there once.
+2. In Admin v2.0, set **Local builds folder** to your development root, normally `Documents\Codex\Solid-Edge-Macros`. Set **Shared publish folder** to the dedicated folder. Verify both paths before editing categories. Category edits update the shared catalog immediately.
+3. Click **Refresh**. Review the category, version and proposed files in the details area. Check the macros you want and choose **Publish selected**. **Publish all macros** applies to every eligible new or changed macro. A publication is a transaction per macro. A failure stops the batch and retains any earlier successes.
+4. On each workstation, open **Add Ins → Macro folder** in Solid Edge. Choose the same **Shared network folder** and check **Run macros directly from the shared network folder, including subfolders**. Refresh the preview, save, and restart Solid Edge. The launcher finds updates on the next click. Restart Solid Edge to add or remove buttons. Use the launcher buttons because a manually pinned path includes the old folder version.
+5. To switch back, uncheck shared launch, restore the original shared and local paths and restart Solid Edge. Use the v1.17 programs for the original installation workflow.
+
+A typical publication looks like this.
+
+```text
+Macros and Add-ins\
+  Turbo Callouts v1.13\
+    Turbo Callouts.exe
+    README.md
+  O-Ring Finder v1.1\
+    O-Ring Finder.exe
+    Oring_table.txt
+    README.md
+  .se-publisher\Archive\<timestamp and ID>\
+    Turbo Callouts v1.12\
+      Turbo Callouts.exe
+      README.md
+```
+
+### What gets published
+
+- A numbered ZIP, folder or EXE in `Compiled Executables` can supply the latest local release. The publisher selects the matching main executable and removes the version from its filename. It keeps the original executable bytes, verifies SHA-256 hashes and leaves the development files alone. Builds without a version need a numbered release. `Exclude` and `!OLD-OBS` trees are skipped.
+- The release keeps its README when supplied, executable configuration files, runtime libraries in dedicated packages and supported video tooltips. It also includes O-Ring Finder's table, BoltCircleHoles' chart, Part Display's workbook and four example images, both SketchToModels template lists and the draft templates for Basic Detail Assist and Update Dimension Styles. Missing required files stop the release. Source, debug files, optional duplicate artwork and ZIPs stay out of the live folders.
+- For additional runtime data, include `Tool.runtime.txt` beside `Tool v1.0.exe` in the distribution, with one relative data path per line. Blank lines and lines beginning with `#` are ignored. The list stays in the source. Subdirectories are preserved. Review **Details** before publishing a new macro. A macro that writes settings beside its EXE may need per-user settings storage on a read-only share.
+- Existing release folders and matching loose EXEs move to `.se-publisher\Archive` under a unique timestamp. Matching legacy ZIPs are archived as verified unpacked files. Only the selected families change. Unrelated files and packages stay in place. The launcher skips the archive and temporary publisher data. For an in-place migration keep a separate copy of the original v1 distribution if you need the actual ZIPs later.
+- The publisher first stages and verifies the new files out of sight. It archives the old release and renames the complete staged folder into place. If the switch fails, it attempts to restore the old files and categories. A locked build may require closing the running macro and retrying. If recovery is requested, preserve the indicated transaction, journal and archive for review. Never delete the archive to clear a warning.
+
+### Build and validation
+
+`Build.cmd` builds Admin v2.0 only. `Test.cmd` runs both workflows in isolated project folders. After building, `Test.cmd release` also loads the packaged admin in test processes with temporary settings and checks duplicate launch, restore, closure, EXE replacement and relaunch. The explicit `Build.cmd legacy` option rebuilds both v1.17 files and overwrites the local fallback binaries. Keep original copies before invoking that option.
+
+# Legacy Solid Edge Macro & Add-in Manager v1.17
 
 Run either executable on 64-bit Windows with .NET Framework 4.x. No Solid Edge interop DLLs are needed by the manager itself.
 
 - **User:** `Compiled Executables/SE Macro Manager v1.17.exe` installs and updates programs from the shared folder. Categories are read-only; the category lock/unlock button has been removed.
 - **Admin:** `Compiled Executables/SE Macro Manager Admin v1.17.exe` publishes local builds and assigns **Solid Edge Macros**, **Solid Edge Add-ins**, or **Windows Programs** in the table's Category dropdown. Changes are saved to the shared catalog immediately.
 
-Both executables compile the same `ManagerForm` in `Program.cs`, artwork, category frames, grids, icon handling, path controls, and status footer. The `ADMIN` build flag selects publishing actions and different defaults; it does not fork the interface. Build both whenever changing the UI.
+Both executables compile the same `ManagerForm` in `Program.cs`, artwork, category frames, grids, icon handling, path controls, and status footer. The `ADMIN` build flag selects publishing actions and different defaults; it does not fork the interface. The original v1.17 binaries are retained for fallback.
 
 ## Supporting text files (v1.17)
 
@@ -15,7 +56,7 @@ The user manager copies both required lists to the configured Local folder durin
 
 Both commands use the manager’s saved Available folder, including custom mapped drives and UNC paths. The local snapshots do not provide an offline fallback.
 
-**O-Ring Finder v1.1** already includes `Oring_table.txt` in its ZIP. Publish that ZIP as **Solid Edge Macros**. Installation copies its table beside both the numbered EXE and stable `O-Ring Finder\O-Ring Finder.exe`; the macro reads the adjacent table. Missing/modified managed table files offer repair. Updates/repairs replace the packaged table, so keep any authoritative custom table outside the package if using the macro's `--table` option. Regression tests publish and install the actual launcher v0.12 and O-Ring Finder v1.1 ZIPs in isolated local folders with simulated registration, and verify table hashes and repair behavior.
+**O-Ring Finder v1.1** already includes `Oring_table.txt` in its ZIP. Publish that ZIP as **Solid Edge Macros**. Installation copies its table beside both the numbered EXE and stable `O-Ring Finder\O-Ring Finder.exe`; the macro reads the adjacent table. Missing/modified managed table files offer repair. Updates/repairs replace the packaged table, so keep any authoritative custom table outside the package if using the macro's `--table` option. Regression tests publish and install the latest available launcher and O-Ring Finder v1.1 ZIPs in isolated local folders with simulated registration, and verify table hashes and repair behavior.
 
 Shared style-list creation is part of the publication recovery journal. Failed publication removes only its unchanged newly created list; an existing list is never overwritten. Committed recovery cleanup verifies the published supporting-file hash as well as the package hash. Exclude discovery rules, latest-release cleanup, stable macro copies, categories, and shared UI are unchanged.
 
@@ -144,7 +185,7 @@ On an ordinary copy or registration failure, the manager attempts to unregister 
 
 ## Build and regression checks
 
-Run `Build.cmd` to compile **both** executables into `Compiled Executables`; run `Test.cmd` for the isolated regression harness. Tests use fake registration and files under `tests/work`, never the H: share or the user's installed add-ins. Tests cover numeric comparison, installation status, old-version cleanup, shared suites, ZIP dependencies and traversal, missing scripts, SE-running checks, ambiguous source versions, overlapping paths, interrupted recovery, downgrade prevention, obsolete supporting files, locked files, and rollback/re-registration.
+Run `Build.cmd legacy` to rebuild both v1.17 executables in `Compiled Executables`. Run `Test.cmd` for the isolated regression harness. Tests use fake registration and files under `tests/work`, never the H: share or the user's installed add-ins. Tests cover numeric comparison, installation status, old-version cleanup, shared suites, ZIP dependencies and traversal, missing scripts, SE-running checks, ambiguous source versions, overlapping paths, interrupted recovery, downgrade prevention, obsolete supporting files, locked files, and rollback/re-registration.
 
 Publishing tests additionally cover recursive build discovery, ZIP preference, duplicate builds, deletion of obsolete shared EXEs/ZIPs/folders/aliases, cleanup-only publication, locked old releases, preserved Exclude archives, dependency packaging, content comparison, replacement failure, category rollback, concurrent publisher locks, shared-format conflicts, malformed catalogs, shared-only categorization, category changes across versions, stale private settings, and both editions of the real shared form. Help tests check both category buttons, offline illustrations, key instructions, configured paths, and scrolling at the minimum window size. Tests display invisible forms only and never run supplied registration scripts. Windows file-replacement tests require execution outside the restricted sandbox. No live network publication or Solid Edge registration was performed.
 
