@@ -16,8 +16,9 @@ namespace FixtureChecker
             {
                 RuleTests.Run();
                 CheckTopology();
+                SliderTests.Run();
                 PreviewTests.Geometry();
-                Console.WriteLine("PASS clearance targets, distance checks and cancellation.");
+                Console.WriteLine("PASS circuit exclusions, slider range, targets, distance checks and cancellation.");
                 if (args.Contains("-Live")) CheckLive();
                 if (args.Contains("-Window") || args.Contains("-WindowLive") || args.Contains("-Inspect"))
                     CheckWindow(args.Contains("-WindowLive") || args.Contains("-Inspect"), args.Contains("-Inspect"));
@@ -45,14 +46,15 @@ namespace FixtureChecker
             var rows = Scan.Run(faces, new Targets(), (a,b) => a == 4 ? .12 : .2, () => false, s => {});
             if (rows.Count != 1 || rows[0].Gap != .12 || rows[0].First.Id != 4)
                 throw new Exception("A stepped bore must give a single closest pair.");
-            // Fragments from one crossing should not be compared to each other.
+            // Count comparisons with a nearby uncolored hole so this test
+            // still verifies fragment grouping when same-circuit pairs are skipped.
             var split = new List<Surface> { Example(1, "Red", 10, 0, 1, 2), Example(2, "Red", 10, 0, 3, 4),
-                Example(3, "Red", 10, .12, 2, 3) };
-            if (Scan.Run(split, new Targets(), (a,b) => .05, () => false, s => {}).Count != 0)
-                throw new Exception("A single split passage generated a warning.");
+                Example(3, "Red", 10, .12, 2, 3), Example(4, null, 10, -.40, 5, 6) };
+            if (Scan.Run(split, new Targets(), (a,b) => .15, () => false, s => {}).Count != 1)
+                throw new Exception("A split passage must produce just one result against a nearby hole.");
             split.RemoveAt(2);
-            if (Scan.Run(split, new Targets(), (a,b) => .05, () => false, s => {}).Count != 1)
-                throw new Exception("Opposing blind bores must remain separate.");
+            if (Scan.Run(split, new Targets(), (a,b) => .15, () => false, s => {}).Count != 2)
+                throw new Exception("Opposing blind bores must each be checked against a nearby hole.");
         }
 
         static void WaitForIdle(Button load)
@@ -76,6 +78,10 @@ namespace FixtureChecker
                 var holes = (TextBox)window.Controls.Find("Holes", true).Single();
                 var grid = (DataGridView)window.Controls.Find("Results", true).Single();
                 var reset = (Button)window.Controls.Find("Reset", true).Single();
+                var slider = (TrackBar)window.Controls.Find("Cutoff", true).Single();
+                if (slider.Enabled || slider.Value != 250 || slider.Minimum != 0 || slider.Maximum != 500)
+                    throw new Exception("Unexpected slider defaults.");
+                slider.Value = 320;
                 string initial = Targets.DefaultInches.ToString("0.000");
                 if (passages.Text != initial || holes.Text != initial) throw new Exception("Incorrect initial controls.");
                 grid.Rows.Add("Review", .12, .25, "Red", "Drill", "Blue", "Other");
@@ -83,7 +89,7 @@ namespace FixtureChecker
                 if (grid.Rows.Count != 0 || holes.Text != initial) throw new Exception("Stale or coupled clearance fields.");
                 holes.Text = ".1875";
                 reset.PerformClick();
-                if (passages.Text != initial || holes.Text != initial) throw new Exception("Reset failed.");
+                if (passages.Text != initial || holes.Text != initial || slider.Value != 250) throw new Exception("Reset failed.");
                 if (live)
                 {
                     var load = (Button)window.Controls.Find("LoadParts", true).Single();
@@ -128,6 +134,7 @@ namespace FixtureChecker
                     foreach (var r in rows)
                         Console.WriteLine("{0} {1:F6}  {2} {3} / {4} {5} {6}", r.Status, r.Gap, r.Circuit, r.First.Caption, r.Other, r.Second.Caption, r.Reason);
                     if (rows.Any(r => !r.Gap.HasValue)) throw new Exception("An exact measurement failed.");
+                    if (rows.Any(r => r.Circuit == r.Other)) throw new Exception("A same-circuit pair was reported.");
                     foreach (var setting in new[] {new Targets(.125, .25), new Targets(.25, .125)})
                     {
                         var adjusted = Scan.Run(faces, setting, (a,b) => distances[Tuple.Create(a,b)], () => false, s => {});

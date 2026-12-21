@@ -90,9 +90,33 @@ namespace FixtureChecker
             Check(contact.Count == 1 && contact[0].Status == "Contact", "Zero clearance must remain a contact.");
         }
 
+        private static void CheckCircuitExclusions()
+        {
+            foreach (string color in new[] { "Green", "Red", "Blue", "Violet" })
+            {
+                // Separate drillings, like the .1056-inch violet pair on 17729.
+                var same = Pair(color, .1056);
+                same[0].Color = color.ToLowerInvariant();
+                int calls = 0;
+                var rows = Scan.Run(same, new Targets(), (a, b) => { calls++; return .1056; }, () => false, s => { });
+                Check(calls == 0 && rows.Count == 0, "Measured two holes on the same " + color + " circuit.");
+            }
+
+            // Both violet bores must still be checked against each separate neighbor.
+            var scene = new List<Surface> {
+                Wall(1, "Violet", 0), Wall(2, "Violet", .605), Wall(3, "Blue", .1),
+                Wall(4, "Unrecognized", .2), Wall(5, null, .3)
+            };
+            var results = Measure(scene, new Targets(), .1);
+            foreach (int id in new[] { 3, 4, 5 })
+                Check(results.FindAll(r => r.Circuit == "Violet" && r.Second.Id == id).Count == 2,
+                    "Same-circuit filtering hid a nearby hole " + id + ".");
+        }
+
         public static void Run()
         {
             CheckInputs();
+            CheckCircuitExclusions();
             var smallPassage = new Targets(.125, .25);
             var smallHole = new Targets(.25, .125);
             CheckThresholds("Red", smallPassage, smallHole);

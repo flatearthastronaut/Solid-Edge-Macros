@@ -7,7 +7,7 @@ using System.Threading;
 using System.Windows.Forms;
 using Hammill.Automation;
 
-[assembly: System.Reflection.AssemblyFileVersion("0.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.3.0.0")]
 
 namespace FixtureChecker
 {
@@ -24,7 +24,7 @@ namespace FixtureChecker
         }
     }
 
-    internal sealed class CheckerWindow : Form
+    internal sealed partial class CheckerWindow : Form
     {
         internal const string Title = "Fixture Circuit Checker";
         private readonly ComboBox parts = new ComboBox { Name = "Part", DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
@@ -48,6 +48,8 @@ namespace FixtureChecker
         internal CheckerWindow()
         {
             Text = Title;
+            using (var icon = typeof(CheckerWindow).Assembly.GetManifestResourceStream("FixtureChecker.Icon"))
+                Icon = new Icon(icon);
             defaults.Name = "Reset";
             load.Name = "LoadParts";
             scan.Name = "Check";
@@ -59,12 +61,12 @@ namespace FixtureChecker
             BackColor = Color.White;
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.Font;
-            MinimumSize = new Size(830, 450);
-            ClientSize = new Size(1020, 600);
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Padding = new Padding(18, 14, 18, 12) };
+            MinimumSize = new Size(830, 490);
+            ClientSize = new Size(1020, 655);
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, Padding = new Padding(18, 14, 18, 12) };
             Controls.Add(layout);
             for (int i = 0; i < layout.RowCount; ++i)
-                layout.RowStyles.Add(i == 5 ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.AutoSize));
+                layout.RowStyles.Add(i == 6 ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.AutoSize));
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             var header = MakeLabel("Passage clearances");
             header.Font = new Font(Font.FontFamily, 15, FontStyle.Bold);
@@ -80,7 +82,7 @@ namespace FixtureChecker
             layout.Controls.Add(source, 0, 1);
 
             var limits = Row();
-            limits.Controls.Add(MakeLabel("Passage to passage (in)"));
+            limits.Controls.Add(MakeLabel("Between circuits (in)"));
             limits.Controls.Add(passages);
             limits.Controls.Add(MakeLabel("Passage to other hole (in)"));
             limits.Controls.Add(holes);
@@ -98,12 +100,13 @@ namespace FixtureChecker
             actions.Controls.Add(restore);
             actions.Controls.Add(MakeLabel("Click a result to zoom in. Cyan marks the passage, magenta the other feature."));
             layout.Controls.Add(actions, 0, 3);
+            layout.Controls.Add(SliderRow(), 0, 4);
             status.ForeColor = Teal;
             status.Margin = new Padding(3, 6, 3, 12);
-            layout.Controls.Add(status, 0, 4);
+            layout.Controls.Add(status, 0, 5);
             SetupGrid();
-            layout.Controls.Add(grid, 0, 5);
-            layout.Controls.Add(MakeLabel("Read-only  /  One part at a time  /  Green, red, blue and violet bores  /  Face IDs in brackets"), 0, 6);
+            layout.Controls.Add(grid, 0, 6);
+            layout.Controls.Add(MakeLabel("Read-only  /  Same circuit color skipped  /  Green, red, blue and violet bores  /  Face IDs in brackets"), 0, 7);
             ResetLimits();
             SetBusy(false);
             load.Click += delegate { LoadParts(); };
@@ -113,11 +116,7 @@ namespace FixtureChecker
             holes.TextChanged += delegate { InvalidateResults(); };
             scan.Click += delegate { Check(); };
             stop.Click += delegate { CancelScan(); };
-            restore.Click += delegate {
-                ClearPreview(true);
-                grid.ClearSelection();
-                status.Text = summary;
-            };
+            restore.Click += delegate { RestoreResults(); };
             // Use the clicked row's object, never an index into the original
             // unsorted list. Loading or sorting the grid must not move the view.
             grid.CellMouseClick += delegate(object sender, DataGridViewCellMouseEventArgs e) {
@@ -135,16 +134,22 @@ namespace FixtureChecker
                 closing = true;
                 CancelScan();
             };
-            FormClosed += delegate { ClearPreview(false); };
+            FormClosed += delegate {
+                ClearPreview(false);
+                sliderTimer.Dispose();
+                Icon.Dispose();
+            };
         }
 
         private void Inspect(Finding hit)
         {
             if (hit == null || location == null || busy || closing) return;
+            sliderTimer.Stop();
             using (new OleMessageFilter())
             {
                 try
                 {
+                    ReleaseHighlights();
                     var previous = preview;
                     preview = new SolidEdgeSource.Preview(location, hit, previous == null ? null : previous.StartingView);
                     if (previous != null) previous.Close(false);
@@ -155,7 +160,7 @@ namespace FixtureChecker
                 }
                 catch (Exception ex)
                 {
-                    ClearPreview(false);
+                    RestoreResults();
                     status.Text = "Could not show this result. " + ex.Message;
                 }
             }
@@ -163,11 +168,16 @@ namespace FixtureChecker
 
         private void ClearPreview(bool restoreCamera)
         {
-            if (preview == null) return;
+            sliderTimer.Stop();
+            if (preview != null || highlights != null)
             using (new OleMessageFilter())
             {
-                if (restoreCamera) preview.Close(true);
-                else preview.Dispose();
+                ReleaseHighlights();
+                if (preview != null)
+                {
+                    if (restoreCamera) preview.Close(true);
+                    else preview.Dispose();
+                }
             }
             preview = null;
             restore.Enabled = false;
@@ -227,13 +237,14 @@ namespace FixtureChecker
 
         private void ResetLimits()
         {
+            if (usingSlider) RestoreResults();
+            ResetSlider();
             passages.Text = holes.Text = Targets.DefaultInches.ToString("0.000", CultureInfo.CurrentCulture);
         }
 
         private void InvalidateResults()
         {
-            // A changed target can expose pairs excluded by the last bounding
-            // box pass. Require a new scan instead of filtering an old list.
+            // Manual targets may exceed the range captured for the slider.
             ClearResults();
             scan.Enabled = !busy && parts.SelectedIndex >= 0;
             if (!busy && scan.Enabled) status.Text = "Ready to check the selected part.";
@@ -242,7 +253,11 @@ namespace FixtureChecker
         private void ClearResults()
         {
             ClearPreview(false);
+            slider.Enabled = highlight.Enabled = false;
+            usingSlider = false;
+            cached = null;
             location = null;
+            ResetSlider();
             grid.Rows.Clear();
         }
 
@@ -312,26 +327,39 @@ namespace FixtureChecker
                 using (var source = new SolidEdgeSource(selection))
                 {
                     var faces = source.Read(() => cancelled, report);
-                    var rows = Scan.Run(faces, targets, source.Distance, () => cancelled, report);
+                    var rows = Scan.Run(faces, ClearanceResults.Envelope(targets), source.Distance, () => cancelled, report);
                     source.VerifyCurrent();
-                    return Tuple.Create(source.Location(selection), rows);
+                    return Tuple.Create(source.Location(selection), new ClearanceResults(targets, rows));
                 }
             }, result => {
                 location = result.Item1;
-                ShowRows(result.Item2);
+                cached = result.Item2;
+                ShowRows(cached.Configured());
+                slider.Enabled = highlight.Enabled = true;
             });
         }
 
         private void ShowRows(List<Finding> rows)
         {
+            // Keep the operator's sort while moving the slider. Populate in
+            // one batch to avoid resizing every column once per pair.
+            var sortBy = grid.SortedColumn;
+            var direction = grid.SortOrder == SortOrder.Descending ?
+                System.ComponentModel.ListSortDirection.Descending : System.ComponentModel.ListSortDirection.Ascending;
+            grid.Rows.Clear();
+            var display = new List<DataGridViewRow>(rows.Count);
             foreach (var hit in rows)
             {
-                int i = grid.Rows.Add(hit.Status, hit.Gap, hit.Target, hit.Circuit, hit.First.Caption, hit.Other, hit.Second.Caption);
-                grid.Rows[i].Tag = hit;
-                var cell = grid.Rows[i].Cells[0];
+                var row = (DataGridViewRow)grid.RowTemplate.Clone();
+                row.CreateCells(grid, hit.Status, hit.Gap, hit.Target, hit.Circuit, hit.First.Caption, hit.Other, hit.Second.Caption);
+                row.Tag = hit;
+                var cell = row.Cells[0];
                 cell.Style.ForeColor = hit.Status == "Review" ? Color.FromArgb(135, 81, 0) : Color.FromArgb(168, 36, 32);
                 if (hit.Reason != null) cell.ToolTipText = hit.Reason;
+                display.Add(row);
             }
+            if (display.Count != 0) grid.Rows.AddRange(display.ToArray());
+            if (sortBy != null) grid.Sort(sortBy, direction);
             grid.ClearSelection();
             summary = status.Text = rows.Count == 0 ? "No contacts or below-target gaps found among the checked bores." :
                 string.Format("{0} below target   /   {1} contacts   /   {2} unmeasured",

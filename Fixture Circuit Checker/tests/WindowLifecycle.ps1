@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $title = 'Fixture Circuit Checker'
-$release = "$title v0.2"
+$release = "$title v0.3"
 $packages = Join-Path $PSScriptRoot '..\Compiled Executables'
 $verify = Join-Path $PSScriptRoot '..\..\Hammill Common\tests\VerifyWindowShutdown.ps1'
 
@@ -17,6 +17,16 @@ try {
     try {
         $entry = $zip.GetEntry("$release.exe")
         if (!$entry) { throw "The package is missing $release.exe." }
+        foreach ($extension in @('ico', 'png')) {
+            $asset = "$title.$extension"
+            $payload = $zip.GetEntry($asset)
+            if (!$payload) { throw "The package is missing $asset." }
+            $stream = $payload.Open()
+            try { $hash = (Get-FileHash -InputStream $stream).Hash } finally { $stream.Dispose() }
+            if ($hash -ne (Get-FileHash -LiteralPath (Join-Path $packages $asset)).Hash) {
+                throw "Packaged $asset differs from the compiled copy."
+            }
+        }
         [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $versioned)
     } finally { $zip.Dispose() }
     $built = Get-FileHash -LiteralPath (Join-Path $packages "$release.exe")

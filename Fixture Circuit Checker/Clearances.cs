@@ -41,7 +41,7 @@ namespace FixtureChecker
 
         public static Targets Parse(string passages, string holes)
         {
-            return new Targets(Inches(passages, "passage to passage"), Inches(holes, "passage to other hole"));
+            return new Targets(Inches(passages, "between circuits"), Inches(holes, "passage to other hole"));
         }
     }
 
@@ -65,6 +65,72 @@ namespace FixtureChecker
         public double? Gap;
         public double Target;
         public string Reason;
+        public double LowerBound;
+
+        public Finding AtTarget(double limit)
+        {
+            // Share the immutable face lists with the scan. The displayed
+            // threshold must not overwrite the settings or cached measurement.
+            var item = (Finding)MemberwiseClone();
+            item.Target = limit;
+            return item;
+        }
+    }
+
+    // The slider is a temporary common limit. Measure the whole travel once,
+    // even if both configured targets are currently below the midpoint.
+    internal sealed class ClearanceResults
+    {
+        public const int Maximum = 500;
+        public const int Initial = (int)(Targets.DefaultInches * 1000);
+        private readonly Targets configured;
+        private readonly List<Finding> scanned;
+
+        public ClearanceResults(Targets configured, List<Finding> scanned)
+        {
+            this.configured = configured;
+            this.scanned = scanned;
+        }
+
+        public static Targets Envelope(Targets limits)
+        {
+            return new Targets(Math.Max(limits.Passages, Maximum / 1000.0),
+                               Math.Max(limits.Holes, Maximum / 1000.0));
+        }
+
+        public List<Finding> Configured()
+        {
+            return Filter(configured.Passages, configured.Holes);
+        }
+
+        public List<Finding> Below(int thousandths)
+        {
+            if (thousandths < 0 || thousandths > Maximum) throw new ArgumentOutOfRangeException("thousandths");
+            return Filter(thousandths / 1000.0, thousandths / 1000.0);
+        }
+
+        private List<Finding> Filter(double passages, double holes)
+        {
+            var rows = new List<Finding>();
+            foreach (var hit in scanned)
+            {
+                double limit = hit.Other == "Other" ? holes : passages;
+                // A failed measurement is a review item only if its bounds
+                // still permit a gap below the current threshold.
+                if ((hit.Gap ?? hit.LowerBound) < limit) rows.Add(hit.AtTarget(limit));
+            }
+            return rows;
+        }
+
+        public static Surface[] Members(IEnumerable<Finding> rows)
+        {
+            // Several pairs may involve the same bore. A Solid Edge highlight
+            // set must contain each physical face once, regardless of side.
+            var ids = new HashSet<int>();
+            return rows.Where(hit => hit.Gap.HasValue)
+                .SelectMany(hit => hit.FirstFaces.Concat(hit.SecondFaces))
+                .Where(face => ids.Add(face.Id)).ToArray();
+        }
     }
 
     internal static class Scan
@@ -233,19 +299,20 @@ namespace FixtureChecker
                 foreach (var other in bores)
                 {
                     if (cancelled()) throw new OperationCanceledException();
-                    if (visited.Contains(other)) continue;
+                    // Each source has a recognized circuit. Skip every pair on
+                    // that circuit, including separate branches without a shared
+                    // edge. An unclassified bore still uses the other-hole limit.
+                    if (visited.Contains(other) || first.Circuit == other.Circuit) continue;
                     double target = other.Circuit.Length == 0 ? targets.Holes : targets.Passages;
                     bool shared = first.Edges.Overlaps(other.Edges);
-                    // An intersecting same-color cross-drill is a junction, not
-                    // a thin wall. Disjoint same-color passages still get checked.
-                    if (shared && first.Circuit == other.Circuit) continue;
                     Finding minimum = null, unreadable = null;
                     foreach (var a in first.Faces)
                     {
                         foreach (var b in other.Faces)
                         {
                             if (shared && !a.Edges.Intersect(b.Edges).Any()) continue;
-                            if (!shared && BoxDistance(a, b) >= (minimum == null ? target : minimum.Gap.Value)) continue;
+                            double bound = shared ? 0 : BoxDistance(a, b);
+                            if (!shared && bound >= (minimum == null ? target : minimum.Gap.Value)) continue;
                             if (cancelled()) throw new OperationCanceledException();
                             var row = new Finding { First = a, Second = b, Circuit = first.Circuit,
                                 Other = other.Circuit.Length == 0 ? "Other" : other.Circuit, Target = target };
@@ -264,7 +331,8 @@ namespace FixtureChecker
                             {
                                 row.Status = "Unmeasured";
                                 row.Reason = ex.Message;
-                                unreadable = row;
+                                row.LowerBound = bound;
+                                if (unreadable == null || bound < unreadable.LowerBound) unreadable = row;
                             }
                         }
                     }

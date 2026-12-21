@@ -2,7 +2,8 @@
 setlocal
 cd /d "%~dp0"
 set "SEPROGRAM=%ProgramFiles%\Siemens\Solid Edge 2026\Program"
-set "RELEASE=Compiled Executables\Fixture Circuit Checker v0.2.exe"
+set "RELEASE=Compiled Executables\Fixture Circuit Checker v0.3.exe"
+set "ART=Assets\Fixture Circuit Checker"
 
 rem Compile the same sources and embedded Solid Edge interfaces in both builds.
 rem The optional console entry point never changes the installed macro.
@@ -25,9 +26,14 @@ if /i "%~1"=="--tests" (
     /link:"%SEPROGRAM%\interop.SolidEdgePartLib.dll" ^
     /link:"%SEPROGRAM%\interop.SolidEdgeFrameworkSupportLib.dll" ^
     /r:Microsoft.CSharp.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll ^
+    /win32icon:"%ART%.ico" /resource:"%ART%.ico",FixtureChecker.Icon ^
     /out:"%OUTPUT%" "..\Hammill Common\ComSupport.cs" *.cs %TESTS%
 if errorlevel 1 exit /b 1
 if defined TESTS exit /b 0
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "..\Hammill Common\Package-CompiledMacro.ps1" -Project . -Executable "%RELEASE%"
+copy /y "%ART%.ico" "Compiled Executables\Fixture Circuit Checker.ico" >nul
+if errorlevel 1 exit /b 1
+copy /y "%ART%.png" "Compiled Executables\Fixture Circuit Checker.png" >nul
+if errorlevel 1 exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "..\Hammill Common\Package-CompiledMacro.ps1" -Project . -Executable "%RELEASE%" -Icon "%ART%.ico" -Image "%ART%.png"
 exit /b %errorlevel%

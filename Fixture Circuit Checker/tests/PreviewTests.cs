@@ -56,6 +56,52 @@ namespace FixtureChecker
             Application.DoEvents();
         }
 
+        static void CheckSlider(CheckerWindow form, DataGridView grid, Label status, F.HighlightSets sets,
+                                int before, Camera start, F.View view, Button restore)
+        {
+            var slider = (TrackBar)form.Controls.Find("Cutoff", true).Single();
+            var all = (Button)form.Controls.Find("HighlightAll", true).Single();
+            var original = grid.Rows.Cast<DataGridViewRow>().Select(r => ((Finding)r.Tag).Gap).ToArray();
+            Require(slider.Enabled && slider.Value == 250 && all.Enabled, "Missing default slider.");
+            foreach (int n in new[] {250, 500, 125, 0, 250})
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                if (n == slider.Value) all.PerformClick();
+                else slider.Value = n;
+                // Exercise the actual timer, including reducing to an empty set.
+                do
+                {
+                    Application.DoEvents();
+                    if (status.Text.StartsWith("Could not")) throw new Exception(status.Text);
+                    if (clock.ElapsedMilliseconds > 30000) throw new Exception("Slider timeout. " + status.Text);
+                    System.Threading.Thread.Sleep(10);
+                } while (clock.ElapsedMilliseconds < 100 || !restore.Enabled ||
+                    (n == 0 ? grid.RowCount != 0 : grid.RowCount == 0 || ((Finding)grid.Rows[0].Tag).Target != n / 1000.0));
+                var shown = grid.Rows.Cast<DataGridViewRow>().Select(r => (Finding)r.Tag).ToList();
+                Require(grid.SortOrder == SortOrder.Descending &&
+                        shown.Select(r => r.Gap).SequenceEqual(shown.Select(r => r.Gap).OrderByDescending(g => g)),
+                        "Slider lost the selected sort order.");
+                Require(shown.All(r => r.Circuit != r.Other && (!r.Gap.HasValue || r.Gap < n / 1000.0)),
+                        "Incorrect slider result.");
+                if (n <= 250)
+                    Require(shown.Count(r => r.Gap.HasValue) == original.Count(g => g < n / 1000.0), "Lost a pair.");
+                Require(sets.Count == before + 1 && start.Matches(new Camera(view)), "Bulk preview changed the camera or leaked sets.");
+                using (var scope = new ComScope())
+                {
+                    var set = (F.HighlightSet)scope.Own(sets.Item(before + 1));
+                    Require(set.Color == ColorTranslator.ToWin32(Color.Magenta) &&
+                        set.Count == ClearanceResults.Members(shown).Length, "Wrong number or color of highlighted faces.");
+                    Console.WriteLine("Cutoff {0}  {1} pairs  {2} faces  {3} ms", n, shown.Count, set.Count, clock.ElapsedMilliseconds);
+                }
+            }
+            Click(grid, grid.Rows[0]);
+            Require(sets.Count == before + 2 && !start.Matches(new Camera(view)), "Single inspection did not replace bulk mode.");
+            all.PerformClick();
+            Require(sets.Count == before + 1 && start.Matches(new Camera(view)), "Bulk mode did not replace the single row.");
+            restore.PerformClick();
+            Require(sets.Count == before && !restore.Enabled && grid.Rows.Count == original.Length, "Bulk cleanup failed.");
+        }
+
         public static void Inspect(CheckerWindow form, DataGridView grid, Label status)
         {
             var restore = (Button)form.Controls.Find("RestoreView", true).Single();
@@ -105,11 +151,15 @@ namespace FixtureChecker
                     }
                     restore.PerformClick();
                     Require(sets.Count == before && start.Matches(new Camera(view)), "Restore view failed.");
-                    Click(grid, review);
+                    CheckSlider(form, grid, status, sets, before, start, view, restore);
+                    Click(grid, grid.Rows[0]);
+                    ((TrackBar)form.Controls.Find("Cutoff", true).Single()).Value = 400;
                     ((TextBox)form.Controls.Find("Holes", true).Single()).Text = ".123";
+                    System.Threading.Thread.Sleep(110);
+                    Application.DoEvents();
                     Require(sets.Count == before && !restore.Enabled && start.Matches(new Camera(view)),
                         "A target edit left the preview active.");
-                    Console.WriteLine("PASS sorted-row zoom, feature colors, replacement, restore and invalidation.");
+                    Console.WriteLine("PASS sorted-row zoom, slider changes, colors, replacement, restore and invalidation.");
                 }
                 finally
                 {
