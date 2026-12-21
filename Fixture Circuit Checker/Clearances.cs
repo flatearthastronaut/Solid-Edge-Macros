@@ -283,7 +283,7 @@ namespace FixtureChecker
         }
 
         public static List<Finding> Run(List<Surface> faces, Targets targets,
-            Func<int, int, double> distanceInches, Func<bool> cancelled, Action<string> progress)
+            Func<int, int, double> distanceInches, Func<bool> cancelled, Action<ScanProgress> progress)
         {
             if (cancelled()) throw new OperationCanceledException();
             var bores = BuildBores(faces);
@@ -292,10 +292,10 @@ namespace FixtureChecker
                 throw new InvalidOperationException("No green, red, blue or violet cylindrical passages found. Check the part and its Solid Edge styles.");
             var rows = new List<Finding>();
             var visited = new HashSet<Bore>();
+            progress(new ScanProgress(ScanStage.Passages, 0, sources.Count));
             foreach (var first in sources)
             {
                 visited.Add(first);
-                progress("Checking passage " + visited.Count + " of " + sources.Count + "...");
                 foreach (var other in bores)
                 {
                     if (cancelled()) throw new OperationCanceledException();
@@ -347,6 +347,8 @@ namespace FixtureChecker
                         }
                     }
                 }
+                // Count a passage only after checking all candidate bore pairs.
+                progress(new ScanProgress(ScanStage.Passages, visited.Count, sources.Count));
             }
             return rows.OrderBy(r => r.Gap ?? -1).ThenBy(r => r.First.Id).ThenBy(r => r.Second.Id).ToList();
         }

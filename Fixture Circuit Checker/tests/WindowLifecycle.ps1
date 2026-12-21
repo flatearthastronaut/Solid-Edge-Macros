@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $title = 'Fixture Circuit Checker'
-$release = "$title v0.3"
+$release = "$title v0.4"
 $packages = Join-Path $PSScriptRoot '..\Compiled Executables'
 $verify = Join-Path $PSScriptRoot '..\..\Hammill Common\tests\VerifyWindowShutdown.ps1'
 

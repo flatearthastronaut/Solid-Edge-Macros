@@ -15,6 +15,7 @@ namespace FixtureChecker
             try
             {
                 RuleTests.Run();
+                CheckProgress();
                 CheckTopology();
                 SliderTests.Run();
                 PreviewTests.Geometry();
@@ -32,6 +33,25 @@ namespace FixtureChecker
             return new Surface { Id = id, Color = color, Kind = kind, Origin = new[] { x, 0, 0 },
                 Axis = new[] { 0.0, 0, 1 }, Radius = .125, Edges = edges, Feature = "Drill",
                 Low = new[] { x - .125, -.125, 0 }, High = new[] { x + .125, .125, 1 } };
+        }
+
+        static void CheckProgress()
+        {
+            var surfaces = new List<Surface> {
+                Example(1, "Blue", 10, 0, 1, 2), Example(2, "Red", 10, .35, 3, 4),
+                Example(3, null, 10, .70, 5, 6)
+            };
+            var updates = new List<ScanProgress>();
+            int calls = 0;
+            Scan.Run(surfaces, new Targets(), (a, b) => {
+                // No incoming measurement can be counted as complete.
+                if (updates.Last().Completed != calls++) throw new Exception("Premature progress update.");
+                return .1;
+            }, () => false, updates.Add);
+            if (calls != 2 || updates.Any(p => p.Stage != ScanStage.Passages || p.Total != 2) ||
+                !updates.Select(p => p.Completed).SequenceEqual(new[] { 0, 1, 2 }))
+                throw new Exception("Progress must count complete passages, excluding other holes.");
+            Console.WriteLine("PASS passage progress and completion counts.");
         }
 
         static void CheckTopology()
@@ -57,13 +77,14 @@ namespace FixtureChecker
                 throw new Exception("Opposing blind bores must each be checked against a nearby hole.");
         }
 
-        static void WaitForIdle(Button load)
+        static void WaitForIdle(Button load, Action tick = null)
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
             while (!load.Enabled)
             {
                 if (clock.Elapsed.TotalSeconds > 180) throw new TimeoutException("Solid Edge did not finish the test.");
                 Application.DoEvents();
+                if (tick != null) tick();
                 System.Threading.Thread.Sleep(50);
             }
         }
@@ -95,11 +116,30 @@ namespace FixtureChecker
                     var load = (Button)window.Controls.Find("LoadParts", true).Single();
                     var check = (Button)window.Controls.Find("Check", true).Single();
                     var status = (Label)window.Controls.Find("Status", true).Single();
+                    var timeline = (ReadingTimeline)window.Controls.Find("ReadingTimeline", true).Single();
+                    var cancel = (Button)window.Controls.Find("Cancel", true).Single();
                     load.PerformClick();
+                    if (!timeline.Visible || grid.Visible) throw new Exception("Missing file progress.");
                     WaitForIdle(load);
-                    if (!check.Enabled) throw new Exception(status.Text);
+                    if (!check.Enabled || timeline.Visible || !grid.Visible) throw new Exception(status.Text);
                     check.PerformClick();
+                    if (!timeline.Visible || !cancel.Enabled) throw new Exception("Missing scan progress or cancel.");
+                    cancel.PerformClick();
                     WaitForIdle(load);
+                    if (timeline.Visible || !grid.Visible || grid.Rows.Count != 0 || !status.Text.StartsWith("Cancelled"))
+                        throw new Exception("Cancellation did not restore an empty results area.");
+                    check.PerformClick();
+                    bool captured = false;
+                    WaitForIdle(load, delegate {
+                        if (captured || !timeline.Visible || !(timeline.AccessibleName ?? "").Contains("Faces,")) return;
+                        using (var bmp = new Bitmap(window.Width, window.Height))
+                        {
+                            window.DrawToBitmap(bmp, new Rectangle(Point.Empty, window.Size));
+                            bmp.Save(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "reading.png"));
+                        }
+                        captured = true;
+                    });
+                    if (timeline.Visible || !grid.Visible) throw new Exception("Progress left open on completion.");
                     Console.WriteLine(status.Text);
                     if (grid.Rows.Count == 0 && !status.Text.StartsWith("No contacts")) throw new Exception(status.Text);
                     if (inspect) PreviewTests.Inspect(window, grid, status);

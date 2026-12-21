@@ -1,12 +1,16 @@
-# Fixture Circuit Checker v0.3
+# Fixture Circuit Checker v0.4
 
 The clearance check reads one Solid Edge part. It does not change, update or save the model.
 
-1. Open a single-body part or an assembly in Solid Edge. Run **Compiled Executables\Fixture Circuit Checker v0.3.exe**.
+1. Open a single-body part or an assembly in Solid Edge. Run **Compiled Executables\Fixture Circuit Checker v0.4.exe**.
 2. Click **Load active file**. For an assembly, select an active top-level part. Mounting plates appear first. To check a part inside a subassembly, open the part directly.
 3. Set the two minimum clearances in inches. **Between circuits** compares bores of different recognized circuit colors. **Passage to other hole** compares a color-coded bore with other cylindrical geometry, including modeled screw holes, dowels, pilots and counterbores. Both start at **0.250 in**. Enter a positive decimal value in either field. **Restore defaults** returns both to 0.250 in.
 4. Click **Check clearances**. Changing a target or selecting a different part clears the previous results. Run the check again after editing the model. The settings last for the current window only.
 5. Click **Highlight all** or move the slider to inspect all measured pairs below one clearance. Click a row to zoom to a single gap. **Cyan** outlines the passage and **magenta** outlines the other feature. Use the up and down arrows to move between results. Ctrl-click and Shift-click still select multiple rows for copying.
+
+## Reading a file
+
+**Load active file** shows the component count while reading an assembly. During **Check clearances**, the results area shows the part name, elapsed time and progress through feature styles, faces and passages. Each bar counts completed items in that stage. **Cancel** stops the scan after the current Solid Edge call and discards partial results.
 
 ## Highlighting all close holes
 
@@ -45,6 +49,6 @@ This release checks local clearances. It does not verify flat outside walls, all
 Run `Build.cmd` on a workstation with Solid Edge 2026 and the .NET Framework 4.x compiler. The executable, ZIP and toolbar icons go to `Compiled Executables`. The program icon is embedded. Run `Build-Icon.ps1` to regenerate the ICO and PNG in `Assets` from the drawing code.
 
 - `Test.cmd` runs the offline regression suite. Add `-Window` for the settings controls.
-- `Test.cmd -Live` checks the first listed part in the active document at the defaults and rechecks both settings independently using the measured gaps. `Test.cmd -WindowLive` exercises the read-only scan through the form.
+- `Test.cmd -Live` checks the first listed part in the active document at the defaults and rechecks both settings independently using the measured gaps. `Test.cmd -WindowLive` exercises the reading timeline, cancellation, restart and return to the results grid.
 - `Test.cmd -Inspect` scans the first listed part and temporarily changes the view to verify sorted-row inspection, slider updates, highlight replacement, camera restoration and cleanup. Use a visible test plate with multiple results, a contact and at least one positive clearance below target.
 - After building, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\WindowLifecycle.ps1` with no other copy of the checker running. It tests disposable copies extracted from the ZIP.

@@ -48,13 +48,17 @@ namespace FixtureChecker
             return assembly;
         }
 
-        public static List<string> ListParts()
+        public static List<string> ListParts(Func<bool> cancelled = null, Action<ScanProgress> progress = null)
         {
             using (var scope = new ComScope())
             {
                 object doc = Keep(scope, (object)Connect(scope).ActiveDocument);
                 var single = doc as P.PartDocument;
-                if (single != null) return new List<string> { single.Name };
+                if (single != null)
+                {
+                    Report(cancelled, progress, ScanStage.Components, 1, 1);
+                    return new List<string> { single.Name };
+                }
                 var occurrences = Keep(scope, Assembly(doc).Occurrences);
                 var names = new List<string>();
                 // Do not resolve every library component or activate hidden parts.
@@ -62,6 +66,7 @@ namespace FixtureChecker
                 for (int i = 1; i <= count; ++i)
                 using (var item = new ComScope())
                 {
+                    Report(cancelled, progress, ScanStage.Components, i - 1, count);
                     var occurrence = Keep(item, occurrences.Item(i));
                     // Unresolved library parts can throw E_FAIL for body
                     // properties. Only query those for the chosen occurrence.
@@ -69,6 +74,7 @@ namespace FixtureChecker
                     if (path != null && path.EndsWith(".par", StringComparison.OrdinalIgnoreCase))
                         names.Add(occurrence.Name);
                 }
+                Report(cancelled, progress, ScanStage.Components, count, count);
                 names.Sort(delegate(string left, string right)
                 {
                     bool a = left.IndexOf("mounting plate", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -154,13 +160,15 @@ namespace FixtureChecker
             return value == null ? "" : (value.StyleName ?? "").Trim();
         }
 
-        static void Report(Func<bool> cancelled, Action<string> progress, string message)
+        // Solid Edge collections are one-based. Before fetching item i,
+        // there are i - 1 completed items. Finish the stage after the loop.
+        static void Report(Func<bool> cancelled, Action<ScanProgress> progress, ScanStage stage, int completed, int total)
         {
-            if (progress != null) progress(message);
             if (cancelled != null && cancelled()) throw new OperationCanceledException();
+            if (progress != null) progress(new ScanProgress(stage, completed, total));
         }
 
-        Dictionary<int, Owner> Owners(Func<bool> cancelled, Action<string> progress)
+        Dictionary<int, Owner> Owners(Func<bool> cancelled, Action<ScanProgress> progress)
         {
             var owners = new Dictionary<int, Owner>();
             using (var scope = new ComScope())
@@ -170,7 +178,7 @@ namespace FixtureChecker
                 for (int i = 1; i <= count; ++i)
                 using (var item = new ComScope())
                 {
-                    if ((i - 1) % 10 == 0) Report(cancelled, progress, "Reading feature styles " + i + " of " + count);
+                    Report(cancelled, progress, ScanStage.Features, i - 1, count);
                     object feature = Keep(item, features.Item(i));
                     var owned = Keep(item, Member(feature, "Faces", BindingFlags.GetProperty, (int)G.FeatureTopologyQueryTypeConstants.igQueryAll)) as G.Faces;
                     if (owned == null) continue;
@@ -182,13 +190,14 @@ namespace FixtureChecker
                     for (int j = 1; j <= size; ++j)
                     using (var faceScope = new ComScope())
                     {
-                        if (j % 100 == 0) Report(cancelled, progress, "Reading " + owner.Name + " faces " + j + " of " + size);
+                        if (cancelled != null && cancelled()) throw new OperationCanceledException();
                         int id = ((G.Face)Keep(faceScope, owned.Item(j))).ID;
                         // A later unpainted cut can also report a face of a
                         // previously painted drill. Keep the drill's evidence.
                         if (owner.Color.Length != 0 || !owners.ContainsKey(id)) owners[id] = owner;
                     }
                 }
+                Report(cancelled, progress, ScanStage.Features, count, count);
             }
             return owners;
         }
@@ -205,7 +214,7 @@ namespace FixtureChecker
             return values;
         }
 
-        public List<Surface> Read(Func<bool> cancelled, Action<string> progress)
+        public List<Surface> Read(Func<bool> cancelled, Action<ScanProgress> progress)
         {
             VerifyCurrent();
             var owners = Owners(cancelled, progress);
@@ -217,7 +226,7 @@ namespace FixtureChecker
             for (int i = 1; i <= count; ++i)
             using (var item = new ComScope())
             {
-                if ((i - 1) % 20 == 0) Report(cancelled, progress, "Reading faces " + i + " of " + count);
+                Report(cancelled, progress, ScanStage.Faces, i - 1, count);
                 var face = (G.Face)Keep(lifetime, all.Item(i));
                 int id = face.ID;
                 faces.Add(id, face);
@@ -253,6 +262,7 @@ namespace FixtureChecker
                     surface.Edges[j] = ((G.Edge)Keep(item, edges.Item(j + 1))).ID;
                 result.Add(surface);
             }
+            Report(cancelled, progress, ScanStage.Faces, count, count);
             VerifyCurrent();
             return result;
         }

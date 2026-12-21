@@ -7,7 +7,7 @@ using System.Threading;
 using System.Windows.Forms;
 using Hammill.Automation;
 
-[assembly: System.Reflection.AssemblyFileVersion("0.3.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.4.0.0")]
 
 namespace FixtureChecker
 {
@@ -40,6 +40,7 @@ namespace FixtureChecker
         private readonly TextBox holes = new TextBox { Name = "Holes", Width = 88 };
         private readonly Label status = MakeLabel("Open a part or assembly in Solid Edge, then load the active file.");
         private readonly DataGridView grid = new DataGridView();
+        private readonly ReadingTimeline timeline = new ReadingTimeline();
         private static readonly Color Ink = Color.FromArgb(28, 53, 66);
         private static readonly Color Teal = Color.FromArgb(0, 100, 104);
         private bool busy, closing;
@@ -53,6 +54,7 @@ namespace FixtureChecker
             defaults.Name = "Reset";
             load.Name = "LoadParts";
             scan.Name = "Check";
+            stop.Name = "Cancel";
             status.Name = "Status";
             restore.Name = "RestoreView";
             restore.Enabled = false;
@@ -105,7 +107,12 @@ namespace FixtureChecker
             status.Margin = new Padding(3, 6, 3, 12);
             layout.Controls.Add(status, 0, 5);
             SetupGrid();
-            layout.Controls.Add(grid, 0, 6);
+            // Progress occupies the empty results area while the worker runs.
+            // Keep the existing cancel button and all settings in place.
+            var results = new Panel { Dock = DockStyle.Fill };
+            results.Controls.Add(grid);
+            results.Controls.Add(timeline);
+            layout.Controls.Add(results, 0, 6);
             layout.Controls.Add(MakeLabel("Read-only  /  Same circuit color skipped  /  Green, red, blue and violet bores  /  Face IDs in brackets"), 0, 7);
             ResetLimits();
             SetBusy(false);
@@ -274,17 +281,20 @@ namespace FixtureChecker
         {
             cancelled = true;
             stop.Enabled = false;
+            timeline.Cancelling();
             status.Text = "Cancelling after the current Solid Edge call...";
         }
 
         // One dedicated STA per operation keeps the form usable while Solid
         // Edge measures distances. No COM references cross the thread boundary.
-        private void Run<T>(Func<T> work, Action<T> complete)
+        private void Run<T>(string selection, Func<T> work, Action<T> complete)
         {
             if (busy) return;
             ClearResults();
             cancelled = false;
             SetBusy(true);
+            status.Visible = grid.Visible = false;
+            timeline.Start(selection);
             var worker = new Thread(new ThreadStart(delegate {
                 T result = default(T);
                 string failure = null;
@@ -292,6 +302,8 @@ namespace FixtureChecker
                 catch (OperationCanceledException) { failure = "Cancelled."; }
                 catch (Exception ex) { failure = "Could not complete the check. " + ex.Message; }
                 BeginInvoke((Action)delegate {
+                    timeline.Finish();
+                    status.Visible = grid.Visible = true;
                     SetBusy(false);
                     if (closing) { Close(); return; }
                     if (cancelled) status.Text = "Cancelled. No partial results displayed.";
@@ -307,8 +319,7 @@ namespace FixtureChecker
         private void LoadParts()
         {
             parts.Items.Clear();
-            status.Text = "Reading the active Solid Edge document...";
-            Run(SolidEdgeSource.ListParts, names => {
+            Run(null, () => SolidEdgeSource.ListParts(() => cancelled, timeline.Report), names => {
                 parts.Items.AddRange(names.ToArray());
                 if (names.Count > 0) { parts.SelectedIndex = 0; SetBusy(false); }
                 else status.Text = "No accessible top-level parts. Open the plate directly and reload.";
@@ -321,13 +332,11 @@ namespace FixtureChecker
             try { targets = Targets.Parse(passages.Text, holes.Text); }
             catch (ArgumentException ex) { status.Text = ex.Message; return; }
             string selection = (string)parts.SelectedItem;
-            status.Text = "Reading " + selection + "...";
-            Action<string> report = message => BeginInvoke((Action)delegate { if (busy && !cancelled) status.Text = message; });
-            Run(delegate {
+            Run(selection, delegate {
                 using (var source = new SolidEdgeSource(selection))
                 {
-                    var faces = source.Read(() => cancelled, report);
-                    var rows = Scan.Run(faces, ClearanceResults.Envelope(targets), source.Distance, () => cancelled, report);
+                    var faces = source.Read(() => cancelled, timeline.Report);
+                    var rows = Scan.Run(faces, ClearanceResults.Envelope(targets), source.Distance, () => cancelled, timeline.Report);
                     source.VerifyCurrent();
                     return Tuple.Create(source.Location(selection), new ClearanceResults(targets, rows));
                 }
