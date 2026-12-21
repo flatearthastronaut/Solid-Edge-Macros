@@ -1,0 +1,275 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using Hammill.Automation;
+using A = SolidEdge.Assembly.Interop;
+using F = SolidEdge.Framework.Interop;
+using G = SolidEdge.Geometry.Interop;
+using P = SolidEdge.Part.Interop;
+
+namespace FixtureChecker
+{
+    // One read-only scan, on the caller's STA thread. Measurements are within a
+    // single part, so the part's own coordinate system works in any assembly pose.
+    internal sealed class SolidEdgeSource : IDisposable
+    {
+        const double MetresPerInch = .0254;
+        readonly ComScope lifetime = new ComScope();
+        readonly Dictionary<int, G.Face> faces = new Dictionary<int, G.Face>();
+        readonly F.Application app;
+        readonly object active;
+        readonly P.PartDocument part;
+        readonly P.Model model;
+        readonly G.Body body;
+        readonly int generation;
+        public string Label { get; private set; }
+
+        // Own exactly the reference returned by each COM getter. Preserve the
+        // static interop type rather than late-binding subsequent geometry calls.
+        static T Keep<T>(ComScope scope, T value)
+        {
+            scope.Own(value);
+            return value;
+        }
+
+        static F.Application Connect(ComScope scope)
+        {
+            try { return (F.Application)Keep(scope, Marshal.GetActiveObject("SolidEdge.Application")); }
+            catch (COMException ex) { throw new InvalidOperationException("Open a part or assembly in Solid Edge first.", ex); }
+        }
+
+        static A.AssemblyDocument Assembly(object document)
+        {
+            var assembly = document as A.AssemblyDocument;
+            if (assembly == null) throw new InvalidOperationException("Activate a part or assembly in Solid Edge.");
+            if (assembly.InPlaceActivated) throw new InvalidOperationException("Finish editing in place before checking a component.");
+            return assembly;
+        }
+
+        public static List<string> ListParts()
+        {
+            using (var scope = new ComScope())
+            {
+                object doc = Keep(scope, (object)Connect(scope).ActiveDocument);
+                var single = doc as P.PartDocument;
+                if (single != null) return new List<string> { single.Name };
+                var occurrences = Keep(scope, Assembly(doc).Occurrences);
+                var names = new List<string>();
+                // Do not resolve every library component or activate hidden parts.
+                int count = occurrences.Count;
+                for (int i = 1; i <= count; ++i)
+                using (var item = new ComScope())
+                {
+                    var occurrence = Keep(item, occurrences.Item(i));
+                    // Unresolved library parts can throw E_FAIL for body
+                    // properties. Only query those for the chosen occurrence.
+                    string path = occurrence.OccurrenceFileName;
+                    if (path != null && path.EndsWith(".par", StringComparison.OrdinalIgnoreCase))
+                        names.Add(occurrence.Name);
+                }
+                names.Sort(delegate(string left, string right)
+                {
+                    bool a = left.IndexOf("mounting plate", StringComparison.OrdinalIgnoreCase) >= 0;
+                    bool b = right.IndexOf("mounting plate", StringComparison.OrdinalIgnoreCase) >= 0;
+                    return a == b ? StringComparer.OrdinalIgnoreCase.Compare(left, right) : (a ? -1 : 1);
+                });
+                return names;
+            }
+        }
+
+        public SolidEdgeSource(string selectedPart)
+        {
+            if (String.IsNullOrWhiteSpace(selectedPart)) throw new InvalidOperationException("Select a part first.");
+            try
+            {
+                app = Connect(lifetime);
+                active = Keep(lifetime, app.ActiveDocument);
+                part = active as P.PartDocument;
+                if (part != null)
+                {
+                    if (part.Name != selectedPart) throw new InvalidOperationException("The active part changed. Refresh the part list.");
+                }
+                else
+                {
+                    var occurrences = Keep(lifetime, Assembly(active).Occurrences);
+                    var occurrence = Keep(lifetime, occurrences.Item(selectedPart));
+                    if (occurrence == null || occurrence.Name != selectedPart || occurrence.Subassembly || occurrence.IsNongraphic)
+                        throw new InvalidOperationException("The selected component changed. Refresh the part list.");
+                    if (!occurrence.Activate)
+                        throw new InvalidOperationException("Activate this component in Solid Edge before scanning.");
+                    if (occurrence.HasBodyOverride || occurrence.IsAdjustablePart)
+                        throw new InvalidOperationException("This occurrence has assembly-specific geometry. Check it manually.");
+                    part = Keep(lifetime, occurrence.OccurrenceDocument) as P.PartDocument;
+                    if (part == null) throw new InvalidOperationException("Solid Edge could not resolve the selected part.");
+                }
+                Label = part.Name;
+                var models = Keep(lifetime, part.Models);
+                if (models.Count != 1) throw new InvalidOperationException("Choose a part with one solid body.");
+                model = Keep(lifetime, models.Item(1));
+                body = Keep(lifetime, model.Body) as G.Body;
+                if (body == null || !body.Valid || !body.IsSolid)
+                    throw new InvalidOperationException("The selected part has no valid solid body.");
+                generation = body.UpdatesCounter;
+            }
+            catch { Dispose(); throw; }
+        }
+
+        // The user can switch documents while the progress callback services
+        // Windows messages. Never publish measurements from a stale body.
+        public void VerifyCurrent()
+        {
+            using (var scope = new ComScope())
+            {
+                if (!Object.ReferenceEquals(Keep(scope, app.ActiveDocument), active) ||
+                    body.UpdatesCounter != generation || !body.Valid)
+                    throw new InvalidOperationException("The document or body changed. Refresh and run the check again.");
+            }
+        }
+
+        sealed class Owner
+        {
+            public string Name, Color;
+        }
+
+        // Features.Item returns different IDispatch interfaces (holes, patterns,
+        // cuts, etc.). Some have no style or expose no surviving faces. Only
+        // absent members are optional; a failed geometry read must stop the scan.
+        static object Member(object feature, string name, BindingFlags flags, params object[] arguments)
+        {
+            try { return feature.GetType().InvokeMember(name, flags, null, feature, arguments); }
+            catch (MissingMemberException) { return null; }
+            catch (COMException ex)
+            {
+                if (ex.ErrorCode == unchecked((int)0x80020003) || ex.ErrorCode == unchecked((int)0x80020006))
+                    return null; // DISP_E_MEMBERNOTFOUND / DISP_E_UNKNOWNNAME
+                throw;
+            }
+        }
+
+        static string Style(ComScope scope, object style)
+        {
+            var value = Keep(scope, style) as F.FaceStyle;
+            return value == null ? "" : (value.StyleName ?? "").Trim();
+        }
+
+        static void Report(Func<bool> cancelled, Action<string> progress, string message)
+        {
+            if (progress != null) progress(message);
+            if (cancelled != null && cancelled()) throw new OperationCanceledException();
+        }
+
+        Dictionary<int, Owner> Owners(Func<bool> cancelled, Action<string> progress)
+        {
+            var owners = new Dictionary<int, Owner>();
+            using (var scope = new ComScope())
+            {
+                var features = Keep(scope, model.Features);
+                int count = features.Count;
+                for (int i = 1; i <= count; ++i)
+                using (var item = new ComScope())
+                {
+                    if ((i - 1) % 10 == 0) Report(cancelled, progress, "Reading feature styles " + i + " of " + count);
+                    object feature = Keep(item, features.Item(i));
+                    var owned = Keep(item, Member(feature, "Faces", BindingFlags.GetProperty, (int)G.FeatureTopologyQueryTypeConstants.igQueryAll)) as G.Faces;
+                    if (owned == null) continue;
+                    var owner = new Owner {
+                        Name = Convert.ToString(Member(feature, "Name", BindingFlags.GetProperty)),
+                        Color = Style(item, Member(feature, "GetStyle", BindingFlags.InvokeMethod))
+                    };
+                    int size = owned.Count;
+                    for (int j = 1; j <= size; ++j)
+                    using (var faceScope = new ComScope())
+                    {
+                        if (j % 100 == 0) Report(cancelled, progress, "Reading " + owner.Name + " faces " + j + " of " + size);
+                        int id = ((G.Face)Keep(faceScope, owned.Item(j))).ID;
+                        // A later unpainted cut can also report a face of a
+                        // previously painted drill. Keep the drill's evidence.
+                        if (owner.Color.Length != 0 || !owners.ContainsKey(id)) owners[id] = owner;
+                    }
+                }
+            }
+            return owners;
+        }
+
+        static double[] Vector(Array coordinates, double divisor)
+        {
+            var values = new double[3];
+            for (int i = 0; i < 3; i++)
+            {
+                values[i] = Convert.ToDouble(coordinates.GetValue(i)) / divisor;
+                if (Double.IsNaN(values[i]) || Double.IsInfinity(values[i]))
+                    throw new InvalidOperationException("Solid Edge returned invalid face coordinates.");
+            }
+            return values;
+        }
+
+        public List<Surface> Read(Func<bool> cancelled, Action<string> progress)
+        {
+            VerifyCurrent();
+            var owners = Owners(cancelled, progress);
+            var result = new List<Surface>();
+            // Follow the SDK Part.FaceRotates sample's one-based body traversal.
+            // Retain only face references for the native exact distance calls.
+            var all = (G.Faces)Keep(lifetime, body.Faces[G.FeatureTopologyQueryTypeConstants.igQueryAll]);
+            int count = all.Count;
+            for (int i = 1; i <= count; ++i)
+            using (var item = new ComScope())
+            {
+                if ((i - 1) % 20 == 0) Report(cancelled, progress, "Reading faces " + i + " of " + count);
+                var face = (G.Face)Keep(lifetime, all.Item(i));
+                int id = face.ID;
+                faces.Add(id, face);
+                Owner owner;
+                owners.TryGetValue(id, out owner);
+                var surface = new Surface { Id = id, Color = Style(item, face.Style),
+                    Feature = owner == null || String.IsNullOrEmpty(owner.Name) ? "Face " + id : owner.Name };
+                if (surface.Color.Length == 0 && owner != null) surface.Color = owner.Color;
+                Array low = new double[3], high = new double[3];
+                face.GetExactRange(ref low, ref high);
+                surface.Low = Vector(low, MetresPerInch);
+                surface.High = Vector(high, MetresPerInch);
+                var geometry = Keep(item, face.Geometry);
+                if (geometry is G.Cylinder)
+                {
+                    surface.Kind = (int)G.FeatureTopologyQueryTypeConstants.igQueryCylinder;
+                    Array point = new double[3], axis = new double[3];
+                    double radius;
+                    ((G.Cylinder)geometry).GetCylinderData(ref point, ref axis, out radius);
+                    surface.Origin = Vector(point, MetresPerInch);
+                    surface.Axis = Vector(axis, 1);
+                    surface.Radius = radius / MetresPerInch;
+                }
+                else if (geometry is G.Plane) surface.Kind = (int)G.FeatureTopologyQueryTypeConstants.igQueryPlane;
+                else if (geometry is G.Cone) surface.Kind = (int)G.FeatureTopologyQueryTypeConstants.igQueryCone;
+                else if (geometry is G.Torus) surface.Kind = (int)G.FeatureTopologyQueryTypeConstants.igQueryTorus;
+
+                // Include partial rings, drill tips and intersecting faces. A
+                // shared topological edge survives even where full circles do not.
+                var edges = (G.Edges)Keep(item, face.Edges);
+                surface.Edges = new int[edges.Count];
+                for (int j = 0; j < surface.Edges.Length; j++)
+                    surface.Edges[j] = ((G.Edge)Keep(item, edges.Item(j + 1))).ID;
+                result.Add(surface);
+            }
+            VerifyCurrent();
+            return result;
+        }
+
+        public double Distance(int firstId, int secondId)
+        {
+            Array first = new double[3], second = new double[3];
+            double gap;
+            part.MinimumDistance(faces[firstId], faces[secondId], out gap, ref first, ref second);
+            if (gap < 0 || Double.IsNaN(gap) || Double.IsInfinity(gap))
+                throw new InvalidOperationException("Solid Edge could not measure faces " + firstId + " and " + secondId + ".");
+            return gap / MetresPerInch;
+        }
+
+        public void Dispose()
+        {
+            faces.Clear();
+            lifetime.Dispose();
+        }
+    }
+}
