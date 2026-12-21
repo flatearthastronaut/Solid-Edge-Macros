@@ -1,0 +1,131 @@
+using System;
+using System.Collections.Generic;
+
+namespace FixtureInspector
+{
+    internal sealed class Surface
+    {
+        public const int Plane = 6, Cone = 7, Cylinder = 10;
+        public int Id, Kind;
+        public string Feature, Color, Thread;
+        public bool Counterdrill;
+        public double[] Low, High, Axis, Origin;
+        public double Radius;
+        public int[] Edges;
+        public string Caption { get { return Feature + "  [" + Id + "]"; } }
+        public V Mid { get { return (new V(Low) + new V(High)) * .5; } }
+        public V Point { get { return Origin == null ? Mid : new V(Origin); } }
+        public V Normal { get { return new V(Axis); } }
+        public bool Diameter(double d) { return Kind == Cylinder && Math.Abs(2 * Radius - d) < .0001; }
+        public bool Coaxial(Surface b)
+        {
+            return Kind == Cylinder && b.Kind == Cylinder && Math.Abs(Normal.Dot(b.Normal)) > .99999
+                && (Point - b.Point).Radial(Normal) < .0005;
+        }
+        public string Circuit
+        {
+            get
+            {
+                switch ((Color ?? "").Trim().ToLowerInvariant())
+                {
+                    case "green": return "Green";
+                    case "red": return "Red";
+                    case "blue": return "Blue";
+                    case "violet": return "Violet";
+                    default: return "";
+                }
+            }
+        }
+    }
+
+    // Lengths are in inches throughout the analysis. Direction vectors are
+    // dimensionless. This small value type avoids allocating arrays per match.
+    internal struct V
+    {
+        public readonly double X, Y, Z;
+        public V(double x, double y, double z) { X = x; Y = y; Z = z; }
+        public V(double[] a) : this(a[0], a[1], a[2]) { }
+        public static V operator +(V a, V b) { return new V(a.X+b.X, a.Y+b.Y, a.Z+b.Z); }
+        public static V operator -(V a, V b) { return new V(a.X-b.X, a.Y-b.Y, a.Z-b.Z); }
+        public static V operator *(V a, double b) { return new V(a.X*b, a.Y*b, a.Z*b); }
+        public double Dot(V b) { return X*b.X + Y*b.Y + Z*b.Z; }
+        public double Length { get { return Math.Sqrt(Dot(this)); } }
+        public double Radial(V axis) { return (this - axis * Dot(axis)).Length; }
+        public double[] Metres() { return new[] { X*.0254, Y*.0254, Z*.0254 }; }
+    }
+
+    internal sealed class Pose
+    {
+        public V X = new V(1,0,0), Y = new V(0,1,0), Z = new V(0,0,1), Offset;
+        public Pose() { }
+        public Pose(double[] m)
+        {
+            X = new V(m[0],m[1],m[2]);
+            Y = new V(m[4],m[5],m[6]);
+            Z = new V(m[8],m[9],m[10]);
+            Offset = new V(m[12],m[13],m[14]) * (1/.0254);
+            if (!(Math.Abs(X.Length-1) < 1e-6 && Math.Abs(Y.Length-1) < 1e-6 &&
+                    Math.Abs(Z.Length-1) < 1e-6 && Math.Abs(X.Dot(Y)) < 1e-6 &&
+                    Math.Abs(X.Dot(Z)) < 1e-6 && Math.Abs(Z.Dot(Y)) < 1e-6 && Offset.Length < 1e10))
+                throw new InvalidOperationException("Invalid component transform. Check its placement.");
+        }
+        public V Rotate(V d) { return X*d.X + Y*d.Y + Z*d.Z; }
+        public V World(V p) { return Offset + Rotate(p); }
+        public bool SamePlacement(Pose other)
+        {
+            return other != null && (Offset-other.Offset).Length < 1e-6 && (X-other.X).Length < 1e-7 &&
+                (Y-other.Y).Length < 1e-7 && (Z-other.Z).Length < 1e-7;
+        }
+    }
+
+    internal sealed class Hardware
+    {
+        public string Name, Family, Problem;
+        public Pose Pose;
+        public V? Center;
+        public List<Surface> Bores = new List<Surface>();
+        public bool Valid { get { return String.IsNullOrEmpty(Problem) && Pose != null; } }
+
+        // These are library families with specific datum conventions. Do not
+        // infer an O-ring size or plug type from an arbitrary occurrence suffix.
+        public static string Identify(string name)
+        {
+            string file = name.Split(':')[0].Trim().ToUpperInvariant();
+            if (file.EndsWith(".PAR")) file = file.Substring(0, file.Length-4);
+            switch (file)
+            {
+                case "SAE PLUG-2": return "SAE #2";
+                case "SAE PLUG-4": return "SAE #4";
+                case "MB-850-060": return "Koenig 6 mm";
+                case "CLR-0460-832-TBC": return "Hydraulic";
+                case "JNA010-W": return "Air";
+                case "O-RING 375 OD P4300": case "O-RING .375 OD P4300": return "P4300";
+            }
+            if (file.StartsWith("OBS") || file.StartsWith("REF_") || file.StartsWith("UC_")) return "";
+            if (file == "O-RING .500 OD") return "AS seal";
+            if (file.StartsWith("O-RING") || file.StartsWith("O RING")) return "Other ring";
+            if (file.StartsWith("O_BANJO TUBE")) return "Tube seal";
+            if (file.StartsWith("BANJO TUBE")) return "Banjo";
+            if (file.StartsWith("14-6209-01")) return "Clamp";
+            if (file.Contains("SPACER") || file.Contains("LOCATOR") && file.Contains("BLOCK")) return "Transfer";
+            return "";
+        }
+    }
+
+    internal sealed class Inventory
+    {
+        public Pose Plate = new Pose();
+        public List<Hardware> Parts = new List<Hardware>();
+        public List<string> Warnings = new List<string>();
+    }
+
+    internal sealed class Finding
+    {
+        public string Status, Circuit, Check, Detail;
+        public Surface First;
+        public Surface[] Members;
+        public V Focus;
+        public Hardware Mate;
+        public int MateFace;
+    }
+}
