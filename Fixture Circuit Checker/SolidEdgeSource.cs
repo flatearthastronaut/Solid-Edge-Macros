@@ -12,13 +12,14 @@ namespace FixtureChecker
 {
     // One read-only scan, on the caller's STA thread. Measurements are within a
     // single part, so the part's own coordinate system works in any assembly pose.
-    internal sealed class SolidEdgeSource : IDisposable
+    internal sealed partial class SolidEdgeSource : IDisposable
     {
         const double MetresPerInch = .0254;
         readonly ComScope lifetime = new ComScope();
         readonly Dictionary<int, G.Face> faces = new Dictionary<int, G.Face>();
         readonly F.Application app;
         readonly object active;
+        readonly A.Occurrence occurrence;
         readonly P.PartDocument part;
         readonly P.Model model;
         readonly G.Body body;
@@ -93,7 +94,7 @@ namespace FixtureChecker
                 else
                 {
                     var occurrences = Keep(lifetime, Assembly(active).Occurrences);
-                    var occurrence = Keep(lifetime, occurrences.Item(selectedPart));
+                    occurrence = Keep(lifetime, occurrences.Item(selectedPart));
                     if (occurrence == null || occurrence.Name != selectedPart || occurrence.Subassembly || occurrence.IsNongraphic)
                         throw new InvalidOperationException("The selected component changed. Refresh the part list.");
                     if (!occurrence.Activate)
@@ -258,11 +259,19 @@ namespace FixtureChecker
 
         public double Distance(int firstId, int secondId)
         {
+            double[] from, to;
+            return Measure(faces[firstId], faces[secondId], out from, out to);
+        }
+
+        private double Measure(G.Face a, G.Face b, out double[] from, out double[] to)
+        {
             Array first = new double[3], second = new double[3];
             double gap;
-            part.MinimumDistance(faces[firstId], faces[secondId], out gap, ref first, ref second);
+            part.MinimumDistance(a, b, out gap, ref first, ref second);
             if (gap < 0 || Double.IsNaN(gap) || Double.IsInfinity(gap))
-                throw new InvalidOperationException("Solid Edge could not measure faces " + firstId + " and " + secondId + ".");
+                throw new InvalidOperationException("Solid Edge could not measure faces " + a.ID + " and " + b.ID + ".");
+            from = (double[])first;
+            to = (double[])second;
             return gap / MetresPerInch;
         }
 

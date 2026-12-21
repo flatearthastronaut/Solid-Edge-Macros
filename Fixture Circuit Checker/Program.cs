@@ -7,7 +7,7 @@ using System.Threading;
 using System.Windows.Forms;
 using Hammill.Automation;
 
-[assembly: System.Reflection.AssemblyFileVersion("0.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.0.0")]
 
 namespace FixtureChecker
 {
@@ -32,6 +32,10 @@ namespace FixtureChecker
         private readonly Button defaults = MakeButton("Restore defaults");
         private readonly Button scan = MakeButton("Check clearances");
         private readonly Button stop = MakeButton("Cancel");
+        private readonly Button restore = MakeButton("Restore view");
+        private ScanLocation location;
+        private SolidEdgeSource.Preview preview;
+        private string summary;
         private readonly TextBox passages = new TextBox { Name = "Passages", Width = 88 };
         private readonly TextBox holes = new TextBox { Name = "Holes", Width = 88 };
         private readonly Label status = MakeLabel("Open a part or assembly in Solid Edge, then load the active file.");
@@ -48,6 +52,8 @@ namespace FixtureChecker
             load.Name = "LoadParts";
             scan.Name = "Check";
             status.Name = "Status";
+            restore.Name = "RestoreView";
+            restore.Enabled = false;
             Font = new Font("Segoe UI", 10);
             ForeColor = Ink;
             BackColor = Color.White;
@@ -89,7 +95,8 @@ namespace FixtureChecker
             scan.FlatAppearance.BorderSize = 0;
             actions.Controls.Add(scan);
             actions.Controls.Add(stop);
-            actions.Controls.Add(MakeLabel("Review gaps below target. Check contacts separately."));
+            actions.Controls.Add(restore);
+            actions.Controls.Add(MakeLabel("Click a result to zoom in. Cyan marks the passage, magenta the other feature."));
             layout.Controls.Add(actions, 0, 3);
             status.ForeColor = Teal;
             status.Margin = new Padding(3, 6, 3, 12);
@@ -106,12 +113,64 @@ namespace FixtureChecker
             holes.TextChanged += delegate { InvalidateResults(); };
             scan.Click += delegate { Check(); };
             stop.Click += delegate { CancelScan(); };
+            restore.Click += delegate {
+                ClearPreview(true);
+                grid.ClearSelection();
+                status.Text = summary;
+            };
+            // Use the clicked row's object, never an index into the original
+            // unsorted list. Loading or sorting the grid must not move the view.
+            grid.CellMouseClick += delegate(object sender, DataGridViewCellMouseEventArgs e) {
+                if (e.Button == MouseButtons.Left && e.RowIndex >= 0 &&
+                    (ModifierKeys & (Keys.Control | Keys.Shift)) == Keys.None)
+                    Inspect(grid.Rows[e.RowIndex].Tag as Finding);
+            };
+            grid.KeyUp += delegate(object sender, KeyEventArgs e) {
+                if (!e.Control && !e.Shift && (e.KeyCode == Keys.Up || e.KeyCode == Keys.Down) &&
+                    grid.CurrentRow != null) Inspect(grid.CurrentRow.Tag as Finding);
+            };
             FormClosing += delegate(object sender, FormClosingEventArgs e) {
                 if (!busy) return;
                 e.Cancel = true;
                 closing = true;
                 CancelScan();
             };
+            FormClosed += delegate { ClearPreview(false); };
+        }
+
+        private void Inspect(Finding hit)
+        {
+            if (hit == null || location == null || busy || closing) return;
+            using (new OleMessageFilter())
+            {
+                try
+                {
+                    var previous = preview;
+                    preview = new SolidEdgeSource.Preview(location, hit, previous == null ? null : previous.StartingView);
+                    if (previous != null) previous.Close(false);
+                    restore.Enabled = true;
+                    status.Text = "Cyan   " + hit.First.Caption + "      /      Magenta   " + hit.Second.Caption +
+                        (hit.Gap.HasValue ? "      /      Gap   " + hit.Gap.Value.ToString("0.0000") + " in" :
+                         "      /      Face extents only, gap unmeasured");
+                }
+                catch (Exception ex)
+                {
+                    ClearPreview(false);
+                    status.Text = "Could not show this result. " + ex.Message;
+                }
+            }
+        }
+
+        private void ClearPreview(bool restoreCamera)
+        {
+            if (preview == null) return;
+            using (new OleMessageFilter())
+            {
+                if (restoreCamera) preview.Close(true);
+                else preview.Dispose();
+            }
+            preview = null;
+            restore.Enabled = false;
         }
 
         private static Label MakeLabel(string caption)
@@ -175,9 +234,16 @@ namespace FixtureChecker
         {
             // A changed target can expose pairs excluded by the last bounding
             // box pass. Require a new scan instead of filtering an old list.
-            grid.Rows.Clear();
+            ClearResults();
             scan.Enabled = !busy && parts.SelectedIndex >= 0;
             if (!busy && scan.Enabled) status.Text = "Ready to check the selected part.";
+        }
+
+        private void ClearResults()
+        {
+            ClearPreview(false);
+            location = null;
+            grid.Rows.Clear();
         }
 
         private void SetBusy(bool working)
@@ -201,7 +267,7 @@ namespace FixtureChecker
         private void Run<T>(Func<T> work, Action<T> complete)
         {
             if (busy) return;
-            grid.Rows.Clear();
+            ClearResults();
             cancelled = false;
             SetBusy(true);
             var worker = new Thread(new ThreadStart(delegate {
@@ -248,9 +314,12 @@ namespace FixtureChecker
                     var faces = source.Read(() => cancelled, report);
                     var rows = Scan.Run(faces, targets, source.Distance, () => cancelled, report);
                     source.VerifyCurrent();
-                    return rows;
+                    return Tuple.Create(source.Location(selection), rows);
                 }
-            }, ShowRows);
+            }, result => {
+                location = result.Item1;
+                ShowRows(result.Item2);
+            });
         }
 
         private void ShowRows(List<Finding> rows)
@@ -258,12 +327,13 @@ namespace FixtureChecker
             foreach (var hit in rows)
             {
                 int i = grid.Rows.Add(hit.Status, hit.Gap, hit.Target, hit.Circuit, hit.First.Caption, hit.Other, hit.Second.Caption);
+                grid.Rows[i].Tag = hit;
                 var cell = grid.Rows[i].Cells[0];
                 cell.Style.ForeColor = hit.Status == "Review" ? Color.FromArgb(135, 81, 0) : Color.FromArgb(168, 36, 32);
                 if (hit.Reason != null) cell.ToolTipText = hit.Reason;
             }
             grid.ClearSelection();
-            status.Text = rows.Count == 0 ? "No contacts or below-target gaps found among the checked bores." :
+            summary = status.Text = rows.Count == 0 ? "No contacts or below-target gaps found among the checked bores." :
                 string.Format("{0} below target   /   {1} contacts   /   {2} unmeasured",
                     rows.Count(r => r.Status == "Review"), rows.Count(r => r.Status == "Contact"), rows.Count(r => !r.Gap.HasValue));
         }

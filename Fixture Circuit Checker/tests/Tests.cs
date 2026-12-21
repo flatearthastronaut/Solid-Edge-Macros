@@ -16,9 +16,11 @@ namespace FixtureChecker
             {
                 RuleTests.Run();
                 CheckTopology();
+                PreviewTests.Geometry();
                 Console.WriteLine("PASS clearance targets, distance checks and cancellation.");
                 if (args.Contains("-Live")) CheckLive();
-                if (args.Contains("-Window") || args.Contains("-WindowLive")) CheckWindow(args.Contains("-WindowLive"));
+                if (args.Contains("-Window") || args.Contains("-WindowLive") || args.Contains("-Inspect"))
+                    CheckWindow(args.Contains("-WindowLive") || args.Contains("-Inspect"), args.Contains("-Inspect"));
                 return 0;
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
@@ -64,7 +66,7 @@ namespace FixtureChecker
             }
         }
 
-        static void CheckWindow(bool live)
+        static void CheckWindow(bool live, bool inspect)
         {
             Application.EnableVisualStyles();
             using (var window = new CheckerWindow())
@@ -94,6 +96,7 @@ namespace FixtureChecker
                     WaitForIdle(load);
                     Console.WriteLine(status.Text);
                     if (grid.Rows.Count == 0 && !status.Text.StartsWith("No contacts")) throw new Exception(status.Text);
+                    if (inspect) PreviewTests.Inspect(window, grid, status);
                 }
                 Application.DoEvents();
                 using (var bmp = new Bitmap(window.Width, window.Height))

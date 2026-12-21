@@ -59,6 +59,9 @@ namespace FixtureChecker
     {
         public string Status, Circuit, Other;
         public Surface First, Second;
+        // The same hole feature may have multiple pattern members. Retain
+        // only surfaces from the two local bores that produced this result.
+        public Surface[] FirstFaces, SecondFaces;
         public double? Gap;
         public double Target;
         public string Reason;
@@ -265,8 +268,16 @@ namespace FixtureChecker
                             }
                         }
                     }
-                    if (minimum != null) rows.Add(minimum);
-                    if (unreadable != null) rows.Add(unreadable);
+                    if (minimum != null || unreadable != null)
+                    {
+                        foreach (var row in new[] { minimum, unreadable })
+                        {
+                            if (row == null) continue;
+                            row.FirstFaces = first.Faces.Where(f => f.Feature == row.First.Feature).ToArray();
+                            row.SecondFaces = other.Faces.Where(f => f.Feature == row.Second.Feature).ToArray();
+                            rows.Add(row);
+                        }
+                    }
                 }
             }
             return rows.OrderBy(r => r.Gap ?? -1).ThenBy(r => r.First.Id).ThenBy(r => r.Second.Id).ToList();

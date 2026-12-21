@@ -1,11 +1,18 @@
-# Fixture Circuit Checker v0.1
+# Fixture Circuit Checker v0.2
 
 The clearance check reads one Solid Edge part. It does not change, update or save the model.
 
-1. Open a single-body part or an assembly in Solid Edge. Run **Compiled Executables\Fixture Circuit Checker v0.1.exe**.
+1. Open a single-body part or an assembly in Solid Edge. Run **Compiled Executables\Fixture Circuit Checker v0.2.exe**.
 2. Click **Load active file**. For an assembly, select an active top-level part. Mounting plates appear first. To check a part inside a subassembly, open the part directly.
 3. Set the two minimum clearances in inches. **Passage to passage** compares color-coded bores. **Passage to other hole** compares a color-coded bore with other cylindrical geometry, including modeled screw holes, dowels, pilots and counterbores. Both start at **0.250 in**. Enter a positive decimal value in either field. **Restore defaults** returns both to 0.250 in.
 4. Click **Check clearances**. Changing a target or selecting a different part clears the previous results. Run the check again after editing the model. The settings last for the current window only.
+5. Click a result to zoom to the gap in Solid Edge. **Cyan** outlines the passage and **magenta** outlines the other feature. Use the up and down arrows to move between results. Ctrl-click and Shift-click still select multiple rows for copying.
+
+## Inspecting a clearance
+
+The checker centers the view between the closest points and keeps the current viewing direction. For a contact, the center is the point of contact. For an unmeasured pair, the view fits both face ranges. A patterned hole highlights only the affected member of that feature. In an assembly, the outlines follow the selected occurrence. If the part is hidden, show it before inspecting a result.
+
+**Restore view** removes both highlights and returns to the view from before the first click. Starting a new scan, reloading, changing a target or part, and closing the checker clear its own highlights. Automatic cleanup preserves a manual camera adjustment you made after zooming. If you switch documents or edit the plate, reload and run the check again.
 
 ## Reading the results
 
@@ -23,7 +30,7 @@ The scan reads Green, Red, Blue and Violet face styles and feature styles. A fac
 
 The checker groups connected coaxial steps and includes identifiable drill tips and shoulders. It skips direct same-color junctions and checks separate bores of the same color. It uses bounding boxes to eliminate distant candidates and Solid Edge MinimumDistance for actual gaps. Other cylindrical surfaces can include rounds or bosses. Exposed access bores, connected branches and uncolored ports can appear in the review list. The reported separation is between modeled faces and may cross an existing opening.
 
-This first release checks local clearances. It does not verify flat outside walls, all pocket surfaces, hidden thread envelopes, tolerance accumulation, circuit continuity, plugs, seals, or pressure performance. The operator decides which exceptions are acceptable.
+This release checks local clearances. It does not verify flat outside walls, all pocket surfaces, hidden thread envelopes, tolerance accumulation, circuit continuity, plugs, seals, or pressure performance. The operator decides which exceptions are acceptable.
 
 ## Build and verify
 
@@ -31,4 +38,5 @@ Run `Build.cmd` on a workstation with Solid Edge 2026 and the .NET Framework 4.x
 
 - `Test.cmd` runs the offline regression suite. Add `-Window` for the settings controls.
 - `Test.cmd -Live` checks the first listed part in the active document at the defaults and rechecks both settings independently using the measured gaps. `Test.cmd -WindowLive` exercises the read-only scan through the form.
+- `Test.cmd -Inspect` scans the first listed part and temporarily changes the view to verify sorted-row inspection, highlight replacement, camera restoration and cleanup. Use a visible test plate with multiple results and at least one positive clearance below target.
 - After building, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\WindowLifecycle.ps1` with no other copy of the checker running. It tests disposable copies extracted from the ZIP.

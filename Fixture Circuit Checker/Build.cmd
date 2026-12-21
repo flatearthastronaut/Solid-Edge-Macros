@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 set "SEPROGRAM=%ProgramFiles%\Siemens\Solid Edge 2026\Program"
-set "RELEASE=Compiled Executables\Fixture Circuit Checker v0.1.exe"
+set "RELEASE=Compiled Executables\Fixture Circuit Checker v0.2.exe"
 
 rem Compile the same sources and embedded Solid Edge interfaces in both builds.
 rem The optional console entry point never changes the installed macro.
