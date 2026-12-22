@@ -5,21 +5,31 @@ This separate build traces hydraulic and air circuits across selected Solid Edge
 ## Start here
 
 1. Open the assembly and finish any in-place edit. Run **Compiled Executables\Fixture Circuit Checker v0.6.exe**.
-2. Open the parts list. Choose **Select circuit parts** for the default colored set or **Select all parts** for every available top-level part, including uncolored mates and hidden occurrences. Both buttons apply to the whole list even when search hides rows. Adjust any checkmarks, click **OK**, then **Run checks**.
+2. Open the parts list. **Select circuit parts** picks visible occurrences where the initial read detected a colored bore. **All Visible Parts** includes inactive parts and uncolored mates. Both buttons apply to the whole list even when search hides rows. Check individual rows for a manual selection. Click **OK**, then **Run checks**.
 3. In **Overview**, click a path to highlight all its connected faces in yellow. Hover over **Parts** for participating occurrences. Use the part and circuit filters on any tab.
 4. In **Circuit integrity**, choose **Connections**. Click a joint to zoom to the two mating faces in cyan and magenta. The connection and its O-ring have separate rows. Select an opening and click **Trace circuit** to see the whole path.
 5. In **Clearances**, click a row to see the closest pair within that component. **Restore view** clears the preview and restores the starting camera. The checker respects subsequent manual camera changes.
 6. **How to Use this Macro** or **F1** opens six illustrated topics. **Quick guide** provides a one-screen reminder. Use **Load active file** after switching files. Rerun after geometry, hardware or placement changes. Cancel discards partial results.
 
-The checker reads the current model without activating, modifying or saving CAD files. Show hidden parts before previewing their faces. A standalone part supports local clearance and tracing. Assembly hardware and joint checks require an assembly.
+The checker uses the current Solid Edge document. It does not edit or save CAD geometry or change visibility. A standalone part supports local clearance and tracing. Assembly hardware and joint checks require an assembly.
 
-## Choosing all parts
+## All Visible Parts
 
-The picker shows the number selected, the number available and each unavailable part's reason. The dot is the first recognized circuit color found. **Select all parts** includes all eligible, active, single-solid top-level .par occurrences. It leaves inactive, missing, reference, excluded and unsupported occurrences unchecked. The selection lasts until you change it or reload the active document.
+The picker shows each occurrence's visibility and availability. A dot shows the first detected circuit style. Inactive parts are marked for activation. **Run checks** refreshes which top-level parts are visible in Solid Edge when **All Visible Parts** is selected. Hidden parts and hidden connection hardware are excluded in this mode. Show the required plugs, fittings and rings before checking. A hidden seal can otherwise appear to be missing.
 
-Large assemblies may take longer. **Cancel** stops after the current Solid Edge call. Each scan reuses local geometry and measurements for repeated occurrences of the same unchanged part. The checker evaluates the placements and connections separately. Recognized hardware remains in the plug and seal checks even when checked in the picker.
+Manual selection allows hidden occurrences. Show them before previewing their faces. Manual scans use the assembly hardware inventory, including hidden installed items. Editing the checkmarks switches to manual selection. Reload the active file after a document change.
 
-Colored passages start the clearance and tracing checks. Uncolored parts can continue a trace or provide mating hardware. They do not generate local clearance measurements on their own. The overview reports this coverage. A selection with no recognized passages gets a review message.
+The checker temporarily activates components when it needs their geometry and returns them to their previous activation state after scanning or previewing. It can reuse one solid for repeated occurrences of the same file. Each occurrence keeps its own placement, connections and results. **Cancel** stops after the current Solid Edge operation and discards unfinished results.
+
+## Circuit colors
+
+Apply a distinct Solid Edge face or feature style to the drilled cylindrical walls of each circuit. Use the same style along that circuit. Custom styles appear by name with swatches from Solid Edge. Styles are matched by name without regard to case. Assembly overrides, outside cylindrical surfaces and styles matching the body, part or thread defaults do not identify a passage.
+
+Counterbores, countersinks, spotfaces, plug seats, face-seal recesses and drill tips may be plain. Paint on an entrance alone does not establish the color of the underlying drill. The checker recognizes a split drill wall from its common axis and shared geometry.
+
+If no colored passage is found, or a detected circuit drill lacks color, the scan stops before clearance measurement. The error window says **The parts cannot be checked without all circuits color coded.** Click a listed drill to zoom to it in yellow. Use **Restore view** or close the dialog, correct the colors in Solid Edge and reload the file. No partial results are displayed.
+
+The checker looks for uncolored branches on connected paths, including selected mates, and independent paths with a recognized fluid opening. Ordinary screw holes and uncolored hardware do not require paint. A completely uncolored isolated drilling without identifiable port, plug or seal geometry can be indistinguishable from an ordinary hole. Compare with the circuit schematic.
 
 ## Review clearances
 
@@ -28,7 +38,7 @@ Colored passages start the clearance and tracing checks. Uncolored parts can con
 - Enter new limits to filter the measured results immediately. A target beyond the previously measured range requires **Run checks**. Each scan measures at least 0.500 in for both limits.
 - Drag the slider or use **Highlight all** for a temporary shared cutoff from 0.000 to 0.500 in. Both sides of each qualifying measured pair appear in magenta. **Restore view** returns to the two configured limits. The overview always uses the configured limits.
 - Either circuit filter shows a pair between two colors. The overall clearance total counts it once. Contacts and below-target gaps are separate from circuit integrity errors.
-- At recognized SAE #2, #4, #6 and #8 ports, clearance starts at the tapped bore and continues through the drilling. The outer spotface wall, floor, entry chamfers and short entrance land are excluded on both sides of a measurement. Plug and fitting checks still use the complete geometry. The checker retains openings with conflicting thread information or an ambiguous entrance. A bare coaxial feed may inherit a single circuit color for clearance only. Exterior rounds identified by multiple surrounding planes are excluded.
+- At recognized SAE #2, #4, #6 and #8 ports, clearance starts at the tapped bore and continues through the drilling. The outer spotface wall, floor, entry chamfers and short entrance land are excluded on both sides of a measurement. Plug and fitting checks still use the complete geometry. The checker retains openings with conflicting thread information or an ambiguous entrance. A coaxial step may inherit a single circuit color for clearance. This inference cannot satisfy the drill color check. Exterior rounds identified by multiple surrounding planes are excluded.
 
 ## Review circuit integrity
 
@@ -45,8 +55,8 @@ A broken file link can leave a name and placement in the assembly. Confirm file 
 
 ## Coverage and limits
 
-- The scanner supports active, single-body top-level part occurrences. Each occurrence keeps its own placement and face IDs. Hardware can also be read inside accessible subassemblies. The macro does not trace through unselected subassembly internals.
-- Green, red, blue, violet and cyan cylinder styles seed paths. Shared edges connect unpainted steps, tapers and drill points. Broad faces and shared spotface floors stop traversal. Independently drilled branches keep distinct traces even if they have the same color.
+- The scanner supports single-solid top-level .par occurrences. Reference, excluded, suppressed, missing and assembly-specific components are outside this selection. Each occurrence keeps its own placement and face IDs. Hardware can also be read inside accessible subassemblies. The macro does not trace through unselected subassembly internals.
+- Colored bore walls seed paths. Shared edges connect unpainted steps, tapers and drill points. Broad faces and shared spotface floors stop traversal. Independently drilled branches keep distinct traces even if they have the same color.
 - Opposing cylindrical mouths on flat faces are compared in assembly coordinates. Faces must be normal to a local part axis, but parts can be rotated in the assembly. Matching requires unique opposing openings with center separation at most .002 in and axes within the parallel check. Misaligned or ambiguous candidates stay separate. A blind pocket or a solid face found by a ray through a recognized gland is a possible block-off for review. Verify the whole sealing land.
 - Conflicting main-bore colors flag possible cross-feed. A different color confined to an access seat, tap or smaller fragment of the same cylinder gets a separate color review. A single trace never proves that every intended port was drilled.
 - Checks supported #2 and #4 SAE seats, #4 straight and elbow fittings with known mounting datums, CLR and JNA inlets, and MB-850 Koenig 5, 6, 7, 8, 10 and 12 mm seats. A compatible stepped bore and matching installed hardware can establish a placement match on a copied feature with missing native metadata. Check the thread or hole type separately in that case.
@@ -55,6 +65,8 @@ A broken file link can leave a name and placement in the assembly. Confirm file 
 
 ## Build and test
 
-Use Solid Edge 2026 interop libraries and the x64 .NET Framework compiler. Run `Test.cmd -Window` for offline regression tests. `Test.cmd -WindowLive` exercises the original Assembly 21922.asm with the base plate and front, LH and RH manifolds selected. `Test.cmd -WindowAll` runs the same checks with all available parts, including four uncolored gauge jaws in the test configuration. Expected geometry includes 11 paths, 45 through-connections, four block-off reviews, 49 joint rings, 16 external rings, 94 plugs and 19 fittings. The optional `Test.cmd -Live` targets the original 17729 assembly with missing hardware links.
+Use Solid Edge 2026 interop libraries and the x64 .NET Framework compiler. Run `Test.cmd -Window` for offline regression tests. `Test.cmd -WindowLive` exercises the original Assembly 21922.asm with the base plate and front, LH and RH manifolds selected. `Test.cmd -WindowAll` uses the visible part inventory. On the unmodified test assembly the checker identifies 12 uncolored .3125-inch feed drills on the base plate. Both live tests check the warning and its zoom/restore behavior, then rerun on the three manifolds. If the feeds have been painted, the original four-part test checks 11 paths, 45 through-connections, four block-off reviews, 49 joint rings, 16 external rings, 94 plugs and 19 fittings. The optional `Test.cmd -Live` targets the original 17729 assembly with missing hardware links.
+
+Use `Test.cmd -Activation` with the visible, inactive tie bar in the original 21922 assembly to test activation and restoration after cancellation and an uncolored part warning.
 
 Run `Build.cmd` for the executable, artwork and ZIP. With previous Checkers closed, use `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\WindowLifecycle.ps1` for package checks. The startup argument `-inspect` runs the default selection automatically.

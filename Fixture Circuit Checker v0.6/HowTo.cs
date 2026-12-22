@@ -84,13 +84,13 @@ namespace FixtureChecker
 
                 sections[0]=Topic("Choose the parts to check",
                     "assembly","1   Open the assembly in Solid Edge",
-                    "Finish editing in place. Activate the single-body, top-level parts to check. A standalone part supports gap checks and tracing. Assembly checks need the actual part placements.",
+                    "Finish editing in place. Show the top-level parts you want to check. A single solid supports gap checks and tracing. Use the assembly for mating ports, hardware and seals.",
                     "load","2   Review the checked parts",
-                    "Open the part list beside Load active file. Available parts with a recognized bore color start checked. Each dot shows the first color found. If none qualify, the first available part starts checked.",
+                    "Open the list beside Load active file. Select circuit parts checks visible parts with a detected circuit color. Each dot shows the first color found. If none are detected, the first available visible part starts checked.",
                     "assembly","3   Choose the scan size",
-                    "Select all parts includes every available part, even uncolored mates and rows hidden by search. Large assemblies can take longer. Select circuit parts restores the colored set. Click a row or press Space to adjust it.",
+                    "All Visible Parts includes uncolored mates and checks only visible connection hardware. Search only filters the list. Click a row or press Space to switch to manual selection and include hidden parts.",
                     "scan","4   Click OK, then Run checks",
-                    "Cancel discards pending changes or stops a scan. Use Load active file to refresh after changing documents, geometry, placements or links, then run the checks again.");
+                    "The checker activates selected inactive parts as needed. All Visible Parts rechecks visibility when the scan starts. A large assembly can take longer. Use Load active file after editing or changing documents.");
 
                 sections[1]=Topic("Find and inspect a result",
                     "overview","Start on Overview",
@@ -106,21 +106,21 @@ namespace FixtureChecker
                     "clearance","Set two minimums on Clearances",
                     "The checker measures each selected part separately. Between circuits compares different colors. To other holes compares passages with other bores, including pilots and screw holes. Both start at .250 in.",
                     "review","Review gaps below the limit",
-                    "SAE port checks start at the tapped bore and include the deeper drilling. Spotfaces and entrance chamfers are skipped. Same-color holes are exempt. At a .250 in limit, .240 in appears and .250 in does not.",
+                    "SAE checks start at the tapped bore and continue deeper, skipping the spotface and entrance chamfer. Same-color holes are exempt only from gap checks. At a .250 in limit, .240 in appears and .250 in does not.",
                     "slider","Preview a temporary cutoff",
                     "Drag the slider from .000 to .500 in to highlight both sides of every measured pair below that value. Contact means the faces meet. Unmeasured means no distance was available. Hover over the status for the reason.",
                     "restore","Return to your settings",
                     "Restore view returns to your two typed limits. Restore defaults resets the limits and slider to .250 in. If the new minimum exceeds the measured range, run the checks again.");
 
-                sections[3]=Topic("Follow one connected path",
-                    "trace","Start with colored passages",
-                    "Green, Red, Blue, Violet and Cyan face or feature styles identify starting bores. A face override takes precedence. An unrecognized color by itself cannot start a trace.",
+                sections[3]=Topic("Follow a color-coded circuit",
+                    "trace","Color each hydraulic and air drill",
+                    "Use the same circuit color on each drill in a path. The checker detects custom colors automatically, including Cyan. Counterbores, countersinks and spotfaces can stay uncolored. Color the drilled passage itself.",
                     "integrity","Follow shared edges and mating ports",
-                    "The checker follows the drilled surfaces through uncolored steps, tapers and drill tips. It can continue into another selected part at an aligned joint. Matching colors or nearby holes alone cannot establish a connection.",
+                    "The checker follows drilled surfaces through steps, tapers and drill tips. It can continue into another selected part at an aligned joint. Matching colors or nearby holes alone cannot establish a connection.",
                     "overview","See every participating part",
                     "Click a path in Overview or select a result and click Trace circuit. The connected faces turn yellow. The component list appears below the results. Hover there for the full list and path details.",
                     "review","Compare with the schematic",
-                    "Review separate paths of the same color, unexpected color changes and unknown open ends. Check intended inlets, outlets and missing branches. An omitted passage may leave no geometry to trace.");
+                    "Review missing drill colors, separate paths of the same color and unknown openings. Compare the actual destinations with the design. A completely uncolored or omitted branch can escape detection.");
 
                 sections[4]=Topic("Check connections between parts",
                     "assembly","Use actual assembly positions",
@@ -130,7 +130,7 @@ namespace FixtureChecker
                     "review","Review a possible block-off",
                     "A flat face covering a port or a blind pocket can indicate a deliberate closure. The trace stops there. Verify the intended block-off, the mating faces and the seal before accepting it.",
                     "seal","Check the seal separately",
-                    "A joint can line up with its feed bore and still lack a ring. Inspect the O-ring result at each recognized pocket. Verify unsupported or ambiguous joints manually.");
+                    "Alignment and seal checks are independent. In All Visible Parts mode the checker ignores hidden hardware. Show the required rings, plugs and fittings before checking each joint.");
 
                 sections[5]=Topic("Verify plugs and seals",
                     "plug","Inspect the actual seat",
@@ -151,7 +151,7 @@ namespace FixtureChecker
                 next.Click+=delegate { SelectTopic(page+1); };
                 close.Click+=delegate { Close(); };
                 CancelButton=close;
-                var back=owner.Caption("Read-only   /   Keep this window open while checking the fixture.",false,Muted,9);
+                var back=owner.Caption("Keep this guide open while checking the fixture.",false,Muted,9);
                 root.Controls.Add(Strip(0,back,previous,next,close),0,2);
                 SelectTopic(0);
             }
@@ -214,9 +214,9 @@ namespace FixtureChecker
                 {
                     if(diagrams[page]=="picker")
                     {
-                        g.DrawString("2 selected",bold,teal,6,0);
+                        g.DrawString("All Visible Parts",bold,teal,6,0);
+                        g.DrawString("2 selected",label,ink,152,0);
                         var examples=new[] {"Mounting plate","Spacer","Cover"};
-                        var colors=new[] {"Green","Cyan",""};
                         for(int i=0;i<3;i++)
                         {
                             int y=22+36*i;
@@ -227,10 +227,22 @@ namespace FixtureChecker
                                 g.FillRectangle(teal,14,y+8,16,16);
                                 using(var tick=new Pen(Color.White,2))
                                     g.DrawLines(tick,new[] {new Point(17,y+16),new Point(21,y+20),new Point(27,y+12)});
-                                Dot(g,colors[i],new Rectangle(143,y,70,32));
-                                g.DrawString(colors[i],label,ink,164,y+7);
+                                if(i==0)
+                                {
+                                    Dot(g,"Cyan",new Rectangle(143,y,70,32));
+                                    g.DrawString("Cyan",label,ink,164,y+7);
+                                }
+                                else
+                                {
+                                    g.DrawImage(owner.Glyph("scan",Teal),121,y+8,16,16);
+                                    g.DrawString("Activate",label,teal,141,y+7);
+                                }
                             }
-                            else g.DrawRectangle(Pens.SlateGray,14,y+8,16,16);
+                            else
+                            {
+                                g.DrawRectangle(Pens.SlateGray,14,y+8,16,16);
+                                g.DrawString("Hidden",label,Brushes.SlateGray,141,y+7);
+                            }
                             g.DrawString(examples[i],label,ink,36,y+7);
                         }
                     }
@@ -258,28 +270,39 @@ namespace FixtureChecker
             static void DrawPath(Graphics g,Font label,Brush ink)
             {
                 using(var face=new SolidBrush(Color.FromArgb(209,225,231)))
-                using(var outline=new Pen(Ink,13))
-                using(var channel=new Pen(Color.FromArgb(255,216,25),9))
-                using(var port=new SolidBrush(CircuitColor("Green")))
+                using(var outline=new Pen(Ink,10))
+                using(var channel=new Pen(Color.FromArgb(255,216,25),6))
+                using(var port=new SolidBrush(CircuitPalette.Ink("Green")))
                 {
                     for(int i=0;i<2;i++)
                     {
-                        g.FillRectangle(face,5+108*i,12,108,84);
-                        g.DrawRectangle(Pens.SlateGray,5+108*i,12,108,84);
-                        g.DrawString(i==0?"Plate A":"Plate B",label,ink,36+108*i,104);
+                        g.FillRectangle(face,5+108*i,3,108,55);
+                        g.DrawRectangle(Pens.SlateGray,5+108*i,3,108,55);
                     }
                     foreach(var pen in new[] {outline,channel})
                     {
-                        g.DrawLine(pen,26,54,199,54);
-                        g.DrawLine(pen,76,54,76,28);
-                        g.DrawLine(pen,154,54,154,80);
+                        g.DrawLine(pen,26,30,199,30);
+                        g.DrawLine(pen,76,30,76,14);
+                        g.DrawLine(pen,154,30,154,47);
                     }
-                    foreach(var point in new[] {new Point(26,54),new Point(76,28),new Point(154,80),new Point(199,54)})
+                    foreach(var point in new[] {new Point(26,30),new Point(76,14),new Point(154,47),new Point(199,30)})
                     {
-                        g.FillEllipse(ink,point.X-10,point.Y-10,20,20);
-                        g.FillEllipse(port,point.X-8,point.Y-8,16,16);
-                        g.FillEllipse(Brushes.White,point.X-4,point.Y-4,8,8);
+                        g.FillEllipse(ink,point.X-8,point.Y-8,16,16);
+                        g.FillEllipse(port,point.X-6,point.Y-6,12,12);
+                        g.FillEllipse(Brushes.White,point.X-3,point.Y-3,6,6);
                     }
+                    // A section through the entrance shows exactly which wall
+                    // needs the circuit style. The larger recess may stay plain.
+                    g.FillRectangle(face,5,70,92,59);
+                    g.DrawRectangle(Pens.SlateGray,5,70,92,59);
+                    g.FillRectangle(Brushes.White,25,69,52,20);
+                    g.DrawLines(Pens.SlateGray,new[] {new Point(25,70),new Point(25,89),new Point(77,89),new Point(77,70)});
+                    g.FillRectangle(port,40,89,22,40);
+                    g.FillRectangle(Brushes.White,44,89,14,41);
+                    g.DrawLine(Pens.SlateGray,77,80,114,80);
+                    g.DrawLine(Pens.SlateGray,62,112,114,112);
+                    g.DrawString("Plain recess",label,ink,117,71);
+                    g.DrawString("Colored drill",label,ink,117,103);
                 }
             }
 

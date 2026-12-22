@@ -104,12 +104,17 @@ namespace FixtureChecker
 
         private G.Face Resolve(Surface surface)
         {
+            return Resolve(surface.Id);
+        }
+
+        private G.Face Resolve(int id)
+        {
             G.Face face;
-            if (faces.TryGetValue(surface.Id, out face)) return face;
-            face = Keep(lifetime, (object)body.GetEntityByID(surface.Id)) as G.Face;
-            if (face == null || face.ID != surface.Id)
+            if (faces.TryGetValue(id, out face)) return face;
+            face = Keep(lifetime, (object)body.GetEntityByID(id)) as G.Face;
+            if (face == null || face.ID != id)
                 throw new InvalidOperationException("This face is no longer available. Run the check again.");
-            faces.Add(surface.Id, face);
+            faces.Add(id, face);
             return face;
         }
 
@@ -167,9 +172,10 @@ namespace FixtureChecker
             var assembly = Assembly(active);
             var parts = Keep(lifetime, assembly.Occurrences);
             var mate = Keep(lifetime, parts.Item(hit.Mate.Name));
-            if (mate == null || !mate.Activate || !mate.Visible || mate.FileMissing() ||
+            if (mate == null || !mate.Visible || mate.FileMissing() ||
                 mate.HasBodyOverride || mate.IsAdjustablePart)
-                throw new InvalidOperationException("Show and activate " + hit.Mate.Name + " and inspect again.");
+                throw new InvalidOperationException("Show " + hit.Mate.Name + " and inspect again.");
+            activation.Resolve(parts,mate);
             if (!hit.Mate.Pose.SamePlacement(Placement(mate)))
                 throw new InvalidOperationException("The mating component moved. Inspect again.");
             var doc = (P.PartDocument)Keep(lifetime, mate.OccurrenceDocument);

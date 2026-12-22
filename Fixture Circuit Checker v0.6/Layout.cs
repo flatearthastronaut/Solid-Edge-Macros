@@ -94,10 +94,10 @@ namespace FixtureChecker
             version.Padding=new Padding(4,3,4,3);
             layout.Controls.Add(Strip(3,Picture(images["product"]),title,version,new Label { AutoSize=true },guide,manual),0,0);
 
-            load=ActionButton("LoadParts","Load active file","load","Refresh after switching Solid Edge documents.");
-            run=ActionButton("Check","Run checks","scan","Measure clearances and trace connections through the selected parts.",true);
+            load=ActionButton("LoadParts","Load active file","load","Refresh after switching documents or changing visibility, placements or circuit colors.");
+            run=ActionButton("Check","Run checks","scan","Activate selected parts as needed, measure gaps and trace connections through the assembly.",true);
             cancel=ActionButton("Cancel","Cancel","stop","Stop the scan after the current Solid Edge call.");
-            tips.SetToolTip(parts,"Choose circuit parts, all available parts, or individual occurrences.");
+            tips.SetToolTip(parts,"Select visible circuit parts or All Visible Parts. You can also check individual hidden parts manually.");
             var source=Strip(1,load,parts,run,cancel);
             source.Margin=new Padding(0,6,0,7);
             layout.Controls.Add(source,0,1);
@@ -149,7 +149,7 @@ namespace FixtureChecker
             bar.Padding=new Padding(6,3,4,3);
             bar.Margin=new Padding(0,7,0,2);
             layout.Controls.Add(bar,0,4);
-            var readOnly=Caption("Read-only   /   Run again after edits",false,Muted,9);
+            var readOnly=Caption("No model saves   /   Run again after edits",false,Muted,9);
             readOnly.Anchor=AnchorStyles.Right;
             layout.Controls.Add(Strip(3,Legend("Passage",Color.FromArgb(0,202,218)),
                 Legend("Other feature",Color.FromArgb(210,37,185)),Legend("Circuit trace",Color.FromArgb(247,206,30)),readOnly),0,5);
@@ -292,7 +292,7 @@ namespace FixtureChecker
             string[] titles={"Measure gaps","Follow a circuit","Check plugs","Find missing seals"};
             string[] copy={
                 "Start at .250 in. Drag the slider to highlight every measured pair below one temporary limit.",
-                "Select a path in Overview to see connected passages in yellow across parts. Hover over Parts for names.",
+                "Color each circuit drill. Custom colors are detected automatically. Counterbores, countersinks and spotfaces can stay plain.",
                 "Click a plug result to zoom to its seat. Size, position and direction must match the opening.",
                 "Click an O-ring error to see the feed and recess. A saved placement can still have a missing part file." };
             for (int i=0;i<4;i++)
@@ -322,7 +322,7 @@ namespace FixtureChecker
                 Caption("Select a result to zoom. Use the arrow keys to step through the list.",false,Muted));
             key.Margin=new Padding(4,7,4,4);
             guidePanel.Controls.Add(key,0,2);
-            guidePanel.Controls.Add(Caption("Circuit parts start checked. Use Select all parts to include available uncolored mates, or choose individual parts.",false,Muted),0,3);
+            guidePanel.Controls.Add(Caption("All Visible Parts checks visible hardware only. Run checks activates selected inactive parts. Check hidden parts manually.",false,Muted),0,3);
             return guidePanel;
         }
     }

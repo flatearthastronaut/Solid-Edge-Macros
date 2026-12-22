@@ -34,6 +34,7 @@ namespace FixtureChecker
                 if (!includeSelected && name == selected) continue;
                 try
                 {
+                    if (visibleOnly && !o.Visible) continue;
                     if (!o.IncludeInBom || o.ReferenceOnly) continue;
                     if (o.Subassembly)
                     {
@@ -50,9 +51,13 @@ namespace FixtureChecker
                             }
                             data.Parts.Add(adapter);
                         }
-                        if (!o.Activate || o.FileMissing())
-                            data.Warnings.Add(name + " is inactive or missing. Nested hardware was not checked.");
-                        else ReadChildren(data, Keep(item, o.SubOccurrences), name, cancelled);
+                        if (o.FileMissing() || (!o.Activate && !o.Visible))
+                            data.Warnings.Add(name + " is hidden and inactive or missing. Nested hardware was not checked.");
+                        else
+                        {
+                            activation.Resolve(components,o);
+                            ReadChildren(data, Keep(item, o.SubOccurrences), name, cancelled);
+                        }
                         continue;
                     }
                     string family = Hardware.Identify(System.IO.Path.GetFileName(o.OccurrenceFileName) ?? "");
@@ -72,9 +77,9 @@ namespace FixtureChecker
                         Bounds(h, x,y,z,u,v,w);
                     }
                     if (!h.Valid || (family != "Transfer" && family != "Clamp")) continue;
-                    if (!o.Activate || o.HasBodyOverride || o.IsAdjustablePart)
+                    if ((!o.Activate && !o.Visible) || o.HasBodyOverride || o.IsAdjustablePart)
                     {
-                        h.Problem = "activate the original solid to inspect the bores";
+                        h.Problem = "show the original solid to inspect the bores";
                         continue;
                     }
                     // Repeated spacers share a document, not a transform. Cache
@@ -83,7 +88,8 @@ namespace FixtureChecker
                     List<Surface> bores;
                     if (!geometry.TryGetValue(key, out bores))
                     {
-                        var doc = Keep(item, o.OccurrenceDocument) as P.PartDocument;
+                        var resolved = activation.Resolve(components,o,true);
+                        var doc = Keep(item, resolved.OccurrenceDocument) as P.PartDocument;
                         bores = ReadCylinders(doc, cancelled);
                         geometry.Add(key, bores);
                     }
@@ -104,7 +110,7 @@ namespace FixtureChecker
 
         // SubOccurrence.GetMatrix already returns the assembly-space pose.
         // Applying the parent transform again would move a seal off its seat.
-        static void ReadChildren(Inventory data, A.SubOccurrences children, string parent, Func<bool> cancelled)
+        void ReadChildren(Inventory data, A.SubOccurrences children, string parent, Func<bool> cancelled)
         {
             int count = children.Count;
             for (int i=1; i<=count; ++i)
@@ -112,6 +118,7 @@ namespace FixtureChecker
             {
                 if (cancelled != null && cancelled()) throw new OperationCanceledException();
                 var child = Keep(scope, children.Item(i));
+                if (visibleOnly && !child.Visible) continue;
                 string name = parent + " / " + child.Name;
                 if (child.ExcludeFromReports || child.DisplayAsDraftReference) continue;
                 if (child.Subassembly)

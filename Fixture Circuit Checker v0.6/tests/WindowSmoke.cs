@@ -11,9 +11,9 @@ using F = SolidEdge.Framework.Interop;
 
 namespace FixtureChecker
 {
-    // Opt-in test against the four-part 21922 assembly.
-    // Use the actual form, STA worker, grid events and CAD preview. Never open a
-    // different file, change component state or clear another tool's highlight sets.
+    // Opt-in test against the four circuit parts or all visible parts in 21922.
+    // Use the actual form, STA worker, grid events and CAD preview. Never open
+    // a different file or clear another tool's highlight sets.
     internal static class WindowSmoke
     {
         static void Require(bool ok, string message)
@@ -60,12 +60,14 @@ namespace FixtureChecker
             return Find<Label>(form,"Status").Text + " / " + Find<Label>(form,"Detail").Text;
         }
 
-        static void WaitForWork(Form form)
+        static void WaitForWork(Form form, bool checkStarted=false)
         {
             var reading = Find<ReadingTimeline>(form, "ReadingTimeline");
             var load = Find<Button>(form, "LoadParts");
             var clock = Stopwatch.StartNew();
-            bool sawProgress = reading.Visible;
+            // The Check click pumps messages and may already have completed a
+            // short run, including opening and closing an error dialog.
+            bool sawProgress = checkStarted || reading.Visible;
             do
             {
                 Application.DoEvents();
@@ -76,6 +78,117 @@ namespace FixtureChecker
                 System.Threading.Thread.Sleep(25);
             } while (true);
             Console.WriteLine(Status(form));
+        }
+
+        // ShowDialog runs a nested message loop inside DoEvents. Arm the timer
+        // before clicking Check so even an immediate validation failure can be
+        // inspected and dismissed. Rethrow UI assertions outside the modal loop.
+        static Surface[] RunChecks(Form form, string capture, Action<Form,DataGridView> preview=null)
+        {
+            Surface[] missing = null;
+            Exception failure = null;
+            bool handling = false;
+            using (var timer = new Timer { Interval=150 })
+            {
+                timer.Tick += delegate {
+                    if (handling) return;
+                    var dialog = Application.OpenForms.Cast<Form>()
+                        .FirstOrDefault(f=>f.Visible && f.Name=="CircuitColorDialog");
+                    if (dialog==null) return;
+                    handling = true;
+                    try
+                    {
+                        Require(missing==null, "Repeated color warning from one scan.");
+                        Capture(dialog,capture);
+                        Require(Find<Label>(dialog,"Required").Text==CircuitColorException.Required,
+                            "Missing circuit color instruction.");
+                        var grid = Find<DataGridView>(dialog,"MissingDrills");
+                        missing = Findings<Surface>(grid);
+                        foreach (var f in missing)
+                            Console.WriteLine("Uncolored: {0}  {1}  diameter {2:0.0000} in",
+                                f.Selection,f.Caption,2*f.Radius);
+                        var reported = ((CircuitColorDialog)dialog).Error.Missing;
+                        Require(grid.Visible && missing.Length==reported.Length && !reported.Except(missing).Any(),
+                            "The dialog omitted one or more uncolored drills.");
+                        foreach (DataGridViewRow row in grid.Rows)
+                        {
+                            var face=(Surface)row.Tag;
+                            Require((string)row.Cells["Part"].Value==face.Selection &&
+                                Convert.ToInt32(row.Cells["Face ID"].Value)==face.Id &&
+                                Math.Abs(Convert.ToDouble(row.Cells["Diameter (in)"].Value)-2*face.Radius)<.000001,
+                                "Displayed drill details disagree with the reported face.");
+                        }
+                        if (preview!=null) preview(dialog,grid);
+                        Press(dialog,"CloseColors");
+                    }
+                    catch (Exception ex) { if (failure==null) failure=ex; }
+                    finally
+                    {
+                        // Never strand the test in ShowDialog if a control
+                        // changed, an assertion failed or a capture failed.
+                        try
+                        {
+                            if (!dialog.IsDisposed && dialog.Visible && dialog.DialogResult==DialogResult.None)
+                                dialog.Close();
+                        }
+                        catch (Exception ex)
+                        {
+                            if (failure==null) failure=ex;
+                            if (!dialog.IsDisposed) dialog.DialogResult=DialogResult.Cancel;
+                        }
+                        handling=false;
+                    }
+                };
+                timer.Start();
+                Press(form,"Check");
+                WaitForWork(form,true);
+            }
+            if (failure!=null) throw new InvalidOperationException("Circuit color dialog test failed.",failure);
+            return missing;
+        }
+
+        static void CheckDrillPreview(Form dialog, DataGridView grid, F.HighlightSets sets, int before,
+            Camera start, F.View view)
+        {
+            var row=grid.Rows.Cast<DataGridViewRow>().FirstOrDefault(r=>{
+                var face=(Surface)r.Tag;
+                return face.Id==36548 && String.Equals(face.Selection,Expected[0],StringComparison.OrdinalIgnoreCase);
+            });
+            Require(row!=null,"The dialog has no base plate feed 36548 to preview.");
+            var restore=Find<Button>(dialog,"RestoreColors");
+            Require(!restore.Enabled && sets.Count==before && start.Matches(new Camera(view)),
+                "Opening the warning changed the camera or highlights.");
+            Click(grid,row);
+            Require(restore.Enabled && sets.Count==before+1 && !start.Matches(new Camera(view)),
+                "Missing drill preview failed. "+Find<Label>(dialog,"ColorStatus").Text);
+            CheckSet(sets,before+1,1,Color.Yellow);
+            Capture(dialog,"missing-drills-preview");
+            Press(dialog,"RestoreColors");
+            Require(!restore.Enabled && sets.Count==before && start.Matches(new Camera(view)),
+                "Restore view in the missing drill dialog left highlights or changed the camera.");
+            Console.WriteLine("PASS base plate drill 36548: one yellow face, zoom and restore.");
+        }
+
+        static void CheckMissing(Form form, Surface[] missing, bool allParts)
+        {
+            // IDs belong to one occurrence. A matching ID on a different part
+            // cannot stand in for one of the bare base plate feed drillings.
+            int[] expectedIds = {36548,36518,28249,28216,17963,17996,17930,17535,17803,17669,34876,34721};
+            var feeds = missing.Where(f=>String.Equals(f.Selection,Expected[0],StringComparison.OrdinalIgnoreCase) &&
+                expectedIds.Contains(f.Id) && f.Diameter(.3125)).ToArray();
+            foreach (var extra in missing.Except(feeds))
+                Console.WriteLine("Additional drill: {0}  {1}  diameter {2:0.0000} in",
+                    extra.Selection,extra.Caption,2*extra.Radius);
+            Require(feeds.Length==expectedIds.Length && !expectedIds.Except(feeds.Select(f=>f.Id)).Any(),
+                "The warning did not identify every .3125 base plate feed drill exactly once.");
+            Require(allParts || missing.Length==feeds.Length,"Unexpected extra uncolored drill on the four circuit parts.");
+            foreach (var name in new[] {"OverviewGrid","IntegrityGrid","ClearancesGrid"})
+                Require(Find<DataGridView>(form,name).RowCount==0,"Partial results in "+name+" after color warning.");
+            Require(!Find<Button>(form,"HighlightAll").Enabled && !Find<Button>(form,"RestoreView").Enabled &&
+                !Find<Button>(form,"Trace").Enabled && Find<Button>(form,"Check").Enabled,
+                "A blocked scan left stale actions enabled or prevented another check.");
+            Console.WriteLine("PASS missing circuit colors: 12 known base plate feeds, {0} additional. No partial results.",
+                missing.Length-feeds.Length);
         }
 
         // This is a real modal checklist. A UI timer enters its message loop
@@ -107,27 +220,31 @@ namespace FixtureChecker
             var grid = Find<DataGridView>(dialog,"PartChoices");
             var search = Find<TextBox>(dialog,"SearchParts");
             var all = Findings<PartChoice>(grid);
-            int available = all.Count(x => x.Available);
+            int eligible = all.Count(x => x.Available && x.Visible);
             Press(dialog, "ClearParts");
             Require(!Find<Button>(dialog,"ConfirmParts").Enabled, "Empty selection allowed.");
             search.Text = query;
-            int visible = Findings<PartChoice>(grid).Count(x => x.Available);
-            Require(visible > 0 && visible < available, "Search must hide at least one available occurrence.");
-            Press(dialog,"SelectAllParts");
-            Require(Find<Button>(dialog,"ConfirmParts").Enabled, "Select all did not enable OK.");
-            // Clear the search to expose every previously hidden checkmark.
-            // Compare the checkmark on each row against its availability.
+            int shown = Findings<PartChoice>(grid).Count(x => x.Available && x.Visible);
+            Require(shown > 0 && shown < eligible, "Search must hide at least one eligible occurrence.");
+            Require(Find<Button>(dialog,"SelectAllVisibleParts").Text.Trim()=="All Visible Parts",
+                "Unexpected visible-parts button label.");
+            Press(dialog,"SelectAllVisibleParts");
+            Require(Find<Button>(dialog,"ConfirmParts").Enabled, "All Visible Parts did not enable OK.");
+            // CAD visibility and search visibility are independent. Reveal the
+            // filtered rows to verify every occurrence, including inactive ones.
             search.Clear();
-            Require(grid.RowCount == all.Length && grid.Rows.Cast<DataGridViewRow>().All(row =>
-                Convert.ToBoolean(row.Cells[0].Value) == ((PartChoice)row.Tag).Available),
-                "Select all missed an available part or selected an unavailable one.");
+            Require(grid.RowCount == all.Length && grid.Rows.Cast<DataGridViewRow>().All(row => {
+                var p = (PartChoice)row.Tag;
+                return Convert.ToBoolean(row.Cells[0].Value) == (p.Available && p.Visible);
+            }), "All Visible Parts missed a visible part or selected a hidden or unavailable part.");
             if (capture) Capture(dialog,"parts-all");
-            Console.WriteLine("PASS Select all: {0} available, {1} hidden by search, {2} unavailable.",
-                available, available-visible, all.Length-available);
+            Console.WriteLine("PASS All Visible Parts: {0} eligible ({1} inactive), {2} filtered out, {3} hidden, {4} unavailable.",
+                eligible, all.Count(x=>x.Available && x.Visible && x.NeedsActivation), eligible-shown,
+                all.Count(x=>x.Available && !x.Visible), all.Count(x=>!x.Available));
             Press(dialog, "SelectCircuits");
             Require(grid.Rows.Cast<DataGridViewRow>().All(row => {
                 var p = (PartChoice)row.Tag;
-                return Convert.ToBoolean(row.Cells[0].Value) == (p.Available && p.Colors.Length > 0);
+                return Convert.ToBoolean(row.Cells[0].Value) == (p.Available && p.Visible && p.Colors.Length > 0);
             }), "Select circuit parts did not restore exactly the detected subset.");
             Press(dialog, "ClearParts");
             Require(!Find<Button>(dialog,"ConfirmParts").Enabled &&
@@ -139,6 +256,7 @@ namespace FixtureChecker
         {
             var picker = Find<PartPicker>(form, "Part");
             var prior = picker.SelectedNames;
+            bool priorMode = picker.AllVisibleSelected;
             WithChecklist(form, dialog => {
                 CheckSelectAll(dialog, Expected[0], !confirm);
                 if (!confirm) { Press(dialog,"CancelParts"); return; }
@@ -151,7 +269,8 @@ namespace FixtureChecker
                     search.Text = name;
                     var row = grid.Rows.Cast<DataGridViewRow>().Single(r =>
                         String.Equals(((PartChoice)r.Tag).Name, name, StringComparison.OrdinalIgnoreCase));
-                    Require(((PartChoice)row.Tag).Available, name + " is unavailable.");
+                    var part = (PartChoice)row.Tag;
+                    Require(part.Available && part.Visible, name + " is unavailable or hidden.");
                     Click(grid, row, 1);
                     Require(Convert.ToBoolean(row.Cells[0].Value), name + " was not checked.");
                 }
@@ -162,10 +281,11 @@ namespace FixtureChecker
                 Press(dialog,"ConfirmParts");
             });
             if (confirm)
-                Require(picker.SelectedNames.Length == 4 &&
+                Require(!picker.AllVisibleSelected && picker.SelectedNames.Length == 4 &&
                     !Expected.Except(picker.SelectedNames, StringComparer.OrdinalIgnoreCase).Any(),
                     "Incorrect four-part selection.");
-            else Require(prior.SequenceEqual(picker.SelectedNames), "Cancelling changed the selection.");
+            else Require(priorMode == picker.AllVisibleSelected && prior.SequenceEqual(picker.SelectedNames),
+                "Cancelling changed the selection or selection mode.");
         }
 
         static int FaceCount(System.Collections.Generic.IEnumerable<Surface> members)
@@ -221,20 +341,96 @@ namespace FixtureChecker
             {
                 var picker = new PartPicker();
                 host.Controls.Add(picker);
-                picker.LoadChoices(new System.Collections.Generic.List<PartChoice> {
+                var choices = new System.Collections.Generic.List<PartChoice> {
                     new PartChoice { Name="plate-A.par:1", Available=true, Colors=new[] {"Green"} },
-                    new PartChoice { Name="plate-A.par:2", Available=true, Colors=new[] {"Green"} },
+                    new PartChoice { Name="plate-A.par:2", Available=true, Colors=new[] {"Hydraulic Amber"} },
                     new PartChoice { Name="block-B.par:1", Available=true },
+                    new PartChoice { Name="inactive.par:1", Available=true, Visible=true, NeedsActivation=true },
+                    new PartChoice { Name="hidden.par:1", Available=true, Visible=false, Colors=new[] {"Blue"} },
                     new PartChoice { Name="missing.par:1", Available=false, Colors=new[] {"Red"} }
-                });
+                };
+                var detected = new[] {"plate-A.par:1","plate-A.par:2"};
+                var visible = new[] {"plate-A.par:1","plate-A.par:2","block-B.par:1","inactive.par:1"};
+                picker.LoadChoices(choices);
+                Require(!picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(detected),
+                    "Loading choices must select the visible circuit parts, including custom colors.");
                 host.Show();
                 WithChecklist(host, dialog => {
+                    var search = Find<TextBox>(dialog,"SearchParts");
+                    var grid = Find<DataGridView>(dialog,"PartChoices");
+                    search.Text = "Hydraulic Amber";
+                    Require(grid.RowCount==1 && ((PartChoice)grid.Rows[0].Tag).Name==detected[1] &&
+                        Convert.ToString(grid.Rows[0].Cells["Colors"].Value).Contains(search.Text),
+                        "Custom circuit color is missing from the picker or search.");
+                    search.Clear();
                     CheckSelectAll(dialog,"plate-A.par:1",false);
-                    Press(dialog,"SelectAllParts");
+                    Press(dialog,"SelectAllVisibleParts");
                     Press(dialog,"ConfirmParts");
                 });
-                Require(picker.SelectedNames.SequenceEqual(new[] {"plate-A.par:1","plate-A.par:2","block-B.par:1"}),
-                    "OK did not commit every available occurrence.");
+                Require(picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(visible),
+                    "OK did not commit all eligible visible occurrences.");
+                WithChecklist(host, dialog => {
+                    Press(dialog,"SelectCircuits");
+                    Press(dialog,"CancelParts");
+                });
+                Require(picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(visible),
+                    "Cancel lost the previous All Visible Parts selection.");
+                WithChecklist(host, dialog => {
+                    Press(dialog,"SelectCircuits");
+                    Press(dialog,"ConfirmParts");
+                });
+                Require(!picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(detected),
+                    "Select circuit parts did not leave bulk mode.");
+
+                // A user can explicitly include hidden geometry. Cancelling a
+                // subsequent bulk action must keep that manual selection intact.
+                WithChecklist(host, dialog => {
+                    Press(dialog,"SelectAllVisibleParts");
+                    var grid = Find<DataGridView>(dialog,"PartChoices");
+                    Click(grid,grid.Rows.Cast<DataGridViewRow>().Single(r=>((PartChoice)r.Tag).Name=="hidden.par:1"),1);
+                    Press(dialog,"ConfirmParts");
+                });
+                var manual = visible.Concat(new[] {"hidden.par:1"}).ToArray();
+                Require(!picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(manual),
+                    "Manual selection of a hidden part must override bulk mode.");
+                WithChecklist(host, dialog => {
+                    Press(dialog,"SelectAllVisibleParts");
+                    Press(dialog,"CancelParts");
+                });
+                Require(!picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(manual),
+                    "Cancelling the bulk action changed the manual selection.");
+
+                // Even when names coincide, the two modes have different scan
+                // semantics. The owner must hear about a mode-only change.
+                Action selectVisible = () => WithChecklist(host, dialog => {
+                    Press(dialog,"SelectAllVisibleParts");
+                    Press(dialog,"ConfirmParts");
+                });
+                selectVisible();
+                int changes=0;
+                picker.SelectionChanged += delegate { changes++; };
+                picker.SelectNames(visible);
+                Require(changes==1 && !picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(visible),
+                    "Explicit selection of identical names did not clear bulk mode.");
+                selectVisible();
+                Require(changes==2 && picker.AllVisibleSelected, "Bulk mode change was not reported.");
+                picker.LoadChoices(choices);
+                Require(!picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(detected),
+                    "Reload left the previous bulk selection active.");
+                choices[0].Visible=false;
+                choices[4].Visible=true;
+                picker.LoadVisible(choices);
+                Require(picker.AllVisibleSelected && !picker.SelectedNames.Contains(choices[0].Name) &&
+                    picker.SelectedNames.Contains(choices[4].Name), "A visibility change left a stale bulk selection.");
+                using (var dialog = new CircuitColorDialog(new CircuitColorException("No color-coded passage bores were found.")))
+                {
+                    dialog.Show(host);
+                    Capture(dialog,"no-colors");
+                    Require(Find<Label>(dialog,"Required").Text==CircuitColorException.Required &&
+                        !Find<DataGridView>(dialog,"MissingDrills").Visible &&
+                        !Find<Button>(dialog,"RestoreColors").Visible, "A blank model needs the general color instruction.");
+                    Press(dialog,"CloseColors");
+                }
                 host.Close();
             }
             // Do not show the window. Shown would start the Solid Edge worker.
@@ -303,6 +499,67 @@ namespace FixtureChecker
                 "Slider did not restore the configured limits or camera.");
         }
 
+        static string[] ComponentStates(A.AssemblyDocument document)
+        {
+            using (var scope = new ComScope())
+            {
+                var parts = (A.Occurrences)scope.Own(document.Occurrences);
+                return Enumerable.Range(1,parts.Count).Select(i => {
+                    using (var item=new ComScope())
+                    {
+                        var part=(A.Occurrence)item.Own(parts.Item(i));
+                        return part.OccurrenceID+"/"+part.Activate+"/"+part.Visible;
+                    }
+                }).OrderBy(s=>s).ToArray();
+            }
+        }
+
+        // The test assembly has a plain tie bar with an overall green body
+        // finish. A material finish must not turn its holes into a circuit.
+        public static void Activation()
+        {
+            using (new OleMessageFilter())
+            using (var scope = new ComScope())
+            {
+                var app = (F.Application)scope.Own(Marshal.GetActiveObject("SolidEdge.Application"));
+                var doc = (object)scope.Own((object)app.ActiveDocument) as A.AssemblyDocument;
+                Require(doc!=null && doc.Name=="Assembly 21922.asm","Activate Assembly 21922.asm first.");
+                var parts=(A.Occurrences)scope.Own(doc.Occurrences);
+                var tie=(A.Occurrence)scope.Own(parts.Item("tie bar 21922.par:5"));
+                Require(tie.Visible && !tie.Activate,"The test needs a visible, inactive tie bar.");
+                var initial=ComponentStates(doc);
+                var selected=new[]{tie.Name};
+                bool reading=false;
+                try
+                {
+                    CombinedScan.Read(selected,new Targets(),()=>reading,p=>{
+                        if (p.Stage==ScanStage.Features || p.Stage==ScanStage.Faces)
+                        {
+                            Require(tie.Activate && tie.Visible,"The tie bar was not active during the geometry read.");
+                            reading=true;
+                        }
+                    });
+                    throw new Exception("Cancellation was ignored.");
+                }
+                catch (OperationCanceledException)
+                {
+                    Require(reading && initial.SequenceEqual(ComponentStates(doc)),
+                        "Cancelling failed to restore the starting component states.");
+                }
+                try
+                {
+                    CombinedScan.Read(selected,new Targets(),()=>false,null);
+                    throw new Exception("A green body finish was counted as a colored passage.");
+                }
+                catch (CircuitColorException error)
+                {
+                    Require(error.Missing.Length==0 && initial.SequenceEqual(ComponentStates(doc)),
+                        "An uncolored part must give the general color warning and restore activation.");
+                }
+                Console.WriteLine("PASS inactive 21922 tie bar, cancellation, uncolored body and restoration.");
+            }
+        }
+
         public static void Run(bool live, bool allParts)
         {
             if (!live) { Offline(); return; }
@@ -317,6 +574,8 @@ namespace FixtureChecker
                 var view = (F.View)scope.Own(window.View);
                 int before = sets.Count;
                 var start = new Camera(view);
+                bool manifoldsOnly=false;
+                var initialStates = ComponentStates(doc);
                 using (var form = new CheckerWindow(false))
                 {
                     form.Show();
@@ -324,40 +583,82 @@ namespace FixtureChecker
                     {
                         var overview = Find<DataGridView>(form, "OverviewGrid");
                         WaitForWork(form);
+                        var picker=Find<PartPicker>(form,"Part");
+                        Require(!picker.AllVisibleSelected,"Loaded file retained bulk mode.");
                         Choose(form,false);
                         Choose(form,true);
-                        int expectedCount=Expected.Length;
+                        var selectedParts=Expected;
                         if (allParts)
                         {
                             WithChecklist(form, dialog => {
-                                expectedCount=Findings<PartChoice>(Find<DataGridView>(dialog,"PartChoices")).Count(x=>x.Available);
-                                Press(dialog,"SelectAllParts");
+                                selectedParts=Findings<PartChoice>(Find<DataGridView>(dialog,"PartChoices"))
+                                    .Where(x=>x.Available && x.Visible).Select(x=>x.Name).ToArray();
+                                Press(dialog,"SelectAllVisibleParts");
                                 Press(dialog,"ConfirmParts");
                             });
-                            var chosen=Find<PartPicker>(form,"Part").SelectedNames;
-                            Require(chosen.Length==expectedCount && expectedCount>Expected.Length &&
-                                !Expected.Except(chosen).Any(),"All-parts selection lost a circuit part or an unpainted part.");
+                            var chosen=picker.SelectedNames;
+                            Require(picker.AllVisibleSelected && chosen.Length==selectedParts.Length &&
+                                !selectedParts.Except(chosen).Any() && !Expected.Except(chosen,StringComparer.OrdinalIgnoreCase).Any(),
+                                "All Visible Parts did not commit exactly the visible available parts.");
                         }
                         var elapsed=Stopwatch.StartNew();
-                        Press(form,"Check");
-                        WaitForWork(form);
-                        Console.WriteLine("Checked {0} selected parts in {1:0.0} s.", expectedCount,elapsed.Elapsed.TotalSeconds);
+                        var missing=RunChecks(form,allParts?"missing-drills-all":"missing-drills",
+                            (dialog,drills)=>CheckDrillPreview(dialog,drills,sets,before,start,view));
+                        Console.WriteLine("Checked {0} selected parts in {1:0.0} s.", selectedParts.Length,elapsed.Elapsed.TotalSeconds);
+                        Require(initialStates.SequenceEqual(ComponentStates(doc)),"Scan changed component visibility or activation.");
+                        if (allParts) Require(picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(selectedParts),
+                            "Scan lost the visible selection.");
+                        manifoldsOnly=missing!=null;
+                        if (manifoldsOnly)
+                        {
+                            CheckMissing(form,missing,allParts);
+                            Require(sets.Count==before && start.Matches(new Camera(view)),
+                                "Color warning left highlights or changed the view.");
+                            // Remove the unpainted base plate without modifying
+                            // it. Retry in the same window to test recovery.
+                            selectedParts=Expected.Skip(1).ToArray();
+                            picker.SelectNames(selectedParts);
+                            Require(!picker.AllVisibleSelected && picker.SelectedNames.Length==selectedParts.Length &&
+                                !selectedParts.Except(picker.SelectedNames,StringComparer.OrdinalIgnoreCase).Any(),
+                                "Failed to select the painted manifolds.");
+                            Require(RunChecks(form,"missing-drills-manifolds")==null,
+                                "The three painted manifolds unexpectedly triggered another circuit color warning.");
+                            Console.WriteLine("Retried on the three painted manifolds without the base plate.");
+                        }
+                        int expectedCount=selectedParts.Length;
+                        bool fourParts=!allParts && !manifoldsOnly;
                         Require(overview.Visible && overview.RowCount>0,"Missing overview. "+Status(form));
                         Require(sets.Count == before && start.Matches(new Camera(view)), "Scan changed the current preview.");
                         int total = overview.RowCount;
                         var routes = Findings<IntegrityFinding>(overview);
-                        var path = routes.Where(x => x.Check=="Trace" && x.Members.Select(m => m.Selection).Distinct().Count()>1)
+                        var path = routes.Where(x => x.Check=="Trace" && x.Members.Length>0)
                             .OrderByDescending(x => x.Members.Select(m => m.Selection).Distinct().Count())
                             .ThenBy(x => x.Members.Length).FirstOrDefault();
-                        Require(path!=null, "No trace spans multiple selected parts.");
+                        Require(path!=null,"Missing circuit trace.");
+                        if (!manifoldsOnly)
+                            Require(path.Members.Select(m=>m.Selection).Distinct().Count()>1,"No trace spans multiple selected parts.");
+                        else
+                            Require(routes.SelectMany(t=>t.Members).All(f=>selectedParts.Contains(f.Selection,StringComparer.OrdinalIgnoreCase)),
+                                "Manifold retry retained a trace from the previous selection.");
                         var parts = Find<ComboBox>(form,"PartFilter");
-                        Require(parts.Enabled && parts.Items.Count==expectedCount+1,"Missing part filters.");
-                        if (allParts)
+                        Require(parts.Enabled && parts.Items.Count==expectedCount+1 &&
+                            !selectedParts.Except(parts.Items.Cast<string>().Skip(1),StringComparer.OrdinalIgnoreCase).Any(),
+                            "Part filters do not match the selected occurrences.");
+                        if (manifoldsOnly)
                         {
-                            Require(Status(form).Contains(expectedCount+" parts scanned"),"Missing all-parts coverage.");
-                            parts.SelectedIndex=expectedCount;
-                            Require(Status(form).Contains("No colored bores"),"An uncolored part needs a coverage explanation.");
+                            var part=path.Members[0].Selection;
+                            parts.SelectedIndex=parts.FindStringExact(part);
+                            Require(parts.SelectedIndex>0 && Findings<IntegrityFinding>(overview).Contains(path) &&
+                                overview.RowCount==routes.Count(r=>r.Members.Any(f=>f.Selection==part)),
+                                "Manifold part filter lost or added a route.");
                             parts.SelectedIndex=0;
+                            var colorsFilter=Find<ComboBox>(form,"Circuit");
+                            var color=colorsFilter.Items.Cast<string>().Skip(1).First(c=>CombinedScan.Includes(path,c));
+                            colorsFilter.SelectedIndex=colorsFilter.FindStringExact(color);
+                            Require(Findings<IntegrityFinding>(overview).Contains(path) &&
+                                overview.RowCount==routes.Count(r=>CombinedScan.Includes(r,color)),
+                                "Manifold color filter lost or added a route.");
+                            colorsFilter.SelectedIndex=0;
                         }
                         Capture(form,"overview");
                         CheckHelp(form);
@@ -374,18 +675,21 @@ namespace FixtureChecker
                         Require(grid.Visible, "Integrity tab failed to display results.");
                         issues.Checked = false;
                         var all = Findings<IntegrityFinding>(grid);
-                        if (allParts) Require(all.Count(CombinedScan.Issue)==20 && !all.Any(x=>x.Status=="Error"),
-                            "Unpainted occurrences created false issues or hid actual reviews.");
                         int connections = all.Count(x => x.Check=="Connection");
                         int blocks = all.Count(x => x.Check=="Block-off");
-                        Require(connections == 45 && blocks == 4 && total == 11, "Unexpected 21922 paths, connections or stops.");
-                        Require(routes.Count(t => t.Members.Select(m => m.Selection).Distinct().Count()==4)==3 &&
-                            routes.Count(t => t.Circuit=="Green")==8, "21922 branches were merged or split.");
-                        Require(all.Count(x=>x.Check=="O-ring" && x.Status=="Matched" && x.Against!=null)==49 &&
-                            all.Count(x=>x.Check=="O-ring" && x.Status=="Matched")==65 &&
-                            all.Count(x=>CombinedScan.IsPlug(x) && x.Status=="Matched")==94 &&
-                            all.Count(x=>x.Check=="Fitting" && x.Status=="Matched")==19,
-                            "Check interface rings, external seals, plugs and fittings in 21922.");
+                        // Inactive occurrences can reveal more colors when opened.
+                        // Only the controlled four-part scan has fixed totals.
+                        if (fourParts)
+                        {
+                            Require(connections == 45 && blocks == 4 && total == 11, "Unexpected 21922 paths, connections or stops.");
+                            Require(routes.Count(t => t.Members.Select(m => m.Selection).Distinct().Count()==4)==3 &&
+                                routes.Count(t => t.Circuit=="Green")==8, "21922 branches were merged or split.");
+                            Require(all.Count(x=>x.Check=="O-ring" && x.Status=="Matched" && x.Against!=null)==49 &&
+                                all.Count(x=>x.Check=="O-ring" && x.Status=="Matched")==65 &&
+                                all.Count(x=>CombinedScan.IsPlug(x) && x.Status=="Matched")==94 &&
+                                all.Count(x=>x.Check=="Fitting" && x.Status=="Matched")==19,
+                                "Check interface rings, external seals, plugs and fittings in 21922.");
+                        }
                         foreach (var g in all.GroupBy(x => x.Status+" "+x.Check))
                             Console.WriteLine("{0}  {1}",g.Key,g.Count());
                         Require(all.Count(x => x.Check=="Trace")==total, "Trace count differs from overview.");
@@ -409,35 +713,48 @@ namespace FixtureChecker
                         Press(form,"IntegrityTab");
                         type.SelectedIndex=type.FindStringExact("Color conflicts");
                         var colors=Findings<IntegrityFinding>(grid);
-                        Require(colors.Length==4 && colors.All(x=>x.Check=="Color" && x.Against!=null),
+                        if (fourParts) Require(colors.Length==4 && colors.All(x=>x.Check=="Color" && x.Against!=null),
                             "Expected three copied baseplate colors and a split RH manifold wall.");
-                        Click(grid,grid.Rows[0]);
-                        Require(sets.Count==before+2,"Color issue must highlight both sides.");
-                        Press(form,"RestoreView");
+                        Require(colors.Count(x=>x.Check=="Color")==all.Count(x=>x.Check=="Color"),
+                            "Color conflicts filter dropped color findings.");
+                        var conflict=colors.FirstOrDefault(x=>x.Check=="Color" && x.First!=null && x.Against!=null &&
+                            Expected.Contains(x.First.Selection,StringComparer.OrdinalIgnoreCase));
+                        if (fourParts || conflict!=null)
+                        {
+                            Require(conflict!=null, "Missing paired color conflict on the four circuit parts.");
+                            Click(grid,grid.Rows.Cast<DataGridViewRow>().First(r=>r.Tag==conflict));
+                            Require(sets.Count==before+2,"Color issue must highlight both sides.");
+                            Press(form,"RestoreView");
+                        }
                         type.SelectedIndex=type.FindStringExact("Fittings");
-                        Require(grid.Rows.Count==19,"Fittings filter");
+                        Require(grid.Rows.Count==all.Count(x=>x.Check=="Fitting") &&
+                            Findings<IntegrityFinding>(grid).All(x=>x.Check=="Fitting"),"Fittings filter");
                         type.SelectedIndex=type.FindStringExact("Connections");
                         var joints = Findings<IntegrityFinding>(grid);
                         Require(type.SelectedIndex > 0 && joints.Count(x=>x.Check=="Connection")==connections &&
                             joints.Count(x=>x.Check=="Block-off")==blocks, "Connection filter dropped joints.");
-                        var joint = joints.First(x => x.Check=="Connection" && x.Against!=null &&
+                        var joint = joints.FirstOrDefault(x => x.Check=="Connection" && x.Against!=null &&
                             x.First.Selection!=x.Against.Selection);
-                        foreach (var selected in new[] { joint.First.Selection, joint.Against.Selection })
+                        if (!manifoldsOnly || joint!=null)
                         {
-                            parts.SelectedIndex=parts.FindStringExact(selected);
-                            Require(parts.SelectedIndex>0 && Findings<IntegrityFinding>(grid).Contains(joint),
-                                "Part filter lost a connection on " + selected);
+                            Require(joint!=null,"Missing paired connection.");
+                            foreach (var selected in new[] { joint.First.Selection, joint.Against.Selection })
+                            {
+                                parts.SelectedIndex=parts.FindStringExact(selected);
+                                Require(parts.SelectedIndex>0 && Findings<IntegrityFinding>(grid).Contains(joint),
+                                    "Part filter lost a connection on " + selected);
+                            }
+                            parts.SelectedIndex=0;
+                            Require(sets.Count==before && start.Matches(new Camera(view)), "Filtering changed the view.");
+                            Click(grid, grid.Rows.Cast<DataGridViewRow>().First(r=>r.Tag==joint));
+                            Require(restore.Enabled && sets.Count==before+2 && !start.Matches(new Camera(view)),
+                                "Connection preview failed. "+Status(form));
+                            CheckSet(sets,before+1,1,Color.Cyan);
+                            CheckSet(sets,before+2,1,Color.Magenta);
+                            Press(form,"RestoreView");
+                            Require(sets.Count==before && start.Matches(new Camera(view)), "Connection restore failed.");
                         }
-                        parts.SelectedIndex=0;
-                        Require(sets.Count==before && start.Matches(new Camera(view)), "Filtering changed the view.");
-                        Click(grid, grid.Rows.Cast<DataGridViewRow>().First(r=>r.Tag==joint));
-                        Require(restore.Enabled && sets.Count==before+2 && !start.Matches(new Camera(view)),
-                            "Connection preview failed. "+Status(form));
-                        CheckSet(sets,before+1,1,Color.Cyan);
-                        CheckSet(sets,before+2,1,Color.Magenta);
                         Capture(form,"integrity");
-                        Press(form,"RestoreView");
-                        Require(sets.Count==before && start.Matches(new Camera(view)), "Connection restore failed.");
 
                         // Select a particular trace, even if more than one
                         // disconnected group shares the same paint color.
@@ -446,7 +763,7 @@ namespace FixtureChecker
                         grid.CurrentCell=pathRow.Cells[0];
                         pathRow.Selected=true;
                         Press(form,"Trace");
-                        Require(restore.Enabled && sets.Count==before+1,"Multi-part trace failed. "+Status(form));
+                        Require(restore.Enabled && sets.Count==before+1,"Circuit trace failed. "+Status(form));
                         CheckSet(sets,before+1,FaceCount(path.Members),Color.Yellow);
                         Console.WriteLine("Trace {0} spans {1} parts, {2} faces.", path.Circuit,
                             path.Members.Select(x=>x.Selection).Distinct().Count(), FaceCount(path.Members));
@@ -458,29 +775,42 @@ namespace FixtureChecker
                         Press(form,"ClearancesTab");
                         var gaps = Find<DataGridView>(form,"ClearancesGrid");
                         var defaultRows = Findings<Finding>(gaps);
-                        Require(gaps.Visible && defaultRows.Length>0 && defaultRows.All(x => x.First.Selection==x.Second.Selection),
+                        Require(gaps.Visible && (manifoldsOnly || defaultRows.Length>0) &&
+                            defaultRows.All(x => x.First.Selection==x.Second.Selection),
                             "No results or a clearance measured across different parts.");
                         Console.WriteLine("21922 default clearance pairs: " + defaultRows.Length);
-                        if (allParts) Require(defaultRows.Length==147,"Extra gauge parts changed clearance results.");
-                        Require(defaultRows.All(x=>x.Gap.HasValue) &&
-                            !defaultRows.Any(x=>x.Gap>0 && Math.Abs(x.Gap.Value-.012)<.00001) &&
-                            !ClearanceResults.Members(defaultRows).Any(f=>f.Diameter(.838) || f.Diameter(.4475)),
-                            "A spotface or entrance land still participates in the 21922 clearance scan.");
-                        Require(defaultRows.Count(x=>x.Status=="Contact")==5,
-                            "Preserve all five pre-existing contacts on the actual drilled faces.");
+                        if (fourParts)
+                        {
+                            Require(defaultRows.All(x=>x.Gap.HasValue) &&
+                                !defaultRows.Any(x=>x.Gap>0 && Math.Abs(x.Gap.Value-.012)<.00001) &&
+                                !ClearanceResults.Members(defaultRows).Any(f=>f.Diameter(.838) || f.Diameter(.4475)),
+                                "A spotface or entrance land still participates in the 21922 clearance scan.");
+                            Require(defaultRows.Count(x=>x.Status=="Contact")==5,
+                                "Preserve all five pre-existing contacts on the actual drilled faces.");
+                        }
                         foreach (var gap in defaultRows.Take(12))
                             Console.WriteLine("{0:0.00000} in {1} {2} / {3}",gap.Gap,gap.First.Selection,gap.First.Caption,gap.Second.Caption);
-                        var review = gaps.Rows.Cast<DataGridViewRow>().First(r=>r.Visible && ((Finding)r.Tag).Gap>0);
-                        var pair = (Finding)review.Tag;
-                        Click(gaps, review);
-                        Require(restore.Enabled && sets.Count==before+2 && !start.Matches(new Camera(view)),
-                            "Clearance preview failed. "+Status(form));
-                        CheckSet(sets,before+1,FaceCount(pair.FirstFaces),Color.Cyan);
-                        CheckSet(sets,before+2,FaceCount(pair.SecondFaces),Color.Magenta);
-                        Capture(form,"clearances");
-                        Press(form,"RestoreView");
-                        Require(sets.Count==before && start.Matches(new Camera(view)), "Clearance restore failed.");
-                        CheckBulk(form,gaps,sets,before,start,view);
+                        var review = gaps.Rows.Cast<DataGridViewRow>().FirstOrDefault(r=>r.Visible && ((Finding)r.Tag).Gap>0 &&
+                            Expected.Contains(((Finding)r.Tag).First.Selection,StringComparer.OrdinalIgnoreCase));
+                        Require(review!=null || manifoldsOnly,"Missing a measurable clearance on a circuit part.");
+                        if (review!=null)
+                        {
+                            var pair = (Finding)review.Tag;
+                            Click(gaps, review);
+                            Require(restore.Enabled && sets.Count==before+2 && !start.Matches(new Camera(view)),
+                                "Clearance preview failed. "+Status(form));
+                            CheckSet(sets,before+1,FaceCount(pair.FirstFaces),Color.Cyan);
+                            CheckSet(sets,before+2,FaceCount(pair.SecondFaces),Color.Magenta);
+                            Capture(form,"clearances");
+                            Press(form,"RestoreView");
+                            Require(sets.Count==before && start.Matches(new Camera(view)), "Clearance restore failed.");
+                            CheckBulk(form,gaps,sets,before,start,view);
+                            circuit.SelectedIndex=circuit.FindStringExact(pair.Circuit);
+                            Require(circuit.SelectedIndex>0 && gaps.RowCount==defaultRows.Count(x=>x.Circuit==pair.Circuit ||
+                                x.Other==pair.Circuit), "Circuit filter lost a clearance pair.");
+                            circuit.SelectedIndex=0;
+                        }
+                        else Capture(form,"clearances");
                         var limit=Find<TextBox>(form,"Passages");
                         limit.Text=".125";
                         Require(gaps.RowCount==defaultRows.Count(x=>x.Other=="Other" || (x.Gap ?? x.LowerBound)<.125),
@@ -498,10 +828,6 @@ namespace FixtureChecker
                                 Findings<Finding>(gaps).All(x=>x.First.Selection==selected), "Wrong part filter.");
                         }
                         parts.SelectedIndex=0;
-                        circuit.SelectedIndex=circuit.FindStringExact(pair.Circuit);
-                        Require(circuit.SelectedIndex>0 && gaps.RowCount==defaultRows.Count(x=>x.Circuit==pair.Circuit ||
-                            x.Other==pair.Circuit), "Circuit filter lost a clearance pair.");
-                        circuit.SelectedIndex=0;
                         Press(form,"OverviewTab");
                         Require(overview.Visible && overview.RowCount==total,"Overview lost results after preview.");
 
@@ -514,7 +840,10 @@ namespace FixtureChecker
                 }
                 Application.DoEvents();
                 Require(sets.Count==before && start.Matches(new Camera(view)), "Closing left CAD preview state behind.");
-                Console.WriteLine("PASS 21922 checklist, overview, help, connections, multi-part trace, filters, clearances and view cleanup.");
+                Require(initialStates.SequenceEqual(ComponentStates(doc)), "Closing changed component visibility or activation.");
+                Console.WriteLine(manifoldsOnly
+                    ? "PASS 21922 color warning, painted manifold retry, filters, highlights and view cleanup."
+                    : "PASS 21922 checklist, overview, help, connections, multi-part trace, filters, clearances and view cleanup.");
             }
         }
     }

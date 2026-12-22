@@ -194,8 +194,6 @@ namespace FixtureChecker
             if (snapshot==null) Notice("info",parts.SelectedNames.Length==0?"Load an active part or assembly":"Ready to run both checks",
                 "Use the part list to review the selection. Both clearance limits start at .250 in on the Clearances tab.");
             else if(guideOpen) Notice("info","Quick guide","Click Back to return to your results. Filter by part or circuit to narrow both checks.");
-            else if (snapshot.Uncolored.Count==snapshot.Locations.Count)
-                Notice("review","No colored passages found","Choose a part with a colored bore to start tracing and measuring clearances.");
             else if (PartFilter!=null && snapshot.Uncolored.Contains(PartFilter))
                 Notice("info","No colored bores in this part","Included in the assembly check. Local clearances require a colored passage.");
             else if(current==Page.Clearances)

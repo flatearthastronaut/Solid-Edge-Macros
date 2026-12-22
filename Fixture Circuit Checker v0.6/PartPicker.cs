@@ -28,6 +28,9 @@ namespace FixtureChecker
 
         public event EventHandler SelectionChanged;
         public string[] SelectedNames { get { return (string[])selected.Clone(); } }
+        // Choosing all visible occurrences is a scan policy, not a comparison
+        // of counts. A manual selection can produce the same list today.
+        public bool AllVisibleSelected { get; private set; }
 
         public PartPicker()
         {
@@ -50,12 +53,24 @@ namespace FixtureChecker
 
         public void LoadChoices(List<PartChoice> items)
         {
+            LoadChoices(items,false);
+        }
+
+        public void LoadVisible(List<PartChoice> items)
+        {
+            // Publish the new occurrence snapshot and visible selection in one
+            // step. A temporary default selection would discard scan results.
+            LoadChoices(items,true);
+        }
+
+        void LoadChoices(List<PartChoice> items,bool allVisible)
+        {
             choices=(items ?? new List<PartChoice>()).Where(p => p!=null && !String.IsNullOrWhiteSpace(p.Name))
                 .GroupBy(p => p.Name,Names).Select(group => group.First()).ToArray();
-            var available=choices.Where(p => p.Available).ToArray();
-            var defaults=new HashSet<string>(available.Where(Detected).Select(p => p.Name),Names);
+            var available=choices.Where(p => p.Available && p.Visible).ToArray();
+            var defaults=new HashSet<string>(available.Where(p=>allVisible || Detected(p)).Select(p => p.Name),Names);
             if (defaults.Count==0 && available.Length>0) defaults.Add(available[0].Name);
-            SetSelection(defaults,false);
+            SetSelection(defaults,false,allVisible);
         }
 
         public void SelectNames(params string[] names)
@@ -63,30 +78,34 @@ namespace FixtureChecker
             SetSelection(new HashSet<string>(names ?? new string[0],Names),true);
         }
 
-        void SetSelection(HashSet<string> wanted,bool notify)
+        void SetSelection(HashSet<string> wanted,bool notify,bool allVisible=false)
         {
             // Keep occurrence order stable across searches and edits. Unavailable
             // components cannot be selected even by a programmatic request.
             var picked=choices.Where(p => p.Available && wanted.Contains(p.Name)).ToArray();
             var next=picked.Select(p => p.Name).ToArray();
-            bool changed=!next.SequenceEqual(selected,Names);
+            bool changed=AllVisibleSelected!=allVisible || (notify && !next.SequenceEqual(selected,Names));
+            AllVisibleSelected=allVisible;
             selected=next;
             dots=picked.Where(Detected).SelectMany(p => p.Colors).Distinct(Names).Take(5).ToArray();
+            int activation=picked.Count(p=>p.NeedsActivation);
+            int hidden=picked.Count(p=>!p.Visible);
             string summary=choices.Length==0 ? "Load an active file to choose parts" :
-                selected.Length==0 ? "No parts selected" : selected.Length==1 ? selected[0] :
-                selected.Length==choices.Count(p => p.Available) ? "All "+selected.Length+" available parts selected" :
-                selected.Length+" parts selected   /   "+selected[0]+"  + "+(selected.Length-1)+" more";
+                selected.Length==0 ? "No parts selected" : allVisible ? "All Visible Parts   /   "+selected.Length+" selected" :
+                selected.Length==1 ? selected[0] : selected.Length+" parts selected";
+            if (hidden>0) summary+="   /   "+hidden+" hidden";
+            if (activation>0) summary+="   /   "+activation+" to activate";
             Text=summary;
             open.Text="  "+summary;
             open.AccessibleName="Choose parts. "+summary;
             open.Enabled=choices.Length>0;
             open.Image=Glyph(selected.Length>1 ? "assembly" : "part",Teal);
             open.Padding=new Padding(8,0,34+16*dots.Length,0);
-            tips.SetToolTip(open,"Choose one or more parts for both checks. Press F4 to open the list."+
+            tips.SetToolTip(open,"Choose parts with F4. Run checks activates selected inactive parts as needed."+
                 (selected.Length>0 ? Environment.NewLine+String.Join(Environment.NewLine,selected.Take(10)) : "")+
                 (selected.Length>10 ? Environment.NewLine+"And "+(selected.Length-10)+" more" : ""));
             open.Invalidate();
-            if (notify && changed && SelectionChanged!=null) SelectionChanged(this,EventArgs.Empty);
+            if (changed && SelectionChanged!=null) SelectionChanged(this,EventArgs.Empty);
         }
 
         Bitmap Glyph(string key,Color color)
@@ -99,17 +118,10 @@ namespace FixtureChecker
 
         static void Dot(Graphics g,string color,int x,int y,int size)
         {
-            Color ink;
-            switch ((color ?? "").ToLowerInvariant())
-            {
-                case "green": ink=Color.FromArgb(22,148,88); break;
-                case "red": ink=Color.FromArgb(216,60,57); break;
-                case "blue": ink=Color.FromArgb(47,102,210); break;
-                case "violet": ink=Color.FromArgb(145,70,191); break;
-                case "cyan": ink=Color.FromArgb(0,171,189); break;
-                default: ink=Muted; break;
-            }
+            Color ink=CircuitPalette.Ink(color);
             using (var brush=new SolidBrush(ink)) g.FillEllipse(brush,x,y-size/2,size,size);
+            // A very pale custom face style can disappear on a white row.
+            if (ink.GetBrightness()>.75f) g.DrawEllipse(Pens.SlateGray,x,y-size/2,size,size);
         }
 
         void PaintSummary(object sender,PaintEventArgs e)
@@ -134,7 +146,7 @@ namespace FixtureChecker
         void Choose()
         {
             using (var dialog=new Checklist(this))
-                if (dialog.ShowDialog(FindForm())==DialogResult.OK) SetSelection(dialog.Pending,true);
+                if (dialog.ShowDialog(FindForm())==DialogResult.OK) SetSelection(dialog.Pending,true,dialog.AllVisible);
         }
 
         protected override void Dispose(bool disposing)
@@ -156,7 +168,7 @@ namespace FixtureChecker
             readonly TextBox search=new TextBox {Name="SearchParts",AccessibleName="Filter parts by name, color or status",
                 Anchor=AnchorStyles.Left|AnchorStyles.Right, Margin=new Padding(3,3,12,3)};
             readonly Label count=new Label {Name="SelectionCount",AutoSize=true,Anchor=AnchorStyles.Left,ForeColor=Teal};
-            readonly int available;
+            readonly int visible;
             readonly DataGridView grid=new DataGridView {Name="PartChoices",AccessibleName="Part checklist",
                 Dock=DockStyle.Fill,BackgroundColor=Color.White,BorderStyle=BorderStyle.None,RowHeadersVisible=false,
                 AllowUserToAddRows=false,AllowUserToDeleteRows=false,AllowUserToResizeRows=false,
@@ -164,18 +176,21 @@ namespace FixtureChecker
                 CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal,GridColor=Line,
                 ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
                 EnableHeadersVisualStyles=false,EditMode=DataGridViewEditMode.EditOnEnter};
-            readonly Button ok,clear;
+            readonly Button ok,clear,all;
             readonly Font heading;
             bool refreshing;
             internal readonly HashSet<string> Pending;
+            internal bool AllVisible;
 
             internal Checklist(PartPicker picker)
             {
                 owner=picker;
                 Pending=new HashSet<string>(picker.selected,Names);
-                // Keep detected parts together at the top, then manual choices.
-                ordered=picker.choices.OrderBy(p => !p.Available ? 2 : Detected(p) ? 0 : 1).ToArray();
-                available=ordered.Count(p => p.Available);
+                AllVisible=picker.AllVisibleSelected;
+                // Visible candidates first, then hidden parts available for
+                // manual selection. Unsupported occurrences stay disabled.
+                ordered=picker.choices.OrderBy(p => !p.Available ? 3 : !p.Visible ? 2 : Detected(p) ? 0 : 1).ToArray();
+                visible=ordered.Count(p => p.Available && p.Visible);
                 Name="PartChecklist";
                 Text="Choose parts";
                 StartPosition=FormStartPosition.CenterParent;
@@ -188,8 +203,8 @@ namespace FixtureChecker
                 heading=new Font(Font.FontFamily,14,FontStyle.Bold);
                 BackColor=Color.White;
                 ForeColor=Ink;
-                ClientSize=new Size(875,525);
-                MinimumSize=new Size(720,380);
+                ClientSize=new Size(935,565);
+                MinimumSize=new Size(815,405);
                 KeyPreview=true;
 
                 var panel=new TableLayoutPanel {Dock=DockStyle.Fill,Padding=new Padding(15,10,15,10),
@@ -199,14 +214,17 @@ namespace FixtureChecker
                     new RowStyle(SizeType.Percent,100) : new RowStyle(SizeType.AutoSize));
                 Controls.Add(panel);
                 panel.Controls.Add(new Label {Text="Choose parts to check",Font=heading,ForeColor=Teal,AutoSize=true},0,0);
-                panel.Controls.Add(new Label {Text="Dots show the first circuit color. Select all parts includes every available top-level part and can take longer on large assemblies.",
+                panel.Controls.Add(new Label {Text="Dots show the first detected circuit color, including custom colors. Run checks activates selected inactive parts as needed."+
+                    Environment.NewLine+"Both selection buttons follow Solid Edge visibility, even during a search. Check a hidden part manually to include it."+
+                    Environment.NewLine+"Color each circuit drill. Counterbores, countersinks and spotfaces can stay uncolored.",
                     AutoSize=true,ForeColor=Muted,Margin=new Padding(3,4,3,8)},0,1);
                 var select=ActionButton("SelectCircuits","Select circuit parts","integrity",
-                    "Select all available parts with circuit colors, including those hidden by the search. This replaces your current selection.");
-                select.Enabled=ordered.Any(p => p.Available && Detected(p));
-                var all=ActionButton("SelectAllParts","Select all parts","assembly",
-                    "Include every available part, even uncolored parts and rows hidden by search. Inactive and unsupported parts stay unchecked.");
-                all.Enabled=available>0;
+                    "Select visible parts with detected circuit colors. Use All Visible Parts to include uncolored candidates and inactive parts with unknown colors.");
+                select.Enabled=ordered.Any(p => p.Available && p.Visible && Detected(p));
+                all=ActionButton("SelectAllVisibleParts","All Visible Parts","assembly",
+                    "Check eligible parts visible in Solid Edge, including uncolored parts and rows outside this search. Only visible connection hardware counts in this mode.");
+                all.Text="All Visible Parts";
+                all.Enabled=visible>0;
                 clear=ActionButton("ClearParts","Clear","reset","Clear every checkmark, including parts hidden by the search.");
                 var filter=new Label {Text="     Search",Image=owner.Glyph("filter",Muted),ImageAlign=ContentAlignment.MiddleLeft,
                     Anchor=AnchorStyles.Left,AutoSize=true,Padding=new Padding(4,3,3,3)};
@@ -224,7 +242,7 @@ namespace FixtureChecker
                 search.TextChanged+=delegate { Populate(); };
                 select.Click+=delegate { SelectAvailable(true); };
                 all.Click+=delegate { SelectAvailable(false); };
-                clear.Click+=delegate { Pending.Clear(); Populate(); };
+                clear.Click+=delegate { AllVisible=false; Pending.Clear(); Populate(); };
                 KeyDown+=delegate(object s,KeyEventArgs e) {
                     if (e.Control && e.KeyCode==Keys.F) { e.SuppressKeyPress=true; search.Focus(); search.SelectAll(); }
                 };
@@ -234,10 +252,11 @@ namespace FixtureChecker
 
             void SelectAvailable(bool circuitsOnly)
             {
-                // Search changes visibility only. Both bulk actions apply
-                // to the complete list, including repeated occurrences.
+                // Search only filters the UI. Apply both bulk actions to
+                // actual visible occurrences across the entire assembly.
+                AllVisible=!circuitsOnly;
                 Pending.Clear();
-                Pending.UnionWith(ordered.Where(p => p.Available && (!circuitsOnly || Detected(p))).Select(p => p.Name));
+                Pending.UnionWith(ordered.Where(p => p.Available && p.Visible && (!circuitsOnly || Detected(p))).Select(p => p.Name));
                 Populate();
             }
 
@@ -295,6 +314,7 @@ namespace FixtureChecker
                     var row=grid.Rows[e.RowIndex];
                     var part=row.Tag as PartChoice;
                     if (part==null || !part.Available) return;
+                    AllVisible=false;
                     if (Convert.ToBoolean(row.Cells[0].Value)) Pending.Add(part.Name); else Pending.Remove(part.Name);
                     UpdateSummary();
                 };
@@ -323,11 +343,15 @@ namespace FixtureChecker
                     var rows=new List<DataGridViewRow>();
                     foreach (var p in ordered)
                     {
-                        string colors=Detected(p) ? String.Join(", ",p.Colors) : p.Available ? "No colors detected" : "Not checked";
-                        string state=!String.IsNullOrWhiteSpace(p.Reason) ? p.Reason : p.Available ? "Available" : "Unavailable";
-                        string hint=p.Available ? (String.IsNullOrWhiteSpace(p.Reason) ? "Available for checking" :
-                            p.Reason+". Show this part in Solid Edge to highlight results.") : "Unavailable. "+state;
-                        if ((p.Name+" "+colors+" "+hint).IndexOf(query,StringComparison.OrdinalIgnoreCase)<0) continue;
+                        string colors=Detected(p) ? String.Join(", ",p.Colors) : !p.Available ? "Not checked" :
+                            p.NeedsActivation ? "Check on activation" : "No colors detected";
+                        string state=!p.Available ? (String.IsNullOrWhiteSpace(p.Reason) ? "Unavailable" : p.Reason) :
+                            !p.Visible ? (p.NeedsActivation ? "Hidden, will activate" : "Hidden, manual") :
+                            p.NeedsActivation ? "Activate on scan" : "Visible";
+                        string hint=!p.Available ? "Unavailable. "+state : (p.Visible ? "Visible in Solid Edge." :
+                            "Hidden in Solid Edge. Select this part manually and show it to see highlights.")+
+                            (p.NeedsActivation ? " Inactive. Run checks will activate this part if selected." : "");
+                        if ((p.Name+" "+colors+" "+state+" "+hint).IndexOf(query,StringComparison.OrdinalIgnoreCase)<0) continue;
                         var row=(DataGridViewRow)grid.RowTemplate.Clone();
                         row.CreateCells(grid,Pending.Contains(p.Name),p.Name,colors,state);
                         row.Tag=p;
@@ -353,10 +377,15 @@ namespace FixtureChecker
             void UpdateSummary()
             {
                 ok.Enabled=clear.Enabled=Pending.Count>0;
-                count.Text=Pending.Count+" of "+available+" available selected    /    "+
-                    (grid.RowCount==0 ? "No matches. Change the search." :
-                    grid.RowCount<ordered.Length ? grid.RowCount+" of "+ordered.Length+" shown" :
-                    (ordered.Length-available)+" unavailable");
+                all.BackColor=AllVisible ? Color.FromArgb(212,239,237) : Color.White;
+                all.FlatAppearance.BorderColor=AllVisible ? Teal : Line;
+                int hidden=ordered.Count(p=>!p.Visible && Pending.Contains(p.Name));
+                int activation=ordered.Count(p=>p.NeedsActivation && Pending.Contains(p.Name));
+                count.Text=Pending.Count+" selected   /   "+(Pending.Count-hidden)+" of "+visible+" visible"+
+                    (hidden>0 ? "   /   "+hidden+" hidden" : "")+
+                    (activation>0 ? "   /   "+activation+" to activate" : "")+
+                    (grid.RowCount==0 ? "   /   No matches" :
+                    grid.RowCount<ordered.Length ? "   /   "+grid.RowCount+" rows shown" : "");
             }
 
             void PaintCell(object sender,DataGridViewCellPaintingEventArgs e)
@@ -394,7 +423,8 @@ namespace FixtureChecker
                 else if (e.ColumnIndex==3)
                 {
                     e.Paint(e.ClipBounds,e.PaintParts);
-                    g.DrawImageUnscaled(owner.Glyph(part.Available?"ok":"review",part.Available?Teal:Amber),box.X+3,mid-9);
+                    string icon=!part.Available ? "review" : part.NeedsActivation ? "scan" : part.Visible ? "ok" : "part";
+                    g.DrawImageUnscaled(owner.Glyph(icon,!part.Available ? Amber : part.Visible ? Teal : Muted),box.X+3,mid-9);
                 }
                 else return;
                 e.Handled=true;

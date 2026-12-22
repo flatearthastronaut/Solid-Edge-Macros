@@ -21,10 +21,13 @@ namespace FixtureChecker
                 Regression.Run();
                 InterfaceTests.Run();
                 SaeClearanceTests.Run();
+                CircuitColorTests.Run();
                 CheckCombined();
                 Console.WriteLine("PASS independent clearance and integrity checks on shared faces.");
                 if (args.Contains("-Live", StringComparer.OrdinalIgnoreCase))
                     using (new OleMessageFilter()) CheckLive();
+                if (args.Contains("-Activation", StringComparer.OrdinalIgnoreCase))
+                    WindowSmoke.Activation();
                 bool allParts = args.Contains("-WindowAll", StringComparer.OrdinalIgnoreCase);
                 bool liveWindow = allParts || args.Contains("-WindowLive", StringComparer.OrdinalIgnoreCase);
                 if (liveWindow || args.Contains("-Window", StringComparer.OrdinalIgnoreCase))

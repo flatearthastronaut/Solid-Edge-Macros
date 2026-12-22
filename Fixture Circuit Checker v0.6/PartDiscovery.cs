@@ -15,7 +15,8 @@ namespace FixtureChecker
     {
         public string Name, Reason = "";
         public string[] Colors = new string[0];
-        public bool Available;
+        public bool Available, NeedsActivation;
+        public bool Visible = true;
         public override string ToString() { return Name; }
     }
 
@@ -50,13 +51,20 @@ namespace FixtureChecker
                         {
                             string path = o.OccurrenceFileName;
                             if (String.IsNullOrWhiteSpace(path) || !path.EndsWith(".par", StringComparison.OrdinalIgnoreCase)) continue;
-                            // Test eligibility per occurrence, even on a file
-                            // cache hit. Do not request OccurrenceDocument for
-                            // an inactive or unresolved item, or activate it.
+                            // Never open hidden geometry just to populate the picker.
+                            // A manual tick may still request a hidden occurrence.
+                            bool visible = o.Visible;
                             string reason = Excluded(o);
                             if (reason != null)
                             {
-                                result.Add(new PartChoice { Name = name, Reason = reason });
+                                result.Add(new PartChoice { Name = name, Visible = visible, Reason = reason });
+                                continue;
+                            }
+                            bool inactive = !o.Activate;
+                            if (!visible || inactive)
+                            {
+                                result.Add(new PartChoice { Name=name, Available=true, Visible=visible,
+                                    NeedsActivation=inactive, Reason=!visible ? "Hidden in Solid Edge" : "Activates on check" });
                                 continue;
                             }
                             PartChoice sample;
@@ -68,7 +76,7 @@ namespace FixtureChecker
                             }
                             result.Add(new PartChoice {
                                 Name = name, Available = sample.Available, Colors = sample.Colors,
-                                Reason = sample.Available && !o.Visible ? "Hidden in Solid Edge" : sample.Reason
+                                Visible = true, Reason = sample.Reason
                             });
                         }
                         catch (COMException)
@@ -98,12 +106,14 @@ namespace FixtureChecker
 
         static string Excluded(A.Occurrence o)
         {
-            // Most assemblies contain hundreds of inactive purchased parts.
-            // Test this cheap flag first, without resolving library geometry.
-            if (!o.Activate) return "Inactive in Solid Edge";
+            // Inactivity only defers the geometry read. Suppression and broken
+            // links must not be undone as a side effect of running the checker.
             if (!o.IncludeInBom || o.ReferenceOnly || o.DisplayAsReference) return "Reference or excluded from BOM";
             if (o.FileMissing()) return "Missing file link";
             if (o.IsNongraphic) return "Non-graphic component";
+            if (o.HasSuppressionVariable())
+                using (var scope = new ComScope())
+                    if (Keep(scope,o.GetSuppressionVariable()).Suppress) return "Suppressed component";
             if (o.HasBodyOverride || o.IsAdjustablePart) return "Assembly-specific geometry";
             return null;
         }
@@ -121,21 +131,22 @@ namespace FixtureChecker
                 if (body == null || !body.Valid || !body.IsSolid) return choice;
                 choice.Available = true;
                 choice.Reason = "";
-                string color = ProbeFeatures(model, cancelled);
+                var styles = new PartStyles(part,body);
+                string color = ProbeFeatures(model, styles, cancelled);
                 if (color == null)
                 {
                     // Face-only paint is legal. At most scan cylindrical
                     // faces, without any bounds, edges, thread or geometry
                     // calls. Stop immediately at the first recognized face.
                     var faces = Keep(scope, (object)body.Faces[G.FeatureTopologyQueryTypeConstants.igQueryCylinder]) as G.Faces;
-                    color = ProbeCylinders(faces, "", cancelled);
+                    color = ProbeCylinders(faces, "", styles, cancelled);
                 }
                 if (color != null) choice.Colors = new[] { color };
                 return choice;
             }
         }
 
-        static string ProbeFeatures(P.Model model, Func<bool> cancelled)
+        static string ProbeFeatures(P.Model model, PartStyles styles, Func<bool> cancelled)
         {
             using (var scope = new ComScope())
             {
@@ -151,11 +162,11 @@ namespace FixtureChecker
                     object feature = Keep(item, features.Item(i));
                     try
                     {
-                        sample.Color = Style(item, Member(feature, "GetStyle", BindingFlags.InvokeMethod));
+                        sample.Color = styles.Read(item, Member(feature, "GetStyle", BindingFlags.InvokeMethod));
                         if (sample.Circuit.Length == 0) continue;
                         var faces = Keep(item, Member(feature, "Faces", BindingFlags.GetProperty,
                             (int)G.FeatureTopologyQueryTypeConstants.igQueryCylinder)) as G.Faces;
-                        string color = ProbeCylinders(faces, sample.Color, cancelled);
+                        string color = ProbeCylinders(faces, sample.Color, styles, cancelled);
                         if (color != null) return color;
                     }
                     catch (COMException) { } // Some suppressed features have no topology.
@@ -168,7 +179,7 @@ namespace FixtureChecker
             return null;
         }
 
-        static string ProbeCylinders(G.Faces faces, string inherited, Func<bool> cancelled)
+        static string ProbeCylinders(G.Faces faces, string inherited, PartStyles styles, Func<bool> cancelled)
         {
             if (faces == null) return null;
             int count = faces.Count;
@@ -178,9 +189,9 @@ namespace FixtureChecker
             {
                 if (cancelled != null && cancelled()) throw new OperationCanceledException();
                 var face = (G.Face)Keep(item, faces.Item(i));
-                sample.Color = Style(item, face.Style);
+                sample.Color = styles.Read(item, face.Style);
                 if (sample.Color.Length == 0) sample.Color = inherited;
-                if (sample.Circuit.Length > 0) return sample.Circuit;
+                if (sample.Circuit.Length > 0 && face.IsParamReversed) return sample.Circuit;
             }
             return null;
         }

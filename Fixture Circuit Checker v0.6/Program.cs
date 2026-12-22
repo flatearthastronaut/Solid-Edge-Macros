@@ -222,9 +222,11 @@ namespace FixtureChecker
             Display();
             var worker = new Thread(new ThreadStart(delegate {
                 string failure = null;
+                CircuitColorException colors = null;
                 T result = default(T);
                 try { using (new OleMessageFilter()) result = work(); }
                 catch (OperationCanceledException) { failure = "Cancelled."; }
+                catch (CircuitColorException ex) { colors=ex; failure=ex.Message; }
                 catch (Exception ex) { failure = ex.Message; }
                 BeginInvoke((Action)delegate {
                     timeline.Finish();
@@ -235,6 +237,21 @@ namespace FixtureChecker
                     {
                         RefreshResults();
                         if (cancelled) Notice("info","Cancelled","No partial results displayed.");
+                        else if (colors!=null)
+                        {
+                            if (colors.VisibleChoices!=null)
+                            {
+                                updating=true;
+                                parts.LoadVisible(colors.VisibleChoices);
+                                updating=false;
+                            }
+                            Notice("error","Circuit colors required",CircuitColorException.Required);
+                            using (var dialog = new CircuitColorDialog(colors))
+                            {
+                                dialog.Icon = Icon;
+                                dialog.ShowDialog(this);
+                            }
+                        }
                         else Notice("error","Could not finish",failure);
                     }
                 });
@@ -259,8 +276,8 @@ namespace FixtureChecker
             Run(null, () => SolidEdgeSource.Discover(() => cancelled, timeline.Report), choices => {
                 parts.LoadChoices(choices);
                 RefreshResults();
-                if (parts.SelectedNames.Length==0) Notice("review","No accessible parts",
-                    "Activate the components to check in Solid Edge and load the file again.");
+                if (parts.SelectedNames.Length==0) Notice("review","No eligible visible parts",
+                    "Show the components to check in Solid Edge or choose a part manually.");
                 else if (autoScan) ScanPart();
             });
         }
@@ -278,14 +295,14 @@ namespace FixtureChecker
                 return;
             }
             string label=selection.Length==1 ? selection[0] : selection.Length+" selected parts";
-            Run(label, () => CombinedScan.Read(selection,limits,()=>cancelled,timeline.Report), data => {
+            bool allVisible=parts.AllVisibleSelected;
+            Run(allVisible ? "All Visible Parts" : label, () => CombinedScan.Read(selection,limits,()=>cancelled,timeline.Report,allVisible), data => {
                 snapshot = data;
                 cache = snapshot.At(limits);
                 updating = true;
-                foreach (string part in selection) partFilter.Items.Add(part);
-                foreach (var name in new[] {"Green","Red","Blue","Violet","Cyan"})
-                    if (snapshot.Integrity.Any(x=>CombinedScan.Includes(x,name)) ||
-                        snapshot.Measurements.Any(x=>CombinedScan.Includes(x,name))) circuits.Items.Add(name);
+                if (allVisible) parts.LoadVisible(snapshot.VisibleChoices);
+                foreach (string part in snapshot.Locations.Keys) partFilter.Items.Add(part);
+                foreach (string name in snapshot.Circuits) circuits.Items.Add(name);
                 updating = false;
                 RefreshResults();
             });

@@ -16,6 +16,8 @@ namespace FixtureChecker
     {
         const double MetresPerInch = .0254;
         readonly ComScope lifetime = new ComScope();
+        readonly ActivationScope activation;
+        readonly bool ownActivation, visibleOnly;
         readonly Dictionary<int, G.Face> faces = new Dictionary<int, G.Face>();
         readonly F.Application app;
         readonly object active;
@@ -88,9 +90,12 @@ namespace FixtureChecker
             }
         }
 
-        public SolidEdgeSource(string selectedPart)
+        public SolidEdgeSource(string selectedPart, ActivationScope session=null, bool visibleOnly=false)
         {
             if (String.IsNullOrWhiteSpace(selectedPart)) throw new InvalidOperationException("Select a part first.");
+            this.visibleOnly = visibleOnly;
+            ownActivation = session == null;
+            activation = session ?? new ActivationScope();
             try
             {
                 app = Connect(lifetime);
@@ -106,12 +111,13 @@ namespace FixtureChecker
                     occurrence = Keep(lifetime, occurrences.Item(selectedPart));
                     if (occurrence == null || occurrence.Name != selectedPart || occurrence.Subassembly || occurrence.IsNongraphic)
                         throw new InvalidOperationException("The selected component changed. Refresh the part list.");
-                    if (!occurrence.Activate)
-                        throw new InvalidOperationException("Activate this component in Solid Edge before scanning.");
-                    if (occurrence.HasBodyOverride || occurrence.IsAdjustablePart)
-                        throw new InvalidOperationException("This occurrence has assembly-specific geometry. Check it manually.");
+                    if (visibleOnly && !occurrence.Visible)
+                        throw new InvalidOperationException("Visibility changed during the check. Run checks again.");
+                    string reason = Excluded(occurrence);
+                    if (reason != null) throw new InvalidOperationException(selectedPart + " - " + reason);
+                    var resolved = activation.Resolve(occurrences,occurrence,!ownActivation);
                     platePose = Placement(occurrence);
-                    part = Keep(lifetime, occurrence.OccurrenceDocument) as P.PartDocument;
+                    part = Keep(lifetime, resolved.OccurrenceDocument) as P.PartDocument;
                     if (part == null) throw new InvalidOperationException("Solid Edge could not resolve the selected part.");
                 }
                 Label = part.Name;
@@ -134,7 +140,8 @@ namespace FixtureChecker
             {
                 if (!Object.ReferenceEquals(Keep(scope, app.ActiveDocument), active) ||
                     body.UpdatesCounter != generation || !body.Valid ||
-                    (platePose != null && !platePose.SamePlacement(Placement(occurrence))))
+                    (platePose != null && ((visibleOnly && !occurrence.Visible) ||
+                        !platePose.SamePlacement(Placement(occurrence)))))
                     throw new InvalidOperationException("The active model, plate or placement changed. Refresh and run the check again.");
             }
         }
@@ -160,10 +167,53 @@ namespace FixtureChecker
             }
         }
 
-        static string Style(ComScope scope, object style)
+        // The assembly appearance, body finish, material and thread style
+        // can be colored even on an entirely undrilled part. Read only
+        // feature/face paint that differs from these local defaults.
+        sealed class PartStyles
         {
-            var value = Keep(scope, style) as F.FaceStyle;
-            return value == null ? "" : (value.StyleName ?? "").Trim();
+            readonly HashSet<string> defaults = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            readonly HashSet<string> sampled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            public PartStyles(P.PartDocument document, G.Body solid)
+            {
+                using (var scope = new ComScope())
+                {
+                    var bodyStyle = Keep(scope,solid.Style);
+                    if (bodyStyle != null) defaults.Add(bodyStyle.StyleName);
+                    foreach (var kind in new[] { P.PartBaseStylesConstants.sePartBaseStyle,
+                        P.PartBaseStylesConstants.seThreadedCylindersBaseStyle })
+                    {
+                        F.FaceStyle baseStyle = null;
+                        document.GetBaseStyle(kind,out baseStyle);
+                        if (Keep(scope,baseStyle)!=null) defaults.Add(baseStyle.StyleName);
+                    }
+                }
+            }
+
+            static int Channel(float value)
+            {
+                return Math.Max(0,Math.Min(255,(int)Math.Round(255*value)));
+            }
+
+            public string Read(ComScope scope, object style)
+            {
+                var value = Keep(scope,style) as F.FaceStyle;
+                if (value == null) return "";
+                string name = (value.StyleName ?? "").Trim();
+                if (name.Length == 0 || defaults.Contains(name)) return "";
+                if (sampled.Add(name))
+                {
+                    try
+                    {
+                        float r,g,b;
+                        value.GetDiffuse(out r,out g,out b);
+                        CircuitPalette.Register(name,System.Drawing.Color.FromArgb(Channel(r),Channel(g),Channel(b)));
+                    }
+                    catch (COMException) { } // A missing swatch does not invalidate a named style.
+                }
+                return name;
+            }
         }
 
         // Solid Edge collections are one-based. Before fetching item i,
@@ -174,7 +224,7 @@ namespace FixtureChecker
             if (progress != null) progress(new ScanProgress(stage, completed, total));
         }
 
-        Dictionary<int, Owner> Owners(Func<bool> cancelled, Action<ScanProgress> progress)
+        Dictionary<int, Owner> Owners(Func<bool> cancelled, Action<ScanProgress> progress, PartStyles styles)
         {
             var owners = new Dictionary<int, Owner>();
             using (var scope = new ComScope())
@@ -190,7 +240,7 @@ namespace FixtureChecker
                     if (owned == null) continue;
                     var owner = new Owner {
                         Name = Convert.ToString(Member(feature, "Name", BindingFlags.GetProperty)),
-                        Color = Style(item, Member(feature, "GetStyle", BindingFlags.InvokeMethod))
+                        Color = styles.Read(item, Member(feature, "GetStyle", BindingFlags.InvokeMethod))
                     };
                     // The port spotface and tap can belong to separate features.
                     // Keep native evidence for each face, even for unpainted taps.
@@ -252,7 +302,8 @@ namespace FixtureChecker
         public List<Surface> Read(Func<bool> cancelled, Action<ScanProgress> progress)
         {
             VerifyCurrent();
-            var owners = Owners(cancelled, progress);
+            var styles = new PartStyles(part,body);
+            var owners = Owners(cancelled, progress,styles);
             var result = new List<Surface>();
             // Follow the SDK Part.FaceRotates sample's one-based body traversal.
             // Keep one native reference per face for the exact distance pass.
@@ -269,7 +320,7 @@ namespace FixtureChecker
                 faces.Add(id, face);
                 Owner owner;
                 owners.TryGetValue(id, out owner);
-                var surface = new Surface { Id = id, Color = Style(item, face.Style),
+                var surface = new Surface { Id = id, Color = styles.Read(item, face.Style),
                     Feature = owner == null || String.IsNullOrEmpty(owner.Name) ? "Face " + id : owner.Name };
                 if (owner != null)
                 {
@@ -285,6 +336,8 @@ namespace FixtureChecker
                 var geometry = Keep(item, face.Geometry);
                 if (geometry is G.Cylinder)
                 {
+                    // An outside painted shaft or rounded corner is not a bore.
+                    if (surface.Color.Length>0 && !face.IsParamReversed) surface.Color="";
                     surface.Kind = (int)G.FeatureTopologyQueryTypeConstants.igQueryCylinder;
                     Array point = new double[3], axis = new double[3];
                     double radius;
@@ -328,7 +381,7 @@ namespace FixtureChecker
         public double Distance(int firstId, int secondId)
         {
             double[] from, to;
-            return Measure(faces[firstId], faces[secondId], out from, out to);
+            return Measure(Resolve(firstId), Resolve(secondId), out from, out to);
         }
 
         private double Measure(G.Face a, G.Face b, out double[] from, out double[] to)
@@ -347,6 +400,7 @@ namespace FixtureChecker
         {
             faces.Clear();
             lifetime.Dispose();
+            if (ownActivation) activation.Dispose();
         }
     }
 }

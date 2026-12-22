@@ -85,7 +85,7 @@ namespace FixtureChecker
                 // Prefer this axis and its own floor. Consult the whole path
                 // only for a completely unpainted port.
                 if (color == "") color = ColorLabel(path.Faces.Where(f => f.Kind == Surface.Cylinder));
-                if (color == "" || color.Contains("+")) continue;
+                if (color == "" || color.Contains(" + ")) continue;
                 foreach (var bore in coaxial.Where(s => s.Circuit == ""))
                     bore.InferredCircuit = color;
             }

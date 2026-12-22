@@ -267,7 +267,7 @@ namespace FixtureChecker
             var bores = BuildBores(faces);
             var sources = bores.Where(b => b.Circuit.Length > 0).ToList();
             if (sources.Count == 0)
-                throw new InvalidOperationException("No green, red, blue, cyan or violet cylindrical passages found. Check the part and its Solid Edge styles.");
+                throw new CircuitColorException("No color-coded passage bores were found.");
             var rows = new List<Finding>();
             var visited = new HashSet<Bore>();
             progress(new ScanProgress(ScanStage.Passages, 0, sources.Count));

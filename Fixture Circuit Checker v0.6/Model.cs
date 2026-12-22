@@ -7,7 +7,13 @@ namespace FixtureChecker
     {
         public const int Plane = 6, Cone = 7, Cylinder = 10;
         public int Id, Kind;
-        public string Feature, Color, Thread, Selection;
+        public string Feature, Thread, Selection;
+        string color;
+        public string Color
+        {
+            get { return color ?? ""; }
+            set { color = CircuitPalette.Name(value); }
+        }
         public string ClearanceCircuit { get { return InferredCircuit ?? Circuit; } }
         public string InferredCircuit;
         public bool Counterdrill, NativeHole;
@@ -32,21 +38,7 @@ namespace FixtureChecker
             return Kind == Cylinder && b.Kind == Cylinder && Math.Abs(Normal.Dot(b.Normal)) > .99999
                 && (Point - b.Point).Radial(Normal) < .0005;
         }
-        public string Circuit
-        {
-            get
-            {
-                switch ((Color ?? "").Trim().ToLowerInvariant())
-                {
-                    case "green": return "Green";
-                    case "red": return "Red";
-                    case "blue": return "Blue";
-                    case "cyan": return "Cyan";
-                    case "violet": return "Violet";
-                    default: return "";
-                }
-            }
-        }
+        public string Circuit { get { return Color; } }
     }
 
     // Lengths are in inches throughout the analysis. Direction vectors are

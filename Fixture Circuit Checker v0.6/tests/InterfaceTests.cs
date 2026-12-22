@@ -55,6 +55,15 @@ namespace FixtureChecker
             locations["Seal"]=new ScanLocation {Selection="Seal",Placement=b};
             port.Color="";
             var unpainted=check();
+            try
+            {
+                TraceEngine.CheckAssembly(bodies,locations,hw,null,null,null,true);
+                throw new Exception("An unpainted drill across the assembly interface was missed.");
+            }
+            catch (CircuitColorException e)
+            {
+                Require(e.Missing.Length==1 && e.Missing.Single()==port,"Color check mistook hardware for a mating drill.");
+            }
             Require(unpainted.Single(x=>x.Check=="O-ring").Status=="Matched" &&
                 unpainted.Single(x=>x.Check=="Trace").Members.Contains(port) &&
                 !unpainted.Any(x=>x.Check=="Component"),"Unpainted mate or selected hardware confused a joint.");

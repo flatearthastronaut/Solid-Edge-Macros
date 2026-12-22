@@ -8,7 +8,7 @@ namespace FixtureChecker
     {
         public static List<IntegrityFinding> CheckAssembly(Dictionary<string,List<Surface>> parts,
             Dictionary<string,ScanLocation> locations, Inventory hardware, Func<bool> cancel, Action<ScanProgress> progress,
-            Func<Surface,V,V,bool> hasFace = null)
+            Func<Surface,V,V,bool> hasFace = null, bool requireColors = false)
         {
             var bodies = new List<TraceEngine>();
             var used = new HashSet<Hardware>();
@@ -32,7 +32,7 @@ namespace FixtureChecker
             }
             // Unpainted bodies still supply mating geometry. Summarize the
             // absence of a circuit once, instead of warning for every bolt.
-            if (bodies.Count>0 && !paths.Any(p => p.Painted))
+            if (!requireColors && bodies.Count>0 && !paths.Any(p => p.Painted))
                 bodies[0].Add("Review","Component",null,"No recognized passage colors in this selection. No local clearance checks.");
             Join(paths,bodies,cancel,hasFace);
 
@@ -50,6 +50,7 @@ namespace FixtureChecker
                         if (seen.Add(end.Peer.Path)) network.Add(end.Peer.Path);
                 networks.Add(network);
             }
+            if (requireColors) RequireColors(paths,networks,locations,cancel);
             var handled = new HashSet<Mouth>();
             for (int i=0;i<networks.Count;++i)
             {
@@ -147,7 +148,7 @@ namespace FixtureChecker
                 body.Endpoint(m,ref terminals,ref supplies,ref plugs,ref unknown);
             }
             var issues = new List<string>();
-            bool mixed = label.Contains("+");
+            bool mixed = label.Contains(" + ");
             if (mixed) issues.Add("Different passage colors meet. Verify possible cross-feed.");
             if (inconsistencies != 0) issues.Add("Verify inconsistent face colors.");
             if (supplies == 0 && terminals < 2) issues.Add("No confirmed supply and delivery pair.");

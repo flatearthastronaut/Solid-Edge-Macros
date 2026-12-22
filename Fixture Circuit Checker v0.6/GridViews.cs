@@ -8,45 +8,33 @@ namespace FixtureChecker
 {
     internal sealed partial class CheckerWindow
     {
-        static Color CircuitColor(string text)
-        {
-            switch (text)
-            {
-                case "Green": return Color.FromArgb(22,148,88);
-                case "Red": return Color.FromArgb(216,60,57);
-                case "Blue": return Color.FromArgb(47,102,210);
-                case "Violet": return Color.FromArgb(145,70,191);
-                case "Cyan": return Color.FromArgb(0,171,189);
-                default: return Color.FromArgb(126,143,151);
-            }
-        }
-
         void DrawFilter(object sender,DrawItemEventArgs e)
         {
             e.DrawBackground();
             if (e.Index<0) return;
             var bounds=e.Bounds;
             string name=circuits.Items[e.Index].ToString();
-            Dot(e.Graphics,name,bounds);
+            Dot(e.Graphics,name,bounds,e.Index==0 ? circuits.Items.Cast<string>().Skip(1).ToArray() : null);
             bounds.X+=24;
             bounds.Width-=24;
             TextRenderer.DrawText(e.Graphics,name,Font,bounds,e.ForeColor,TextFormatFlags.Left|TextFormatFlags.VerticalCenter);
             e.DrawFocusRectangle();
         }
 
-        static void Dot(Graphics g,string name,Rectangle bounds)
+        static void Dot(Graphics g,string name,Rectangle bounds,string[] palette=null)
         {
             var saved=g.Save();
             g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             int x=bounds.Left+6, y=bounds.Top+(bounds.Height-12)/2;
-            if(name=="All circuits" || name.IndexOf('+')>=0)
+            if((palette!=null && palette.Length>0) || name.Contains(" + "))
             {
-                string[] colors=name=="All circuits"?new[] {"Green","Red","Blue","Violet","Cyan"}:name.Split('+');
+                string[] colors=palette ?? name.Split(new[]{" + "},StringSplitOptions.None);
                 float arc=360f/colors.Length;
                 for(int i=0;i<colors.Length;i++)
-                    using(var brush=new SolidBrush(CircuitColor(colors[i].Trim()))) g.FillPie(brush,x,y,13,13,arc*i,arc);
+                    using(var brush=new SolidBrush(CircuitPalette.Ink(colors[i].Trim()))) g.FillPie(brush,x,y,13,13,arc*i,arc);
             }
-            else using(var brush=new SolidBrush(CircuitColor(name))) g.FillEllipse(brush,x,y,12,12);
+            else using(var brush=new SolidBrush(CircuitPalette.Ink(name))) g.FillEllipse(brush,x,y,12,12);
+            g.DrawEllipse(Pens.SlateGray,x,y,12,12);
             g.Restore(saved);
         }
 
@@ -218,7 +206,7 @@ namespace FixtureChecker
                 case 9: rows=rows.Where(x=>x.Check=="Connection" || x.Check=="Block-off" ||
                     (x.Check=="O-ring" && x.Against!=null)); break;
                 case 10: rows=rows.Where(x=>x.Check=="Color" ||
-                    (x.Check=="Trace" && x.Circuit.Contains("+"))); break;
+                    (x.Check=="Trace" && x.Circuit.Contains(" + "))); break;
                 case 11: rows=rows.Where(x=>x.Check=="Fitting"); break;
             }
             Populate(checks,rows.Select(x=>{

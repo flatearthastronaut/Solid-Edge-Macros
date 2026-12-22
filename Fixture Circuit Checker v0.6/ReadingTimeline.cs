@@ -5,7 +5,7 @@ using System.Windows.Forms;
 
 namespace FixtureChecker
 {
-    internal enum ScanStage { Components, Features, Faces, Hardware, Passages, Circuits }
+    internal enum ScanStage { Components, Features, Faces, Hardware, Circuits, Passages }
 
     // An immutable snapshot is the only progress data exchanged across STAs.
     // Counts are relative to the current collection. A percentage for the
@@ -26,7 +26,7 @@ namespace FixtureChecker
 
     internal sealed class ReadingTimeline : Control
     {
-        private static readonly string[] Stages = { "Components", "Features", "Faces", "Hardware", "Clearances", "Circuits" };
+        private static readonly string[] Stages = { "Components", "Features", "Faces", "Hardware", "Circuits", "Clearances" };
         private static readonly Color Teal = Color.FromArgb(0, 100, 104);
         private static readonly Color Muted = Color.FromArgb(80, 102, 114);
         private readonly Stopwatch clock = new Stopwatch();
@@ -119,12 +119,12 @@ namespace FixtureChecker
 
                 // Loading lists components. Inspection uses the remaining stages
                 // in sequence, with progress tied to each collection's size.
-                int columns = file == null ? 1 : Stages.Length - 1, gap = unit / 2;
+                int columns = file == null || active==0 ? 1 : Stages.Length - 1, gap = unit / 2;
                 int step = (inner + gap) / columns;
                 int top = card.Top + (compact ? 2 * unit : 9 * unit / 2);
                 for (int i = 0; i < columns; ++i)
                 {
-                    int stage = file == null ? 0 : i + 1;
+                    int stage = columns==1 ? 0 : i + 1;
                     int left = x + i * step, length = step - gap;
                     int bar = Math.Max(5, unit / 2);
                     g.FillRectangle(track, left, top, length, bar);

@@ -1,0 +1,84 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+
+namespace FixtureChecker
+{
+    internal static class CircuitColorTests
+    {
+        static Surface Face(int id, string color, double diameter, params int[] edges)
+        {
+            return new Surface { Id=id, Selection="block", Feature="Drill "+id,
+                Kind=diameter>0 ? Surface.Cylinder : Surface.Plane, Radius=diameter/2, Color=color,
+                Origin=new double[3], Axis=new[]{0.0,0.0,1.0}, Low=new double[3], High=new[]{0.0,0.0,1.0}, Edges=edges };
+        }
+
+        static void Verify(List<Surface> block, params int[] missing)
+        {
+            try
+            {
+                TraceEngine.CheckAssembly(new Dictionary<string,List<Surface>> {{"block",block}},
+                    new Dictionary<string,ScanLocation> {{"block",new ScanLocation()}},null,null,null,null,true);
+            }
+            catch (CircuitColorException error)
+            {
+                if (missing.Length==0 || !missing.SequenceEqual(error.Missing.Select(f=>f.Id).DefaultIfEmpty(-1)))
+                    throw new Exception("Wrong missing color report: "+String.Join(",",error.Missing.Select(f=>f.Id)));
+                return;
+            }
+            if (missing.Length>0) throw new Exception("A missing circuit color did not stop the scan.");
+        }
+
+        public static void Run()
+        {
+            var bore=Face(1,null,.25,1,2);
+            var block=new List<Surface>{bore};
+            Verify(block,-1);
+            const string custom="Air+Return 41";
+            CircuitPalette.Register(custom,Color.FromArgb(125,33,15));
+            bore.Color=" "+custom+" ";
+            if (bore.Circuit!=custom || CircuitPalette.Ink(custom).R!=125 ||
+                !CombinedScan.Includes(new IntegrityFinding {Circuit=custom+" + Red"},custom))
+                throw new Exception("Custom style, RGB or mixed filter failed.");
+            var other=Face(2,custom.ToLowerInvariant(),.25,8,9);
+            other.Origin[0]=1;
+            block.Add(other);
+            if (Scan.Run(block,new Targets(),(a,b)=>.10,()=>false,p=>{}).Count!=0)
+                throw new Exception("Case differences split a custom circuit.");
+            other.Color="Coolant amber";
+            if (Scan.Run(block,new Targets(),(a,b)=>.10,()=>false,p=>{}).Single().Other!=other.Circuit)
+                throw new Exception("New circuit color was treated as a plain hole.");
+            other.Color="";
+            Verify(block); // ordinary unconnected holes need no paint
+
+            var floor=Face(3,"",0,2,3);
+            var counterbore=Face(4,"",.55,3,4);
+            var cone=Face(5,"",0,4,5);
+            cone.Kind=Surface.Cone;
+            block.AddRange(new[]{floor,counterbore,cone});
+            Verify(block); // uncolored annulus, counterbore and countersink
+            counterbore.Color=custom;
+            bore.Color="";
+            bore.InferredCircuit=custom;
+            Verify(block,1); // appearance on a recess is insufficient
+            bore.Color=custom;
+            var branch=Face(6,null,.25,1,6);
+            branch.Axis=new[]{1.0,0.0,0.0};
+            block.Add(branch);
+            Verify(block,6);
+            branch.Color=custom;
+            var fragment=Face(7,null,.25,6,7);
+            block.Add(fragment);
+            Verify(block); // a split wall of the painted bore
+
+            // An independent blank fluid path is identifiable from a .052
+            // face-seal recess, even with no painted seed in that path.
+            var seal=Face(8,null,.44,11,12);
+            seal.High[2]=.052;
+            block.AddRange(new[]{seal,Face(9,null,0,12,13),Face(10,null,.25,13,14)});
+            Verify(block,10);
+            Console.WriteLine("PASS custom circuit styles, plain entrances, split walls, independent and unpainted branches.");
+        }
+    }
+}

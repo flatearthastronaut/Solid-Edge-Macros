@@ -77,7 +77,7 @@ namespace FixtureChecker
                 var o = source.occurrence;
                 if (o == null) return;
                 if (!o.Visible || !o.Activate)
-                    throw new InvalidOperationException("Show and activate " + scan.Selection + " in Solid Edge.");
+                    throw new InvalidOperationException("Show " + scan.Selection + " in Solid Edge.");
                 if (o.Name != scan.Selection || o.HasBodyOverride || o.IsAdjustablePart)
                     throw new InvalidOperationException("The selected component changed. Run checks again.");
             }
@@ -95,7 +95,7 @@ namespace FixtureChecker
                 if (activeScan == null) activeScan = scan;
                 if (scan.Window != activeScan.Window || scan.Document != activeScan.Document)
                     throw new InvalidOperationException("The results span different documents. Run checks again.");
-                source = new SolidEdgeSource(scan.Selection);
+                source = new SolidEdgeSource(scan.Selection,null,true);
                 opened.Add(scan.Selection, source);
                 Verify(source, scan);
                 return source;
