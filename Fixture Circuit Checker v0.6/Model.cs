@@ -14,6 +14,14 @@ namespace FixtureChecker
         public double[] Low, High, Axis, Origin;
         public double Radius;
         public int[] Edges;
+        // Geometry arrays are read-only after the native snapshot. Instance
+        // identity must still be distinct for joints, filters and highlighting.
+        public Surface ForOccurrence(string name)
+        {
+            var copy = (Surface)MemberwiseClone();
+            copy.Selection = name;
+            return copy;
+        }
         public string Caption { get { return Feature + "  [" + Id + "]"; } }
         public V Mid { get { return (new V(Low) + new V(High)) * .5; } }
         public V Point { get { return Origin == null ? Mid : new V(Origin); } }

@@ -74,6 +74,7 @@ namespace FixtureChecker
             dots=picked.Where(Detected).SelectMany(p => p.Colors).Distinct(Names).Take(5).ToArray();
             string summary=choices.Length==0 ? "Load an active file to choose parts" :
                 selected.Length==0 ? "No parts selected" : selected.Length==1 ? selected[0] :
+                selected.Length==choices.Count(p => p.Available) ? "All "+selected.Length+" available parts selected" :
                 selected.Length+" parts selected   /   "+selected[0]+"  + "+(selected.Length-1)+" more";
             Text=summary;
             open.Text="  "+summary;
@@ -155,6 +156,7 @@ namespace FixtureChecker
             readonly TextBox search=new TextBox {Name="SearchParts",AccessibleName="Filter parts by name, color or status",
                 Anchor=AnchorStyles.Left|AnchorStyles.Right, Margin=new Padding(3,3,12,3)};
             readonly Label count=new Label {Name="SelectionCount",AutoSize=true,Anchor=AnchorStyles.Left,ForeColor=Teal};
+            readonly int available;
             readonly DataGridView grid=new DataGridView {Name="PartChoices",AccessibleName="Part checklist",
                 Dock=DockStyle.Fill,BackgroundColor=Color.White,BorderStyle=BorderStyle.None,RowHeadersVisible=false,
                 AllowUserToAddRows=false,AllowUserToDeleteRows=false,AllowUserToResizeRows=false,
@@ -173,6 +175,7 @@ namespace FixtureChecker
                 Pending=new HashSet<string>(picker.selected,Names);
                 // Keep detected parts together at the top, then manual choices.
                 ordered=picker.choices.OrderBy(p => !p.Available ? 2 : Detected(p) ? 0 : 1).ToArray();
+                available=ordered.Count(p => p.Available);
                 Name="PartChecklist";
                 Text="Choose parts";
                 StartPosition=FormStartPosition.CenterParent;
@@ -196,16 +199,19 @@ namespace FixtureChecker
                     new RowStyle(SizeType.Percent,100) : new RowStyle(SizeType.AutoSize));
                 Controls.Add(panel);
                 panel.Controls.Add(new Label {Text="Choose parts to check",Font=heading,ForeColor=Teal,AutoSize=true},0,0);
-                panel.Controls.Add(new Label {Text="Dots show the first circuit color found on each part. Click a row or press Space to change its checkmark.",
+                panel.Controls.Add(new Label {Text="Dots show the first circuit color. Select all parts includes every available top-level part and can take longer on large assemblies.",
                     AutoSize=true,ForeColor=Muted,Margin=new Padding(3,4,3,8)},0,1);
                 var select=ActionButton("SelectCircuits","Select circuit parts","integrity",
                     "Select all available parts with circuit colors, including those hidden by the search. This replaces your current selection.");
                 select.Enabled=ordered.Any(p => p.Available && Detected(p));
+                var all=ActionButton("SelectAllParts","Select all parts","assembly",
+                    "Include every available part, even uncolored parts and rows hidden by search. Inactive and unsupported parts stay unchecked.");
+                all.Enabled=available>0;
                 clear=ActionButton("ClearParts","Clear","reset","Clear every checkmark, including parts hidden by the search.");
                 var filter=new Label {Text="     Search",Image=owner.Glyph("filter",Muted),ImageAlign=ContentAlignment.MiddleLeft,
                     Anchor=AnchorStyles.Left,AutoSize=true,Padding=new Padding(4,3,3,3)};
                 hints.SetToolTip(search,"Search names, colors or availability. Filtering keeps all checkmarks. Press Ctrl+F to search.");
-                panel.Controls.Add(Row(filter,search,select,clear),0,2);
+                panel.Controls.Add(Row(filter,search,select,all,clear),0,2);
                 BuildGrid();
                 panel.Controls.Add(grid,0,3);
                 ok=ActionButton("ConfirmParts","OK","ok","Use the checked parts for both checks.",true);
@@ -216,16 +222,22 @@ namespace FixtureChecker
                 CancelButton=cancel;
                 panel.Controls.Add(Row(count,new Label {AutoSize=true},ok,cancel),0,4);
                 search.TextChanged+=delegate { Populate(); };
-                select.Click+=delegate {
-                    Pending.Clear();
-                    Pending.UnionWith(ordered.Where(p => p.Available && Detected(p)).Select(p => p.Name));
-                    Populate();
-                };
+                select.Click+=delegate { SelectAvailable(true); };
+                all.Click+=delegate { SelectAvailable(false); };
                 clear.Click+=delegate { Pending.Clear(); Populate(); };
                 KeyDown+=delegate(object s,KeyEventArgs e) {
                     if (e.Control && e.KeyCode==Keys.F) { e.SuppressKeyPress=true; search.Focus(); search.SelectAll(); }
                 };
                 Shown+=delegate { search.Focus(); };
+                Populate();
+            }
+
+            void SelectAvailable(bool circuitsOnly)
+            {
+                // Search changes visibility only. Both bulk actions apply
+                // to the complete list, including repeated occurrences.
+                Pending.Clear();
+                Pending.UnionWith(ordered.Where(p => p.Available && (!circuitsOnly || Detected(p))).Select(p => p.Name));
                 Populate();
             }
 
@@ -341,8 +353,10 @@ namespace FixtureChecker
             void UpdateSummary()
             {
                 ok.Enabled=clear.Enabled=Pending.Count>0;
-                count.Text=Pending.Count+" selected    /    "+(grid.RowCount==0 ?
-                    "No matches. Change the search." : grid.RowCount+" of "+ordered.Length+" shown");
+                count.Text=Pending.Count+" of "+available+" available selected    /    "+
+                    (grid.RowCount==0 ? "No matches. Change the search." :
+                    grid.RowCount<ordered.Length ? grid.RowCount+" of "+ordered.Length+" shown" :
+                    (ordered.Length-available)+" unavailable");
             }
 
             void PaintCell(object sender,DataGridViewCellPaintingEventArgs e)

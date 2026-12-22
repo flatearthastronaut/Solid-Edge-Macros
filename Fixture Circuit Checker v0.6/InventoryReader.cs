@@ -17,7 +17,7 @@ namespace FixtureChecker
             return new Pose((double[])matrix);
         }
 
-        internal Inventory ReadHardware(Func<bool> cancelled, Action<ScanProgress> progress)
+        internal Inventory ReadHardware(Func<bool> cancelled, Action<ScanProgress> progress, bool includeSelected=false)
         {
             if (occurrence == null) return null; // No negative assertions from a standalone plate.
             var data = new Inventory { Plate = Placement(occurrence) };
@@ -31,7 +31,7 @@ namespace FixtureChecker
                 Report(cancelled, progress, ScanStage.Hardware, i-1, count);
                 var o = Keep(item, components.Item(i));
                 string name = o.Name;
-                if (name == selected) continue;
+                if (!includeSelected && name == selected) continue;
                 try
                 {
                     if (!o.IncludeInBom || o.ReferenceOnly) continue;

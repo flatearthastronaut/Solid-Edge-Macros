@@ -5,13 +5,21 @@ This separate build traces hydraulic and air circuits across selected Solid Edge
 ## Start here
 
 1. Open the assembly and finish any in-place edit. Run **Compiled Executables\Fixture Circuit Checker v0.6.exe**.
-2. Click the parts list to review the checkmarks. **Select circuit parts** chooses active top-level solids with recognized colored cylinders. The dot shows the first detected color only. Use search to add other parts, including unpainted continuations. Choose both sides of each joint. Use **OK** and **Run checks**.
+2. Open the parts list. Choose **Select circuit parts** for the default colored set or **Select all parts** for every available top-level part, including uncolored mates and hidden occurrences. Both buttons apply to the whole list even when search hides rows. Adjust any checkmarks, click **OK**, then **Run checks**.
 3. In **Overview**, click a path to highlight all its connected faces in yellow. Hover over **Parts** for participating occurrences. Use the part and circuit filters on any tab.
 4. In **Circuit integrity**, choose **Connections**. Click a joint to zoom to the two mating faces in cyan and magenta. The connection and its O-ring have separate rows. Select an opening and click **Trace circuit** to see the whole path.
 5. In **Clearances**, click a row to see the closest pair within that component. **Restore view** clears the preview and restores the starting camera. The checker respects subsequent manual camera changes.
 6. **How to Use this Macro** or **F1** opens six illustrated topics. **Quick guide** provides a one-screen reminder. Use **Load active file** after switching files. Rerun after geometry, hardware or placement changes. Cancel discards partial results.
 
 The checker reads the current model without activating, modifying or saving CAD files. Show hidden parts before previewing their faces. A standalone part supports local clearance and tracing. Assembly hardware and joint checks require an assembly.
+
+## Choosing all parts
+
+The picker shows the number selected, the number available and each unavailable part's reason. The dot is the first recognized circuit color found. **Select all parts** includes all eligible, active, single-solid top-level .par occurrences. It leaves inactive, missing, reference, excluded and unsupported occurrences unchecked. The selection lasts until you change it or reload the active document.
+
+Large assemblies may take longer. **Cancel** stops after the current Solid Edge call. Each scan reuses local geometry and measurements for repeated occurrences of the same unchanged part. The checker evaluates the placements and connections separately. Recognized hardware remains in the plug and seal checks even when checked in the picker.
+
+Colored passages start the clearance and tracing checks. Uncolored parts can continue a trace or provide mating hardware. They do not generate local clearance measurements on their own. The overview reports this coverage. A selection with no recognized passages gets a review message.
 
 ## Review clearances
 
@@ -47,6 +55,6 @@ A broken file link can leave a name and placement in the assembly. Confirm file 
 
 ## Build and test
 
-Use Solid Edge 2026 interop libraries and the x64 .NET Framework compiler. Run `Test.cmd -Window` for offline regression tests. `Test.cmd -WindowLive` exercises the original Assembly 21922.asm with the base plate and front, LH and RH manifolds selected. Expected geometry includes 11 paths, 45 through-connections, four block-off reviews, 49 joint rings, 16 external rings, 94 plugs and 19 fittings. The optional `Test.cmd -Live` targets the original 17729 assembly with missing hardware links.
+Use Solid Edge 2026 interop libraries and the x64 .NET Framework compiler. Run `Test.cmd -Window` for offline regression tests. `Test.cmd -WindowLive` exercises the original Assembly 21922.asm with the base plate and front, LH and RH manifolds selected. `Test.cmd -WindowAll` runs the same checks with all available parts, including four uncolored gauge jaws in the test configuration. Expected geometry includes 11 paths, 45 through-connections, four block-off reviews, 49 joint rings, 16 external rings, 94 plugs and 19 fittings. The optional `Test.cmd -Live` targets the original 17729 assembly with missing hardware links.
 
 Run `Build.cmd` for the executable, artwork and ZIP. With previous Checkers closed, use `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\WindowLifecycle.ps1` for package checks. The startup argument `-inspect` runs the default selection automatically.

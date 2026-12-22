@@ -87,8 +87,8 @@ namespace FixtureChecker
                     "Finish editing in place. Activate the single-body, top-level parts to check. A standalone part supports gap checks and tracing. Assembly checks need the actual part placements.",
                     "load","2   Review the checked parts",
                     "Open the part list beside Load active file. Available parts with a recognized bore color start checked. Each dot shows the first color found. If none qualify, the first available part starts checked.",
-                    "part","3   Include both sides of a joint",
-                    "Search by name or color. Click a row or press Space to toggle it. Include mating parts even when one has no color. Filtering keeps hidden checkmarks. Select circuit parts or Clear applies to the whole list.",
+                    "assembly","3   Choose the scan size",
+                    "Select all parts includes every available part, even uncolored mates and rows hidden by search. Large assemblies can take longer. Select circuit parts restores the colored set. Click a row or press Space to adjust it.",
                     "scan","4   Click OK, then Run checks",
                     "Cancel discards pending changes or stops a scan. Use Load active file to refresh after changing documents, geometry, placements or links, then run the checks again.");
 

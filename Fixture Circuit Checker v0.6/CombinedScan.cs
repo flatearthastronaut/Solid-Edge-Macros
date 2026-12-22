@@ -14,6 +14,39 @@ namespace FixtureChecker
         public Targets Envelope;
         public bool Assembly;
         public int FaceCount;
+        public readonly HashSet<string> Uncolored = new HashSet<string>();
+
+        // The cache lives for one run. Identical native solids share local
+        // measurements only. Every occurrence keeps a separate world pose,
+        // set of surface objects, and references on both sides of each result.
+        internal sealed class LocalPart
+        {
+            public List<Surface> Faces;
+            public List<Finding> Pairs = new List<Finding>();
+            public LocalPart CopyFor(string name, Func<bool> cancel)
+            {
+                var copy = new LocalPart { Faces = new List<Surface>(Faces.Count) };
+                var local = new Dictionary<Surface,Surface>();
+                foreach (var face in Faces)
+                {
+                    if (cancel()) throw new OperationCanceledException();
+                    var instance = face.ForOccurrence(name);
+                    local.Add(face,instance);
+                    copy.Faces.Add(instance);
+                }
+                foreach (var pair in Pairs)
+                {
+                    if (cancel()) throw new OperationCanceledException();
+                    var row = pair.AtTarget(pair.Target);
+                    row.First = local[pair.First];
+                    row.Second = local[pair.Second];
+                    row.FirstFaces = pair.FirstFaces.Select(f => local[f]).ToArray();
+                    row.SecondFaces = pair.SecondFaces.Select(f => local[f]).ToArray();
+                    copy.Pairs.Add(row);
+                }
+                return copy;
+            }
+        }
 
         public static CombinedScan Read(string[] selections, Targets limits, Func<bool> cancel, Action<ScanProgress> progress)
         {
@@ -21,11 +54,13 @@ namespace FixtureChecker
                 throw new InvalidOperationException("Choose at least one part.");
             var snapshot = new CombinedScan { Envelope = ClearanceResults.Envelope(limits), Measurements = new List<Finding>() };
             var bodies = new Dictionary<string,List<Surface>>();
+            var cache = new Dictionary<Tuple<string,int>,LocalPart>();
             Inventory hardware = null;
             ScanLocation first = null;
             foreach (string selection in selections.Distinct())
             using (var source = new SolidEdgeSource(selection))
             {
+                if (cancel()) throw new OperationCanceledException();
                 string label = String.Format("Part {0} of {1}   /   {2}", bodies.Count+1, selections.Length, selection);
                 Action<ScanProgress> update = p => { p.Part = label; if (progress != null) progress(p); };
                 var location = source.Location(selection);
@@ -33,21 +68,34 @@ namespace FixtureChecker
                 else if (first.Document != location.Document || first.Window != location.Window || location.Placement == null)
                     throw new InvalidOperationException("The active assembly changed. Reload the file.");
                 snapshot.Locations.Add(selection,location);
-                var faces = source.Read(cancel,update);
-                foreach (var face in faces) face.Selection = selection;
-                bodies.Add(selection,faces);
-                snapshot.FaceCount += faces.Count;
-                // Read assembly hardware once. A second pass would duplicate
-                // nested seals and allow a single plug to satisfy two seats.
-                if (bodies.Count == 1) hardware = source.ReadHardware(cancel,update);
-                if (faces.Any(f => f.Kind == Surface.Cylinder && f.Circuit != ""))
-                    snapshot.Measurements.AddRange(Scan.Run(TraceEngine.ClearanceFaces(faces,cancel),
-                        snapshot.Envelope,source.Distance,cancel,update));
+                var key = Tuple.Create(location.Part,location.Generation);
+                LocalPart local;
+                if (!String.IsNullOrWhiteSpace(location.Part) && cache.TryGetValue(key,out local))
+                {
+                    update(new ScanProgress(ScanStage.Faces,local.Faces.Count,local.Faces.Count));
+                    local = local.CopyFor(selection,cancel);
+                }
+                else
+                {
+                    local = new LocalPart { Faces=source.Read(cancel,update) };
+                    foreach (var face in local.Faces) face.Selection = selection;
+                    // Selecting an O-ring or plug must not remove it from the
+                    // assembly inventory used by the plate's seat checks.
+                    if (bodies.Count == 0) hardware = source.ReadHardware(cancel,update,selections.Length > 1);
+                    if (local.Faces.Any(f => f.Kind == Surface.Cylinder && f.Circuit != ""))
+                        local.Pairs = Scan.Run(TraceEngine.ClearanceFaces(local.Faces,cancel),
+                            snapshot.Envelope,source.Distance,cancel,update);
+                    if (!String.IsNullOrWhiteSpace(location.Part)) cache.Add(key,local);
+                }
+                if (!local.Faces.Any(f => f.Kind == Surface.Cylinder && f.Circuit != ""))
+                    snapshot.Uncolored.Add(selection);
+                bodies.Add(selection,local.Faces);
+                snapshot.FaceCount += local.Faces.Count;
+                snapshot.Measurements.AddRange(local.Pairs);
                 source.VerifyCurrent();
                 location.Verify(source.Location(selection));
             }
             snapshot.Assembly = hardware != null;
-            if (hardware != null) hardware.Parts.RemoveAll(h => bodies.ContainsKey(h.Name));
             snapshot.Measurements = snapshot.Measurements.OrderBy(r => r.Gap ?? -1).ToList();
             snapshot.Integrity = TraceEngine.CheckAssembly(bodies,snapshot.Locations,hardware,cancel,progress,
                 (face,p,d) => {

@@ -25,11 +25,12 @@ namespace FixtureChecker
                 Console.WriteLine("PASS independent clearance and integrity checks on shared faces.");
                 if (args.Contains("-Live", StringComparer.OrdinalIgnoreCase))
                     using (new OleMessageFilter()) CheckLive();
-                bool liveWindow = args.Contains("-WindowLive", StringComparer.OrdinalIgnoreCase);
+                bool allParts = args.Contains("-WindowAll", StringComparer.OrdinalIgnoreCase);
+                bool liveWindow = allParts || args.Contains("-WindowLive", StringComparer.OrdinalIgnoreCase);
                 if (liveWindow || args.Contains("-Window", StringComparer.OrdinalIgnoreCase))
                 {
                     Application.EnableVisualStyles();
-                    WindowSmoke.Run(liveWindow);
+                    WindowSmoke.Run(liveWindow,allParts);
                 }
                 return 0;
             }

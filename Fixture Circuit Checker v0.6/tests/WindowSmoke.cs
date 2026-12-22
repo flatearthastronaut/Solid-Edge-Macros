@@ -80,10 +80,8 @@ namespace FixtureChecker
 
         // This is a real modal checklist. A UI timer enters its message loop
         // and always dismisses the dialog, including on assertion failures.
-        static void Choose(Form form, bool confirm)
+        static void WithChecklist(Form form, Action<Form> exercise)
         {
-            var picker = Find<PartPicker>(form, "Part");
-            var prior = picker.SelectedNames;
             Exception failure = null;
             bool visited = false;
             using (var timer = new Timer { Interval = 150 })
@@ -93,36 +91,7 @@ namespace FixtureChecker
                     if (dialog == null) return;
                     timer.Stop();
                     visited = true;
-                    try
-                    {
-                        var grid = Find<DataGridView>(dialog,"PartChoices");
-                        var search = Find<TextBox>(dialog,"SearchParts");
-                        Press(dialog, "ClearParts");
-                        Require(!Find<Button>(dialog,"ConfirmParts").Enabled, "Empty selection allowed.");
-                        if (!confirm) { Press(dialog,"CancelParts"); return; }
-                        Press(dialog, "SelectCircuits");
-                        Require(grid.Rows.Cast<DataGridViewRow>().All(row => {
-                            var p = (PartChoice)row.Tag;
-                            return Convert.ToBoolean(row.Cells[0].Value) == (p.Available && p.Colors.Length > 0);
-                        }), "Select circuit parts included an unavailable or unpainted candidate.");
-                        Press(dialog, "ClearParts");
-                        // Search each occurrence separately. All previous checks
-                        // must survive filtering, including out-of-view entries.
-                        foreach (var name in Expected)
-                        {
-                            search.Text = name;
-                            var row = grid.Rows.Cast<DataGridViewRow>().Single(r =>
-                                String.Equals(((PartChoice)r.Tag).Name, name, StringComparison.OrdinalIgnoreCase));
-                            Require(((PartChoice)row.Tag).Available, name + " is unavailable.");
-                            Click(grid, row, 1);
-                            Require(Convert.ToBoolean(row.Cells[0].Value), name + " was not checked.");
-                        }
-                        search.Text = "21922";
-                        Require(grid.Rows.Cast<DataGridViewRow>().Count(r => Convert.ToBoolean(r.Cells[0].Value)) == 4,
-                            "Checklist forgot selections after filtering.");
-                        Capture(dialog,"parts");
-                        Press(dialog,"ConfirmParts");
-                    }
+                    try { exercise(dialog); }
                     catch (Exception ex) { failure = ex; }
                     finally { if (dialog.Visible) dialog.Close(); }
                 };
@@ -131,6 +100,67 @@ namespace FixtureChecker
             }
             if (failure != null) throw new InvalidOperationException("Checklist test failed.", failure);
             Require(visited, "Checklist did not open.");
+        }
+
+        static void CheckSelectAll(Form dialog, string query, bool capture)
+        {
+            var grid = Find<DataGridView>(dialog,"PartChoices");
+            var search = Find<TextBox>(dialog,"SearchParts");
+            var all = Findings<PartChoice>(grid);
+            int available = all.Count(x => x.Available);
+            Press(dialog, "ClearParts");
+            Require(!Find<Button>(dialog,"ConfirmParts").Enabled, "Empty selection allowed.");
+            search.Text = query;
+            int visible = Findings<PartChoice>(grid).Count(x => x.Available);
+            Require(visible > 0 && visible < available, "Search must hide at least one available occurrence.");
+            Press(dialog,"SelectAllParts");
+            Require(Find<Button>(dialog,"ConfirmParts").Enabled, "Select all did not enable OK.");
+            // Clear the search to expose every previously hidden checkmark.
+            // Compare the checkmark on each row against its availability.
+            search.Clear();
+            Require(grid.RowCount == all.Length && grid.Rows.Cast<DataGridViewRow>().All(row =>
+                Convert.ToBoolean(row.Cells[0].Value) == ((PartChoice)row.Tag).Available),
+                "Select all missed an available part or selected an unavailable one.");
+            if (capture) Capture(dialog,"parts-all");
+            Console.WriteLine("PASS Select all: {0} available, {1} hidden by search, {2} unavailable.",
+                available, available-visible, all.Length-available);
+            Press(dialog, "SelectCircuits");
+            Require(grid.Rows.Cast<DataGridViewRow>().All(row => {
+                var p = (PartChoice)row.Tag;
+                return Convert.ToBoolean(row.Cells[0].Value) == (p.Available && p.Colors.Length > 0);
+            }), "Select circuit parts did not restore exactly the detected subset.");
+            Press(dialog, "ClearParts");
+            Require(!Find<Button>(dialog,"ConfirmParts").Enabled &&
+                !grid.Rows.Cast<DataGridViewRow>().Any(r => Convert.ToBoolean(r.Cells[0].Value)),
+                "Clear left a pending selection.");
+        }
+
+        static void Choose(Form form, bool confirm)
+        {
+            var picker = Find<PartPicker>(form, "Part");
+            var prior = picker.SelectedNames;
+            WithChecklist(form, dialog => {
+                CheckSelectAll(dialog, Expected[0], !confirm);
+                if (!confirm) { Press(dialog,"CancelParts"); return; }
+                var grid = Find<DataGridView>(dialog,"PartChoices");
+                var search = Find<TextBox>(dialog,"SearchParts");
+                // Search each occurrence separately. All previous checks
+                // must survive filtering, including out-of-view entries.
+                foreach (var name in Expected)
+                {
+                    search.Text = name;
+                    var row = grid.Rows.Cast<DataGridViewRow>().Single(r =>
+                        String.Equals(((PartChoice)r.Tag).Name, name, StringComparison.OrdinalIgnoreCase));
+                    Require(((PartChoice)row.Tag).Available, name + " is unavailable.");
+                    Click(grid, row, 1);
+                    Require(Convert.ToBoolean(row.Cells[0].Value), name + " was not checked.");
+                }
+                search.Text = "21922";
+                Require(grid.Rows.Cast<DataGridViewRow>().Count(r => Convert.ToBoolean(r.Cells[0].Value)) == 4,
+                    "Checklist forgot selections after filtering.");
+                Capture(dialog,"parts");
+                Press(dialog,"ConfirmParts");
+            });
             if (confirm)
                 Require(picker.SelectedNames.Length == 4 &&
                     !Expected.Except(picker.SelectedNames, StringComparer.OrdinalIgnoreCase).Any(),
@@ -185,6 +215,28 @@ namespace FixtureChecker
 
         static void Offline()
         {
+            // Host the real modal picker in a plain form. No checker Shown
+            // handler runs, so these tests can never start a CAD scan.
+            using (var host = new Form { ShowInTaskbar=false })
+            {
+                var picker = new PartPicker();
+                host.Controls.Add(picker);
+                picker.LoadChoices(new System.Collections.Generic.List<PartChoice> {
+                    new PartChoice { Name="plate-A.par:1", Available=true, Colors=new[] {"Green"} },
+                    new PartChoice { Name="plate-A.par:2", Available=true, Colors=new[] {"Green"} },
+                    new PartChoice { Name="block-B.par:1", Available=true },
+                    new PartChoice { Name="missing.par:1", Available=false, Colors=new[] {"Red"} }
+                });
+                host.Show();
+                WithChecklist(host, dialog => {
+                    CheckSelectAll(dialog,"plate-A.par:1",false);
+                    Press(dialog,"SelectAllParts");
+                    Press(dialog,"ConfirmParts");
+                });
+                Require(picker.SelectedNames.SequenceEqual(new[] {"plate-A.par:1","plate-A.par:2","block-B.par:1"}),
+                    "OK did not commit every available occurrence.");
+                host.Close();
+            }
             // Do not show the window. Shown would start the Solid Edge worker.
             using (var form = new CheckerWindow(false))
             {
@@ -251,7 +303,7 @@ namespace FixtureChecker
                 "Slider did not restore the configured limits or camera.");
         }
 
-        public static void Run(bool live)
+        public static void Run(bool live, bool allParts)
         {
             if (!live) { Offline(); return; }
             using (new OleMessageFilter())
@@ -274,8 +326,22 @@ namespace FixtureChecker
                         WaitForWork(form);
                         Choose(form,false);
                         Choose(form,true);
+                        int expectedCount=Expected.Length;
+                        if (allParts)
+                        {
+                            WithChecklist(form, dialog => {
+                                expectedCount=Findings<PartChoice>(Find<DataGridView>(dialog,"PartChoices")).Count(x=>x.Available);
+                                Press(dialog,"SelectAllParts");
+                                Press(dialog,"ConfirmParts");
+                            });
+                            var chosen=Find<PartPicker>(form,"Part").SelectedNames;
+                            Require(chosen.Length==expectedCount && expectedCount>Expected.Length &&
+                                !Expected.Except(chosen).Any(),"All-parts selection lost a circuit part or an unpainted part.");
+                        }
+                        var elapsed=Stopwatch.StartNew();
                         Press(form,"Check");
                         WaitForWork(form);
+                        Console.WriteLine("Checked {0} selected parts in {1:0.0} s.", expectedCount,elapsed.Elapsed.TotalSeconds);
                         Require(overview.Visible && overview.RowCount>0,"Missing overview. "+Status(form));
                         Require(sets.Count == before && start.Matches(new Camera(view)), "Scan changed the current preview.");
                         int total = overview.RowCount;
@@ -285,7 +351,14 @@ namespace FixtureChecker
                             .ThenBy(x => x.Members.Length).FirstOrDefault();
                         Require(path!=null, "No trace spans multiple selected parts.");
                         var parts = Find<ComboBox>(form,"PartFilter");
-                        Require(parts.Enabled && parts.Items.Count==5,"Missing part filters.");
+                        Require(parts.Enabled && parts.Items.Count==expectedCount+1,"Missing part filters.");
+                        if (allParts)
+                        {
+                            Require(Status(form).Contains(expectedCount+" parts scanned"),"Missing all-parts coverage.");
+                            parts.SelectedIndex=expectedCount;
+                            Require(Status(form).Contains("No colored bores"),"An uncolored part needs a coverage explanation.");
+                            parts.SelectedIndex=0;
+                        }
                         Capture(form,"overview");
                         CheckHelp(form);
                         Press(form,"QuickGuide");
@@ -301,6 +374,8 @@ namespace FixtureChecker
                         Require(grid.Visible, "Integrity tab failed to display results.");
                         issues.Checked = false;
                         var all = Findings<IntegrityFinding>(grid);
+                        if (allParts) Require(all.Count(CombinedScan.Issue)==20 && !all.Any(x=>x.Status=="Error"),
+                            "Unpainted occurrences created false issues or hid actual reviews.");
                         int connections = all.Count(x => x.Check=="Connection");
                         int blocks = all.Count(x => x.Check=="Block-off");
                         Require(connections == 45 && blocks == 4 && total == 11, "Unexpected 21922 paths, connections or stops.");
@@ -386,6 +461,7 @@ namespace FixtureChecker
                         Require(gaps.Visible && defaultRows.Length>0 && defaultRows.All(x => x.First.Selection==x.Second.Selection),
                             "No results or a clearance measured across different parts.");
                         Console.WriteLine("21922 default clearance pairs: " + defaultRows.Length);
+                        if (allParts) Require(defaultRows.Length==147,"Extra gauge parts changed clearance results.");
                         Require(defaultRows.All(x=>x.Gap.HasValue) &&
                             !defaultRows.Any(x=>x.Gap>0 && Math.Abs(x.Gap.Value-.012)<.00001) &&
                             !ClearanceResults.Members(defaultRows).Any(f=>f.Diameter(.838) || f.Diameter(.4475)),

@@ -47,6 +47,20 @@ namespace FixtureChecker
                 Pose=new Pose { Z=a.Z, Offset=origin+a.Z*.052 },Center=origin+a.Z*.026 };
             hw.Parts.Add(ring);
             Require(check().Single(x=>x.Check=="O-ring").Status=="Matched","Inward ring axis and datum");
+            // A selected library part's unpainted bore must not compete
+            // with the actual mate, and its ring must still be checked.
+            var accessory = Wall("Seal",2,.25,0,.10,10,11);
+            accessory.Color="";
+            bodies["Seal"]=new List<Surface>{Wall("Seal",1,0,0,0,10,20,30),accessory};
+            locations["Seal"]=new ScanLocation {Selection="Seal",Placement=b};
+            port.Color="";
+            var unpainted=check();
+            Require(unpainted.Single(x=>x.Check=="O-ring").Status=="Matched" &&
+                unpainted.Single(x=>x.Check=="Trace").Members.Contains(port) &&
+                !unpainted.Any(x=>x.Check=="Component"),"Unpainted mate or selected hardware confused a joint.");
+            bodies.Remove("Seal");
+            locations.Remove("Seal");
+            port.Color="Cyan";
             ring.Problem="missing file link";
             Require(check().Single(x=>x.Check=="O-ring").Status=="Error","Broken link cannot satisfy a joint");
             ring.Problem=null;
@@ -70,6 +84,15 @@ namespace FixtureChecker
                 SecondFaces=new[]{port}}}).Length==2, "Face deduplication lost a repeated ID.");
             var zoom = SolidEdgeSource.TraceBounds(locations,new[]{gland,port});
             Require(Math.Abs(zoom.Center[0]/.0254-(origin.X+(.052-1)/2)) < .000001,"Assembly-space trace bounds");
+            var local=new CombinedScan.LocalPart { Faces=bodies["plate"] };
+            var first=local.Faces[0];
+            local.Pairs.Add(new Finding {First=first,Second=gland,FirstFaces=new[]{first},SecondFaces=new[]{gland},Gap=.14});
+            var copy=local.CopyFor("plate:2",()=>false);
+            var pair=copy.Pairs.Single();
+            Require(pair.First==copy.Faces[0] && pair.Second==copy.Faces[1] && pair.Gap==.14 &&
+                pair.FirstFaces.Single()==pair.First && pair.SecondFaces.Single()==pair.Second &&
+                pair.First!=first && pair.Second!=gland && copy.Faces.All(f=>f.Selection=="plate:2") &&
+                first.Selection=="plate","Repeated geometry lost its instance-specific face references.");
             Console.WriteLine("PASS rotated joints, same IDs, mixed circuits, stops, seals, offsets and trace bounds.");
         }
     }

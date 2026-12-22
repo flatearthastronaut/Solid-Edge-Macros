@@ -97,7 +97,7 @@ namespace FixtureChecker
             load=ActionButton("LoadParts","Load active file","load","Refresh after switching Solid Edge documents.");
             run=ActionButton("Check","Run checks","scan","Measure clearances and trace connections through the selected parts.",true);
             cancel=ActionButton("Cancel","Cancel","stop","Stop the scan after the current Solid Edge call.");
-            tips.SetToolTip(parts,"Check one or more active parts. The list preselects parts with detected circuit colors.");
+            tips.SetToolTip(parts,"Choose circuit parts, all available parts, or individual occurrences.");
             var source=Strip(1,load,parts,run,cancel);
             source.Margin=new Padding(0,6,0,7);
             layout.Controls.Add(source,0,1);
@@ -322,7 +322,7 @@ namespace FixtureChecker
                 Caption("Select a result to zoom. Use the arrow keys to step through the list.",false,Muted));
             key.Margin=new Padding(4,7,4,4);
             guidePanel.Controls.Add(key,0,2);
-            guidePanel.Controls.Add(Caption("Parts with circuit colors start checked. Choose both mating parts to inspect connections, block-offs and O-rings.",false,Muted),0,3);
+            guidePanel.Controls.Add(Caption("Circuit parts start checked. Use Select all parts to include available uncolored mates, or choose individual parts.",false,Muted),0,3);
             return guidePanel;
         }
     }

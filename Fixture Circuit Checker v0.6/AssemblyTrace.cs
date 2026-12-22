@@ -14,18 +14,26 @@ namespace FixtureChecker
             var used = new HashSet<Hardware>();
             var inspected = new HashSet<Tuple<Hardware,Surface>>();
             var paths = new List<Path>();
+            // Keep library hardware in its existing seat/transfer checks.
+            // A plug's drive socket is not a continuation of a drilled line.
+            var accessories = hardware == null ? new HashSet<string>() :
+                new HashSet<string>(hardware.Parts.Where(h => h.Family!="Transfer" || h.Bores.Any(Gland))
+                    .Select(h => h.Name));
             foreach (var pair in parts)
             {
+                if (cancel != null && cancel()) throw new OperationCanceledException();
                 Pose pose = locations[pair.Key].Placement ?? new Pose();
                 var data = hardware == null ? null : new Inventory { Plate=pose, Parts=hardware.Parts };
                 var body = new TraceEngine(pair.Value,data) { selection=pair.Key, placement=pose,
                     claimed=used, inspectedGlands=inspected, circuit="Assembly" };
                 bodies.Add(body);
-                var local = body.Paths(cancel);
-                if (!local.Any(p => p.Painted))
-                    body.Add("Review","Component",null,pair.Key + " has no recognized passage color. No local clearance checks.");
-                paths.AddRange(local);
+                if (!accessories.Contains(pair.Key) || pair.Value.Any(s => s.Kind==Surface.Cylinder && s.Circuit!=""))
+                    paths.AddRange(body.Paths(cancel));
             }
+            // Unpainted bodies still supply mating geometry. Summarize the
+            // absence of a circuit once, instead of warning for every bolt.
+            if (bodies.Count>0 && !paths.Any(p => p.Painted))
+                bodies[0].Add("Review","Component",null,"No recognized passage colors in this selection. No local clearance checks.");
             Join(paths,bodies,cancel,hasFace);
 
             // Flood the full physical network. A cap receives a seal check on
