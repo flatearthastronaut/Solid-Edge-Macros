@@ -1,0 +1,328 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+
+namespace FixtureChecker
+{
+    internal sealed partial class CheckerWindow
+    {
+        static readonly Color Ink=Color.FromArgb(28,53,66), Teal=Color.FromArgb(0,100,104),
+            Muted=Color.FromArgb(75,99,113), Pale=Color.FromArgb(237,244,246),
+            Line=Color.FromArgb(207,222,227), Danger=Color.FromArgb(174,43,44),
+            Amber=Color.FromArgb(142,82,0), Good=Color.FromArgb(14,110,80);
+
+        // Images are shared across grid cells and controls for the life of the
+        // window. A drag must not allocate a new bitmap for every repainted cell.
+        Image Glyph(string key, Color color, int size=19)
+        {
+            string id = key + "-" + size + "-" + color.ToArgb();
+            Image image;
+            if (!images.TryGetValue(id,out image)) images[id] = image = GraphicsKit.Icon(key,size,color);
+            return image;
+        }
+
+        Button ActionButton(string name,string text,string key,string hint,bool primary=false)
+        {
+            var b = new Button { Name=name, Text=" "+text, AccessibleName=text, AutoSize=true,
+                AutoSizeMode=AutoSizeMode.GrowAndShrink, FlatStyle=FlatStyle.Flat,
+                BackColor=primary ? Teal : Color.White, ForeColor=primary ? Color.White : Ink,
+                Anchor=AnchorStyles.Left, Margin=new Padding(2,2,3,2), Padding=new Padding(9,4,9,4),
+                TextImageRelation=TextImageRelation.ImageBeforeText, UseVisualStyleBackColor=false,
+                Image=Glyph(key,primary?Color.White:Teal), Cursor=Cursors.Hand };
+            b.FlatAppearance.BorderColor=primary?Teal:Line;
+            b.FlatAppearance.MouseOverBackColor=primary?Color.FromArgb(0,123,127):Pale;
+            tips.SetToolTip(b,hint);
+            return b;
+        }
+
+        Label Caption(string text, bool bold=false, Color? color=null, float size=10)
+        {
+            return new Label { Text=text, AutoSize=true, UseMnemonic=false, ForeColor=color??Ink,
+                Anchor=AnchorStyles.Left, Margin=new Padding(4,3,5,3),
+                Font=new Font(Font.FontFamily,size,bold?FontStyle.Bold:FontStyle.Regular) };
+        }
+
+        // The variable dimension receives all remaining space. Auto-sized controls
+        // keep their labels and image margins when Windows scales the form.
+        static TableLayoutPanel Stack(int rows,int flexible)
+        {
+            var box = new TableLayoutPanel { ColumnCount=1, RowCount=rows, Dock=DockStyle.Fill, Margin=Padding.Empty };
+            box.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            for(int i=0;i<rows;i++) box.RowStyles.Add(i==flexible ?
+                new RowStyle(SizeType.Percent,100) : new RowStyle(SizeType.AutoSize));
+            return box;
+        }
+
+        static TableLayoutPanel Strip(int flexible,params Control[] fields)
+        {
+            var row = new TableLayoutPanel { AutoSize=true, Dock=DockStyle.Top, Margin=Padding.Empty,
+                ColumnCount=fields.Length, RowCount=1 };
+            for (int i=0;i<fields.Length;i++)
+            {
+                row.ColumnStyles.Add(i==flexible?new ColumnStyle(SizeType.Percent,100):new ColumnStyle(SizeType.AutoSize));
+                row.Controls.Add(fields[i],i,0);
+            }
+            return row;
+        }
+
+        PictureBox Picture(Image img)
+        {
+            return new PictureBox { Image=img, Width=img.Width, Height=img.Height, Anchor=AnchorStyles.Left,
+                SizeMode=PictureBoxSizeMode.CenterImage, Margin=new Padding(4) };
+        }
+
+        void BuildWindow()
+        {
+            var layout=Stack(6,3);
+            layout.Padding=new Padding(16,8,16,7);
+            Controls.Add(layout);
+            // Use the original PNG for the in-window logo. Converting the
+            // multi-resolution shell icon can lose the PNG alpha channel.
+            using (var stream=typeof(CheckerWindow).Assembly.GetManifestResourceStream("FixtureChecker.Logo"))
+            using (var logo=Image.FromStream(stream)) images["product"]=new Bitmap(logo,34,34);
+            guide=ActionButton("QuickGuide","Quick guide","overview","Show the illustrated guide. Click Back to return to your results.");
+            var manual=ActionButton("HowTo","How to Use this Macro","help","Open the instructions, checking rules and result key. Press F1 anytime.");
+            manual.Click+=delegate { OpenHelp(); };
+            KeyPreview=true;
+            KeyDown+=delegate(object sender,KeyEventArgs e) {
+                if(e.KeyCode==Keys.F1) { e.Handled=true; e.SuppressKeyPress=true; OpenHelp(); }
+            };
+            var title=Caption(Title,true,Ink,16);
+            var version=Caption(" v0.5 ",true,Teal,9);
+            version.BackColor=Pale;
+            version.Padding=new Padding(4,3,4,3);
+            layout.Controls.Add(Strip(3,Picture(images["product"]),title,version,new Label { AutoSize=true },guide,manual),0,0);
+
+            load=ActionButton("LoadParts","Load active file","load","Refresh after switching Solid Edge documents.");
+            run=ActionButton("Check","Run checks","scan","Measure clearances, trace the plate and check assembly hardware in one pass.",true);
+            cancel=ActionButton("Cancel","Cancel","stop","Stop the scan after the current Solid Edge call.");
+            tips.SetToolTip(parts,"Choose the active mounting plate. Hardware checks need the assembly.");
+            var source=Strip(1,load,parts,run,cancel);
+            source.Margin=new Padding(0,6,0,7);
+            layout.Controls.Add(source,0,1);
+
+            tabs[0]=ActionButton("OverviewTab","Overview","overview","See totals by circuit. Click a circuit to highlight its route.");
+            tabs[1]=ActionButton("ClearancesTab","Clearances","clearance","Adjust gap limits, inspect individual pairs or highlight a group.");
+            tabs[2]=ActionButton("IntegrityTab","Circuit integrity","integrity","Check connectivity, plug placement, transfers and missing seals.");
+            for(int i=0;i<tabs.Length;i++)
+            {
+                int n=i;
+                tabs[i].Click+=delegate { ShowPage((Page)n); };
+                tabs[i].FlatAppearance.BorderSize=0;
+                tabs[i].FlatAppearance.MouseOverBackColor=Color.Empty;
+                tabs[i].Padding=new Padding(10,6,10,6);
+                tabs[i].Font=new Font(Font,FontStyle.Bold);
+            }
+            restore=ActionButton("RestoreView","Restore view","restore","Remove checker highlights and return to the original zoom and typed limits.");
+            circuits.DrawItem += DrawFilter;
+            circuits.ItemHeight=Font.Height+5;
+            tips.SetToolTip(circuits,"Filter all three tabs. A clearance pair belongs to both of its circuit colors.");
+            var filter=Picture(Glyph("filter",Muted));
+            var nav=Strip(3,tabs[0],tabs[1],tabs[2],new Label {AutoSize=true},filter,circuits,restore);
+            nav.Margin=new Padding(0,2,0,8);
+            layout.Controls.Add(nav,0,2);
+            layout.Controls.Add(body,0,3);
+
+            var message=Stack(2,1);
+            status=Caption("",true);
+            status.Name="Status";
+            status.AutoSize=false;
+            status.Dock=DockStyle.Fill;
+            status.Height=Font.Height+4;
+            status.AutoEllipsis=true;
+            detail=Caption("",false,Muted);
+            detail.Name="Detail";
+            detail.AutoSize=false;
+            detail.Dock=DockStyle.Fill;
+            detail.AutoEllipsis=true;
+            detail.Margin=new Padding(4,0,4,2);
+            message.RowStyles[0]=new RowStyle(SizeType.Absolute,Font.Height+8);
+            message.Controls.Add(status,0,0);
+            message.Controls.Add(detail,0,1);
+            signal=Picture(Glyph("info",Teal,26));
+            var bar=Strip(1,signal,message);
+            bar.BackColor=Pale;
+            bar.AutoSize=false;
+            bar.Height=3*Font.Height+19;
+            bar.Padding=new Padding(6,3,4,3);
+            bar.Margin=new Padding(0,7,0,2);
+            layout.Controls.Add(bar,0,4);
+            var readOnly=Caption("Read-only   /   Run again after edits",false,Muted,9);
+            readOnly.Anchor=AnchorStyles.Right;
+            layout.Controls.Add(Strip(3,Legend("Plate passage",Color.FromArgb(0,202,218)),
+                Legend("Other feature",Color.FromArgb(210,37,185)),Legend("Circuit trace",Color.FromArgb(247,206,30)),readOnly),0,5);
+
+            pages[0]=OverviewPage();
+            pages[1]=ClearancePage();
+            pages[2]=IntegrityPage();
+            guidePage=BuildGuide();
+        }
+
+        Control Legend(string text, Color color)
+        {
+            var label=Caption(text,false,Muted,9);
+            label.Padding=new Padding(19,0,8,0);
+            label.Paint+=delegate(object sender,PaintEventArgs e) {
+                using(var brush=new SolidBrush(color)) e.Graphics.FillRectangle(brush,1,(label.Height-10)/2,12,10);
+                e.Graphics.DrawRectangle(Pens.DarkSlateGray,1,(label.Height-10)/2,12,10);
+            };
+            return label;
+        }
+
+        Control OverviewPage()
+        {
+            var panel=Stack(4,2);
+            var cards=new TableLayoutPanel { ColumnCount=4,RowCount=1,Dock=DockStyle.Top,Height=90,Margin=Padding.Empty };
+            string[] icons={"error","review","clearance","plug"};
+            string[] labels={"Integrity errors","Integrity reviews","Clearance pairs","Plugs matched"};
+            for (int i=0;i<4;i++)
+            {
+                int n=i;
+                cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));
+                var b=new MetricButton { Name="Metric"+i, Margin=new Padding(3), Cursor=Cursors.Hand,
+                    FlatStyle=FlatStyle.Flat, Next=Glyph("arrow",Muted,18), TabStop=true };
+                tips.SetToolTip(b,"Open "+labels[i].ToLowerInvariant()+".");
+                b.Dock=DockStyle.Fill;
+                b.AutoSize=false;
+                b.Font=new Font(Font.FontFamily,11,FontStyle.Bold);
+                b.TextAlign=ContentAlignment.MiddleLeft;
+                b.ImageAlign=ContentAlignment.MiddleLeft;
+                b.Click+=delegate { OpenMetric(n); };
+                cards.Controls.Add(b,i,0);
+                tiles[i]=b;
+            }
+            panel.Controls.Add(cards,0,0);
+            routeTitle=Caption("Circuit paths",true,Ink,11);
+            routeTitle.Margin=new Padding(3,13,0,8);
+            panel.Controls.Add(routeTitle,0,1);
+            routes=MakeGrid("OverviewGrid","Circuit","Path","Plate faces","Plugs matched","Errors","Review","Gap pairs","Action");
+            routes.RowTemplate.MinimumHeight=43;
+            panel.Controls.Add(routes,0,2);
+            panel.Controls.Add(Caption("A gap between two circuits appears on both rows and counts once in the total. Traced paths can still have hardware errors.",false,Muted,9),0,3);
+            return panel;
+        }
+
+        // These remain ordinary keyboard-accessible buttons. Drawing the count
+        // separately keeps it legible beside its label and the navigation arrow.
+        sealed class MetricButton : Button
+        {
+            public Image Next;
+            public string Count, Description;
+            bool hover;
+            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover=true; Invalidate(); }
+            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover=false; Invalidate(); }
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g=e.Graphics;
+                g.Clear(BackColor);
+                if(Count==null) return;
+                int pad=Font.Height*2/3;
+                int x=pad*2+Image.Width;
+                int width=Width-x-Next.Width-pad;
+                g.DrawImageUnscaled(Image,pad,(Height-Image.Height)/2);
+                g.DrawImageUnscaled(Next,Width-pad-Next.Width,(Height-Next.Height)/2);
+                var flags=TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|
+                    TextFormatFlags.EndEllipsis|TextFormatFlags.NoPadding;
+                using(var number=new Font(Font.FontFamily,Count.Length<5?19:10,FontStyle.Bold))
+                using(var caption=new Font(Font.FontFamily,10,FontStyle.Bold))
+                {
+                    int top=(Height-number.Height-caption.Height)/2;
+                    TextRenderer.DrawText(g,Count,number,new Rectangle(x,top,width,number.Height),ForeColor,flags);
+                    TextRenderer.DrawText(g,Description,caption,new Rectangle(x,top+number.Height,width,caption.Height),ForeColor,flags);
+                }
+                if(hover || (Focused && ShowFocusCues))
+                    using(var p=new Pen(ForeColor,2)) g.DrawRectangle(p,1,1,Width-2,Height-2);
+            }
+        }
+
+        Control ClearancePage()
+        {
+            var panel=Stack(4,3);
+            reset=ActionButton("Reset","Restore defaults","reset","Reset both clearance limits and the slider to 0.250 in.");
+            var first=Caption("Between circuits (in)");
+            var second=Caption("To other holes (in)");
+            passages.Anchor=holes.Anchor=AnchorStyles.Left;
+            tips.SetToolTip(passages,"Minimum wall between two different circuits. Same-color pairs are excluded.");
+            tips.SetToolTip(holes,"Minimum wall from a passage to an unclassified bore, pilot, counterbore or screw hole.");
+            panel.Controls.Add(Strip(6,Picture(Glyph("clearance",Teal)),first,passages,
+                second,holes,reset,new Label {AutoSize=true}),0,0);
+            highlight=ActionButton("HighlightAll","Highlight all","highlight","Highlight both holes of every measured pair below the slider value in magenta.");
+            cutoff=Caption("",true,Color.FromArgb(147,24,119));
+            cutoff.Name="CutoffLabel";
+            tips.SetToolTip(slider,"Drag to use one temporary limit. Left and right arrows change it by .001 inch. Restore view returns to your typed limits.");
+            slider.Height=42;
+            var bar=Strip(3,highlight,cutoff,Caption("0.000"),slider,Caption("0.500"));
+            bar.Margin=new Padding(0,4,0,0);
+            panel.Controls.Add(bar,0,1);
+            gapTitle=Caption("",true,Teal);
+            gapTitle.Margin=new Padding(3,4,3,8);
+            panel.Controls.Add(gapTitle,0,2);
+            gaps=MakeGrid("ClearancesGrid","Status","Gap (in)","Target (in)","Circuit","Passage face","Against","Other face");
+            panel.Controls.Add(gaps,0,3);
+            return panel;
+        }
+
+        Control IntegrityPage()
+        {
+            var panel=Stack(2,1);
+            trace=ActionButton("Trace","Trace circuit","trace","Choose one circuit or select a result to trace that connected group in yellow.");
+            checkTitle=Caption("",true,Teal);
+            checkTitle.Anchor=AnchorStyles.Right;
+            issues.Margin=new Padding(11,3,13,3);
+            tips.SetToolTip(issues,"Keep only errors and items requiring review.");
+            var row=Strip(4,Picture(Glyph("filter",Muted)),type,issues,trace,checkTitle);
+            row.Margin=new Padding(0,2,0,7);
+            panel.Controls.Add(row,0,0);
+            checks=MakeGrid("IntegrityGrid","Status","Circuit","Check","Plate face","Detail");
+            panel.Controls.Add(checks,0,1);
+            return panel;
+        }
+
+        Control BuildGuide()
+        {
+            var guidePanel=Stack(4,1);
+            guidePanel.AutoScroll=true;
+            guidePrompt=Caption("",true,Ink,12);
+            guidePrompt.Margin=new Padding(4,8,4,11);
+            guidePanel.Controls.Add(guidePrompt,0,0);
+            var cards=new TableLayoutPanel { ColumnCount=4,RowCount=1,Dock=DockStyle.Fill,Margin=Padding.Empty,MinimumSize=new Size(0,242) };
+            string[] keys={"gap","trace","plug","seal"};
+            string[] titles={"Measure gaps","Follow a circuit","Check plugs","Find missing seals"};
+            string[] copy={
+                "Start at .250 in. Drag the slider to highlight every measured pair below one temporary limit.",
+                "Click a circuit in Overview to see the connected passages in yellow. Separate branches stay separate.",
+                "Click a plug result to zoom to its seat. Size, position and direction must match the opening.",
+                "Click an O-ring error to see the feed and recess. A saved placement can still have a missing part file." };
+            for (int i=0;i<4;i++)
+            {
+                cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));
+                var card=Stack(3,2);
+                card.BackColor=Color.FromArgb(245,249,250);
+                card.Margin=new Padding(4,3,4,5);
+                card.Padding=new Padding(10,7,10,8);
+                var image=GraphicsKit.Sketch(keys[i],410,192);
+                images.Add("guide-"+keys[i],image);
+                var picture=new PictureBox { Image=image,SizeMode=PictureBoxSizeMode.Zoom,Dock=DockStyle.Top,Height=107,
+                    AccessibleName=titles[i] };
+                var headline=Caption(titles[i],true,Teal,11);
+                var note=Caption(copy[i],false,Ink);
+                note.AutoSize=false;
+                note.Dock=DockStyle.Fill;
+                card.Controls.Add(picture,0,0);
+                card.Controls.Add(headline,0,1);
+                card.Controls.Add(note,0,2);
+                cards.Controls.Add(card,i,0);
+            }
+            guidePanel.Controls.Add(cards,0,1);
+            var key=Strip(6,Picture(Glyph("error",Danger)),Caption("Error",true,Danger),
+                Picture(Glyph("review",Amber)),Caption("Review",true,Amber),
+                Picture(Glyph("ok",Good)),Caption("Matched",true,Good),
+                Caption("Select a result to zoom. Use the arrow keys to step through the list.",false,Muted));
+            key.Margin=new Padding(4,7,4,4);
+            guidePanel.Controls.Add(key,0,2);
+            guidePanel.Controls.Add(Caption("A part supports gap checks and tracing. Open its assembly to check plugs, transfers and O-rings.",false,Muted),0,3);
+            return guidePanel;
+        }
+    }
+}
