@@ -21,9 +21,17 @@ namespace FixtureChecker
                 Regression.Run();
                 InterfaceTests.Run();
                 SaeClearanceTests.Run();
+                SaePlugTests.Run();
                 CircuitColorTests.Run();
                 CheckCombined();
                 Console.WriteLine("PASS independent clearance and integrity checks on shared faces.");
+                if (args.Contains("-PlugAssembly", StringComparer.OrdinalIgnoreCase))
+                    PlugAssemblyTests.Run();
+                if (args.Contains("-PlugWindow", StringComparer.OrdinalIgnoreCase))
+                {
+                    Application.EnableVisualStyles();
+                    WindowSmoke.PlugWindow();
+                }
                 if (args.Contains("-Live", StringComparer.OrdinalIgnoreCase))
                     using (new OleMessageFilter()) CheckLive();
                 if (args.Contains("-Activation", StringComparer.OrdinalIgnoreCase))

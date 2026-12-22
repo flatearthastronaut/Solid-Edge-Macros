@@ -17,7 +17,7 @@ namespace FixtureChecker
             return new Pose((double[])matrix);
         }
 
-        internal Inventory ReadHardware(Func<bool> cancelled, Action<ScanProgress> progress, bool includeSelected=false)
+        internal Inventory ReadHardware(Func<bool> cancelled, Action<ScanProgress> progress, ISet<string> selectedParts=null)
         {
             if (occurrence == null) return null; // No negative assertions from a standalone plate.
             var data = new Inventory { Plate = Placement(occurrence) };
@@ -25,13 +25,14 @@ namespace FixtureChecker
             int count = components.Count;
             string selected = occurrence.Name;
             var geometry = new Dictionary<string,List<Surface>>(StringComparer.OrdinalIgnoreCase);
+            var invalidPlugs = new Dictionary<string,bool>(StringComparer.OrdinalIgnoreCase);
             for (int i = 1; i <= count; ++i)
             using (var item = new ComScope())
             {
                 Report(cancelled, progress, ScanStage.Hardware, i-1, count);
                 var o = Keep(item, components.Item(i));
                 string name = o.Name;
-                if (!includeSelected && name == selected) continue;
+                if ((selectedParts == null || selectedParts.Count == 1) && name == selected) continue;
                 try
                 {
                     if (visibleOnly && !o.Visible) continue;
@@ -60,11 +61,17 @@ namespace FixtureChecker
                         }
                         continue;
                     }
-                    string family = Hardware.Identify(System.IO.Path.GetFileName(o.OccurrenceFileName) ?? "");
+                    string file = System.IO.Path.GetFileName(o.OccurrenceFileName) ?? "";
+                    string family = Hardware.Identify(file);
                     if (family == "") family = Hardware.Identify(name);
-                    if (family == "") continue;
-                    var h = new Hardware { Name = name, Family = family, Pose = Placement(o) };
-                    data.Parts.Add(h);
+                    bool unselected = selectedParts == null || !selectedParts.Contains(name);
+                    if (family == "" && !unselected) continue;
+                    var h = new Hardware { Name = name, FileName = file, Family = family };
+                    if (family != "")
+                    {
+                        h.Pose = Placement(o);
+                        data.Parts.Add(h);
+                    }
                     // A broken link can still have a name, BOM entry, transform
                     // and Visible=true. Never use any of them alone as evidence.
                     // Conversely, an inactive occurrence can be fully resolved.
@@ -74,7 +81,30 @@ namespace FixtureChecker
                     {
                         double x,y,z,u,v,w;
                         o.Range(out x, out y, out z, out u, out v, out w);
-                        Bounds(h, x,y,z,u,v,w);
+                        Bounds(h, x,y,z,u,v,w,unselected ? data : null);
+                    }
+                    if (family == "") continue;
+                    // An imported part may have readable placement and bounds
+                    // even when Solid Edge rejects the solid for face traversal.
+                    // Reuse the status per model without opening hidden parts.
+                    if (h.Valid && Hardware.IsPlug(family) && o.Activate && o.Visible)
+                    {
+                        string path = o.OccurrenceFileName;
+                        if (!invalidPlugs.TryGetValue(path,out h.InvalidPlugBody))
+                        {
+                            var doc = Keep(item, o.OccurrenceDocument) as P.PartDocument;
+                            if (doc != null)
+                            {
+                                var models = Keep(item,doc.Models);
+                                if (models.Count == 1)
+                                {
+                                    var model = Keep(item,models.Item(1));
+                                    var body = Keep(item,model.Body) as G.Body;
+                                    h.InvalidPlugBody = body != null && !body.Valid;
+                                }
+                            }
+                            invalidPlugs.Add(path,h.InvalidPlugBody);
+                        }
                     }
                     if (!h.Valid || (family != "Transfer" && family != "Clamp")) continue;
                     if ((!o.Activate && !o.Visible) || o.HasBodyOverride || o.IsAdjustablePart)
@@ -126,32 +156,42 @@ namespace FixtureChecker
                     ReadChildren(data, Keep(scope, child.SubOccurrences), name, cancelled);
                     continue;
                 }
-                string family = Hardware.Identify(System.IO.Path.GetFileName(child.SubOccurrenceFileName) ?? "");
-                if (family == "" || family == "Transfer" || family == "Clamp") continue;
-                Array m = new double[16];
-                child.GetMatrix(ref m);
-                var h = new Hardware { Name = name, Family = family, Pose = new Pose((double[])m) };
+                string file = System.IO.Path.GetFileName(child.SubOccurrenceFileName) ?? "";
+                string family = Hardware.Identify(file);
+                var h = new Hardware { Name = name, FileName = file, Family = family };
+                // Nested solids are outside the top-level passage selection.
+                // Keep their ranges, but do not add uninspected transfer bores.
+                if (family != "" && family != "Transfer" && family != "Clamp")
+                {
+                    Array m = new double[16];
+                    child.GetMatrix(ref m);
+                    h.Pose = new Pose((double[])m);
+                    data.Parts.Add(h);
+                }
                 if (child.FileMissing()) h.Problem = "missing file link";
                 else
                 {
                     double x,y,z,u,v,w;
                     child.Range(out x,out y,out z,out u,out v,out w);
-                    Bounds(h,x,y,z,u,v,w);
+                    Bounds(h,x,y,z,u,v,w,data);
                 }
-                data.Parts.Add(h);
             }
         }
 
-        static void Bounds(Hardware h, double x,double y,double z,double u,double v,double w)
+        static void Bounds(Hardware h, double x,double y,double z,double u,double v,double w, Inventory unselected=null)
         {
             if (!(x < u && y < v && z < w && u-x < 1000 && v-y < 1000 && w-z < 1000))
                 h.Problem = "no usable solid bounds";
-            else if (h.Family.StartsWith("P4300") || h.Family == "Other ring" || h.Family == "AS seal" || h.Family == "Tube seal")
+            else if (h.Ring)
             {
                 // Check the actual ring center, not just a surviving assembly
                 // constraint. Bounding boxes can be larger than the true OD.
                 h.Center = new V(x+u,y+v,z+w) * (.5/MetresPerInch);
+                h.Span = new V(u-x,v-y,w-z) * (1/MetresPerInch);
             }
+            else if (unselected != null && !Hardware.IsPlug(h.Family))
+                unselected.Unselected.Add(new MateRange { Name=h.Name, Low=new V(x,y,z)*(1/MetresPerInch),
+                    High=new V(u,v,w)*(1/MetresPerInch) });
         }
 
         static List<Surface> ReadCylinders(P.PartDocument doc, Func<bool> cancelled)

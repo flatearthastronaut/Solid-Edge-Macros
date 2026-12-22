@@ -113,7 +113,7 @@ namespace FixtureChecker
                     foreach (var face in local.Faces) face.Selection = selection;
                     // Selecting an O-ring or plug must not remove it from the
                     // assembly inventory used by the plate's seat checks.
-                    if (bodies.Count == 0) hardware = source.ReadHardware(cancel,update,selections.Length > 1);
+                    if (bodies.Count == 0) hardware = source.ReadHardware(cancel,update,new HashSet<string>(selections));
                     if (!String.IsNullOrWhiteSpace(location.Part)) cache.Add(key,local);
                 }
                 var colors = local.Faces.Where(f => f.Kind==Surface.Cylinder && f.Circuit!="").Select(f=>f.Circuit).Distinct().ToArray();

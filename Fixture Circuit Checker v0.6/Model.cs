@@ -83,11 +83,30 @@ namespace FixtureChecker
 
     internal sealed class Hardware
     {
-        public string Name, Family, Problem;
+        public string Name, FileName, Family, Problem;
+        public bool InvalidPlugBody;
         public Pose Pose;
-        public V? Center;
+        public V? Center, Span;
         public List<Surface> Bores = new List<Surface>();
         public bool Valid { get { return String.IsNullOrEmpty(Problem) && Pose != null; } }
+        public bool Ring { get { return Family.StartsWith("P4300") || Family=="Other ring" ||
+            Family=="AS seal" || Family=="Tube seal"; } }
+
+        // Keep the HP5ON model distinct until its bearing face is located.
+        // It fits the same port as SAE PLUG-2 but has a different origin
+        // and axis direction. Occurrence display names can be reassigned.
+        public const string Hp5on = "SAE #2 HP5ON";
+
+        public static bool IsSaePlug(string family)
+        {
+            return family == "SAE #2" || family == Hp5on || family == "SAE #4" ||
+                family == "SAE #6" || family == "SAE #8" || family == "SAE #10";
+        }
+
+        public static bool IsPlug(string family)
+        {
+            return IsSaePlug(family) || (family != null && family.StartsWith("Koenig ",StringComparison.Ordinal));
+        }
 
         // These are library families with specific datum conventions. Do not
         // infer an O-ring size or plug type from an arbitrary occurrence suffix.
@@ -98,7 +117,11 @@ namespace FixtureChecker
             switch (file)
             {
                 case "SAE PLUG-2": return "SAE #2";
+                case "2_HP5ON-S_1": return Hp5on;
                 case "SAE PLUG-4": return "SAE #4";
+                case "SAE PLUG-6": return "SAE #6";
+                case "SAE PLUG-8": return "SAE #8";
+                case "SAE PLUG-10": return "SAE #10";
                 case "4 C5BU-S (DETAILED)": return "SAE #4 elbow";
                 case "MB-850-050": return "Koenig 5 mm";
                 case "MB-850-070": return "Koenig 7 mm";
@@ -130,16 +153,47 @@ namespace FixtureChecker
         }
     }
 
+    // An unselected component can obscure a port. Its range is enough to
+    // request a joint inspection, never enough to report a seal or a flow path.
+    internal sealed class MateRange
+    {
+        public string Name;
+        public V Low, High;
+
+        public bool Covers(V point, V axis, double radius, double tolerance)
+        {
+            // The mate must extend outside the deck, opposite the inward
+            // drilling direction. Coincident stock on the plate side cannot
+            // provide the opposing surface even if its range spans the port.
+            var outside = new V(axis.X>=0 ? Low.X : High.X, axis.Y>=0 ? Low.Y : High.Y,
+                axis.Z>=0 ? Low.Z : High.Z);
+            if ((outside-point).Dot(axis) >= -1e-6) return false;
+            // The projection of a circle on coordinate i has half-width
+            // r * sqrt(1 - axis[i]^2), including on a rotated occurrence.
+            return Covers(point.X,axis.X,radius,Low.X,High.X,tolerance) &&
+                   Covers(point.Y,axis.Y,radius,Low.Y,High.Y,tolerance) &&
+                   Covers(point.Z,axis.Z,radius,Low.Z,High.Z,tolerance);
+        }
+
+        static bool Covers(double p,double a,double r,double low,double high,double tolerance)
+        {
+            double half = r*Math.Sqrt(Math.Max(0,1-a*a));
+            return low <= p-half+tolerance && high >= p+half-tolerance;
+        }
+    }
+
     internal sealed class Inventory
     {
         public Pose Plate = new Pose();
         public List<Hardware> Parts = new List<Hardware>();
         public List<string> Warnings = new List<string>();
+        public List<MateRange> Unselected = new List<MateRange>();
     }
 
     internal sealed class IntegrityFinding
     {
         public string Status, Circuit, Check, Detail;
+        public bool DeadEnd, MissingMate;
         public Surface First, Against;
         public Surface[] Members;
         public V Focus;

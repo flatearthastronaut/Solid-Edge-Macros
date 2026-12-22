@@ -74,7 +74,7 @@ namespace FixtureChecker
                 sawProgress |= reading.Visible;
                 if (load.Enabled && !reading.Visible && sawProgress) break;
                 if (clock.Elapsed.TotalSeconds > 480)
-                    throw new TimeoutException("Timed out reading 21922. " + Status(form));
+                    throw new TimeoutException("Timed out reading the assembly. " + Status(form));
                 System.Threading.Thread.Sleep(25);
             } while (true);
             Console.WriteLine(Status(form));
@@ -651,6 +651,55 @@ namespace FixtureChecker
                         "An uncolored part must give the general color warning and restore activation.");
                 }
                 Console.WriteLine("PASS inactive 21922 tie bar, cancellation, uncolored body and restoration.");
+            }
+        }
+
+        public static void PlugWindow()
+        {
+            using (new OleMessageFilter())
+            using (var scope = new ComScope())
+            {
+                var app = (F.Application)scope.Own(Marshal.GetActiveObject("SolidEdge.Application"));
+                var doc = (object)scope.Own((object)app.ActiveDocument) as A.AssemblyDocument;
+                Require(doc!=null && doc.Name=="Circuit Checker Test Assembly.asm","Activate the plug specimen first.");
+                var sets = (F.HighlightSets)scope.Own(doc.HighlightSets);
+                var window = (F.Window)scope.Own((object)app.ActiveWindow);
+                var view = (F.View)scope.Own(window.View);
+                var start = new Camera(view);
+                int before = sets.Count;
+                using (var form = new CheckerWindow(false))
+                {
+                    form.Show();
+                    try
+                    {
+                        WaitForWork(form);
+                        Require(RunChecks(form,"plug-colors")==null,"Unexpected color warning.");
+                        Press(form,"IntegrityTab");
+                        var grid = Find<DataGridView>(form,"IntegrityGrid");
+                        var type = Find<ComboBox>(form,"CheckType");
+                        foreach (bool trace in new[] {true,false})
+                        {
+                            type.SelectedIndex=type.FindStringExact(trace ? "Dead ends" : "Missing mates");
+                            var rows=Findings<IntegrityFinding>(grid);
+                            Require(type.SelectedIndex>0 && rows.Length==(trace ? 14 : 3) &&
+                                rows.All(r=>r.Status=="Error" && (trace ? r.DeadEnd : r.MissingMate)),
+                                "Incorrect filter results for "+type.Text);
+                            Require(grid.Rows.Cast<DataGridViewRow>().All(row =>
+                                Convert.ToString(row.Cells[4].Value).Contains(((IntegrityFinding)row.Tag).First.Caption)),
+                                "Row is missing its feature and face ID.");
+                            Click(grid,grid.Rows[0]);
+                            Require(sets.Count==before+1 && !start.Matches(new Camera(view)),
+                                "Click did not zoom to "+type.Text+". "+Status(form));
+                            CheckSet(sets,before+1,FaceCount(rows[0].Members),trace ? Color.Yellow : Color.Cyan);
+                            Capture(form,trace ? "plug-dead-ends" : "plug-missing-mates");
+                            Press(form,"RestoreView");
+                            Require(sets.Count==before && start.Matches(new Camera(view)),"Failed to restore "+type.Text);
+                        }
+                    }
+                    finally { form.Close(); }
+                }
+                Require(sets.Count==before && start.Matches(new Camera(view)),"Preview remained after close.");
+                Console.WriteLine("PASS 14 dead ends, three missing mates, filters, zoom, highlight colors and view restoration.");
             }
         }
 

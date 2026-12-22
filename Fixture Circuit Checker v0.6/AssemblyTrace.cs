@@ -24,14 +24,19 @@ namespace FixtureChecker
             {
                 if (cancel != null && cancel()) throw new OperationCanceledException();
                 Pose pose = locations[pair.Key].Placement ?? new Pose();
-                var data = hardware == null ? null : new Inventory { Plate=pose, Parts=hardware.Parts };
+                var data = hardware == null ? null : new Inventory { Plate=pose, Parts=hardware.Parts,
+                    Unselected=hardware.Unselected, Warnings=hardware.Warnings };
                 var body = new TraceEngine(pair.Value,data) { selection=pair.Key, placement=pose,
                     claimed=used, inspectedGlands=inspected, circuit="Assembly" };
                 bodies.Add(body);
                 if (!accessories.Contains(pair.Key) || pair.Value.Any(s => s.Kind==Surface.Cylinder && s.Circuit!=""))
                     paths.AddRange(body.Paths(cancel));
             }
-            Join(paths,bodies,cancel,hasFace);
+            // A ring or plug can itself have flat faces. Never use those
+            // faces as the component opposing a seal recess.
+            var closures = hardware == null ? new HashSet<string>() :
+                new HashSet<string>(hardware.Parts.Where(h => h.Ring || Hardware.IsPlug(h.Family)).Select(h => h.Name));
+            Join(paths,bodies.Where(b => !closures.Contains(b.selection)).ToList(),cancel,hasFace);
 
             // Flood the full physical network. A cap receives a seal check on
             // the live side only. It cannot bridge two separate fluid paths.
@@ -77,13 +82,18 @@ namespace FixtureChecker
         // only when supported by the actual entrance or same cylinder geometry.
         bool AccessColor(Surface s)
         {
-            return (s.Diameter(.3906) || s.Diameter(.3834) || s.Diameter(.2674)) &&
-                adjacent[s].Any(t => t.Kind == Surface.Cone) || SaeLip(s) || Koenig(s);
+            return SaeLip(s) || Koenig(s) || (Sizes.Any(size => size.IsTap(s) || s.Diameter(size.Land)) &&
+                adjacent[s].Any(t => t.Kind == Surface.Cone));
         }
 
         static string ColorLabel(IEnumerable<Surface> faces)
         {
             return String.Join(" + ",faces.Select(s => s.Circuit).Where(c => c != "").Distinct().OrderBy(c => c));
+        }
+
+        static string Quantity(int count, string item)
+        {
+            return count+" "+item+(count==1 ? "" : "s");
         }
 
         static void TraceNetwork(List<Path> paths, HashSet<Mouth> handled)
@@ -124,13 +134,14 @@ namespace FixtureChecker
                     .SelectMany(t => body.adjacent[t])).FirstOrDefault(t => main.Contains(t) && t.Circuit != s.Circuit);
                 ++inconsistencies;
             }
-            int crossings=0, terminals=0, supplies=0, plugs=0, unknown=0;
+            int crossings=0, terminals=0, supplies=0, plugs=0, unknown=0, exposed=0, stops=0;
             foreach (var m in paths.SelectMany(p => p.Ends))
             {
                 var body = m.Path.Body;
                 if (m.Peer != null || m.Backing != null)
                 {
                     if (m.OpenJoin) ++crossings;
+                    else ++stops;
                     body.Joint(m,handled);
                     continue;
                 }
@@ -146,46 +157,61 @@ namespace FixtureChecker
                     ++unknown;
                     continue;
                 }
-                body.Endpoint(m,ref terminals,ref supplies,ref plugs,ref unknown);
+                body.Endpoint(m,ref terminals,ref supplies,ref plugs,ref unknown,ref exposed);
             }
             var issues = new List<string>();
             bool mixed = label.Contains(" + ");
             if (mixed) issues.Add("Different passage colors meet. Verify possible cross-feed.");
             if (inconsistencies != 0) issues.Add("Verify inconsistent face colors.");
-            if (supplies == 0 && terminals < 2) issues.Add("No confirmed supply and delivery pair.");
-            if (supplies > 1) issues.Add("Multiple supplies.");
-            if (supplies != 0 && terminals == 0) issues.Add("No delivery found.");
-            if (unknown != 0) issues.Add(unknown+" unresolved end(s).");
+            // Count only external flow ports. A joint continues a path, a plug
+            // stops it and an exposed gland cannot deliver to another part.
+            // A single known inlet or outlet cannot form a through path.
             bool closed = paths.All(p => p.Ends.All(m => m.OpenJoin));
-            if (closed) issues.Add("No external openings.");
-            var trace = root.Add(mixed || closed ? "Error" : issues.Count == 0 ? "Traced" : "Review",
-                "Trace",faces[0],String.Format("{0} part(s), {1} joints, {2} external port(s), {3} plug seat(s). ",
-                paths.Select(p => p.Body).Distinct().Count(),crossings/2,terminals+supplies,plugs)+String.Join(" ",issues));
+            bool dead = root.assembly != null && unknown == 0 && (terminals == 0 || terminals+supplies < 2)
+                && (!paths.All(p => p.Cap) || exposed != 0);
+            if (closed) issues.Add("Dead end. No external openings.");
+            else if (dead && exposed == 0 && terminals+supplies == 0 && plugs != 0 && stops == 0)
+                issues.Add("Dead end. All external openings are plugged.");
+            else if (dead) issues.Add("Dead end. No path from a supply to a delivery point.");
+            else if (supplies == 0 && terminals < 2) issues.Add("No confirmed supply and delivery pair.");
+            if (exposed != 0) issues.Add(Quantity(exposed,"face-seal port")+" without a mate.");
+            if (supplies > 1) issues.Add("Multiple supplies.");
+            if (!dead && supplies != 0 && terminals == 0) issues.Add("No delivery found.");
+            if (unknown != 0) issues.Add(Quantity(unknown,"unresolved end")+".");
+            var summary = String.Join(", ",Quantity(paths.Select(p => p.Body).Distinct().Count(),"part"),
+                Quantity(crossings/2,"joint"),Quantity(terminals+supplies,"external port"),Quantity(plugs,"matched plug"))+".";
+            var trace = root.Add(mixed || closed || dead ? "Error" : issues.Count == 0 ? "Traced" : "Review",
+                "Trace",faces[0],issues.Count == 0 ? summary : String.Join(" ",issues)+" "+summary);
             trace.Members = faces.ToArray();
+            trace.DeadEnd = closed || dead;
         }
 
-        void Endpoint(Mouth m,ref int terminals,ref int supplies,ref int plugs,ref int unknown)
+        void Endpoint(Mouth m,ref int terminals,ref int supplies,ref int plugs,ref int unknown,ref int exposed)
         {
             var f = m.Face;
             string inlet = Supply(f);
             if (inlet != null) { ++supplies; Coupler(f,inlet); }
-            else if (CheckSeat(f))
+            else if (CheckSeat(f) || SaePort(f))
             {
-                if (results.Last().Check == "Open end") ++unknown;
-                else ++plugs;
-            }
-            else if (SaePort(f))
-            {
-                if (results.Last().Check == "Fitting") ++terminals;
-                else if (results.Last().Check == "Port") ++unknown;
+                var seat = results.Last();
+                if (seat.Status != "Matched") ++unknown;
+                else if (seat.Check == "Fitting") ++terminals;
                 else ++plugs;
             }
             else if (m.Ring != null)
             {
                 if (assembly != null) Seal(f,m.Point,m.Inward,m.Ring,selection).Focus = m.Local;
-                Add("Review",m.Path.Cap ? "Block-off" : "Transfer",f,
-                    "No mating opening in the selection. Check the external component and seal surface.").Focus = m.Local;
-                ++terminals;
+                var candidate = assembly == null ? null : assembly.Unselected.FirstOrDefault(r =>
+                    r.Covers(m.Point,m.Inward,m.Face.Radius,Position));
+                bool missing = assembly != null && candidate == null && assembly.Warnings.Count == 0;
+                string detail = missing ? "Exposed face-seal port. No mating component to seal against." :
+                    candidate != null ? "Possible mate outside the selection. Check the sealing face on " + candidate.Name + "." :
+                    "Cannot verify the mating surface. Inspect the full assembly.";
+                var joint = Add(missing ? "Error" : "Review",m.Path.Cap ? "Block-off" : "Transfer",f,detail);
+                joint.Focus = m.Local;
+                joint.MissingMate = missing;
+                if (missing) ++exposed;
+                else ++unknown;
             }
             else if (f.Diameter(.188) && m.Flat && assembly != null && assembly.Parts.Any(h =>
                 (h.Family.StartsWith("P4300") || h.Family=="Other ring") &&

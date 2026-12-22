@@ -203,11 +203,13 @@ namespace FixtureChecker
                 case 6: rows=rows.Where(x=>x.Status=="Error"); break;
                 case 7: rows=rows.Where(x=>x.Status=="Review"); break;
                 case 8: rows=rows.Where(x=>CombinedScan.IsPlug(x) && x.Status=="Matched"); break;
-                case 9: rows=rows.Where(x=>x.Check=="Connection" || x.Check=="Block-off" ||
+                case 9: rows=rows.Where(x=>x.Check=="Connection" || x.Check=="Block-off" || x.MissingMate ||
                     (x.Check=="O-ring" && x.Against!=null)); break;
                 case 10: rows=rows.Where(x=>x.Check=="Color" ||
                     (x.Check=="Trace" && x.Circuit.Contains(" + "))); break;
                 case 11: rows=rows.Where(x=>x.Check=="Fitting"); break;
+                case 12: rows=rows.Where(x=>x.DeadEnd); break;
+                case 13: rows=rows.Where(x=>x.MissingMate); break;
             }
             Populate(checks,rows.Select(x=>{
                 var names=Components(Referenced(x));
@@ -217,7 +219,10 @@ namespace FixtureChecker
                 if(x.Check=="Trace")
                 {
                     if(names.Length>1) component=names[0]+"  + "+(names.Length-1)+" more";
-                    faces=x.Members.Length+" faces";
+                    // Equal-color blind drills can share the same face count.
+                    // Keep the starting feature visible to distinguish them.
+                    faces=(x.DeadEnd && x.First!=null ? x.First.Caption+Environment.NewLine : "")+
+                        x.Members.Length+(x.Members.Length==1 ? " face" : " faces");
                 }
                 var row=Row(checks,x,x.Status,x.Circuit,x.Check,component,faces,x.Detail);
                 row.Cells[3].ToolTipText=String.Join(Environment.NewLine,names);

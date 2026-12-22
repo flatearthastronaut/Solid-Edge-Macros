@@ -117,8 +117,8 @@ namespace FixtureChecker
                     "Use the same color on each drill in a path. Custom colors are detected automatically. Counterbores, countersinks and spotfaces can stay uncolored.",
                     "integrity","Follow shared edges and mating ports",
                     "The checker follows drilled surfaces through steps, tapers and drill tips. It can continue into another selected part at an aligned joint. Matching colors or nearby holes alone cannot establish a connection.",
-                    "overview","See every participating part",
-                    "Click a path in Overview or select a result and click Trace circuit. The connected faces turn yellow. The component list appears below the results. Hover there for the full list and path details.",
+                    "error","Find dead ends",
+                    "Choose Dead ends in Circuit integrity. A fully plugged or blind path cannot connect a supply to a delivery point. Click a trace to highlight the whole path in yellow. Check each path against the schematic.",
                     "review","Compare with the schematic",
                     "In the missing colors window, choose Allow Un-colored Holes and confirm Yes to continue this scan only. Checks start from colored passages. Compare uncolored branches and unknown openings with the schematic.");
 
@@ -129,16 +129,16 @@ namespace FixtureChecker
                     "Choose Connections on Circuit integrity. Click a row to see the mating faces. The checker allows .002 in when matching CAD positions. Use the drawing for manufacturing tolerances.",
                     "review","Review a possible block-off",
                     "A flat face covering a port or a blind pocket can indicate a deliberate closure. The trace stops there. Verify the intended block-off, the mating faces and the seal before accepting it.",
-                    "seal","Check the seal separately",
-                    "Alignment and seal checks are independent. In All Visible Parts mode the checker ignores hidden hardware. Show the required rings, plugs and fittings before checking each joint.");
+                    "seal","Find an exposed face seal",
+                    "Choose Missing mates. Even a correctly seated O-ring needs an opposing component. A possible mate outside the selection needs review. Show all required parts before using All Visible Parts.");
 
                 sections[5]=Topic("Verify plugs and seals",
                     "plug","Inspect the actual seat",
-                    "The checker compares recognized SAE and Koenig (CV) plug models with the seat geometry, axis and depth. SAE identification also uses the thread and entrance. Check any intentional fitting at an access port.",
+                    "For SAE #2, #4, #6, #8 and #10 and Koenig (CV) plugs, check the seat, axis and depth. SAE checks use the entrance and available thread data. A matched plug can still close off a whole circuit.",
                     "seal","Check the ring position",
                     "A recognized recess needs its own resolved ring of the expected family, centered on the bore and seated at the right depth and orientation. Click the error to inspect the opening and recess.",
-                    "error","Investigate missing files",
-                    "A broken link can leave a name, BOM entry and placement in the assembly. Check the file link and modeled component before assuming a physical item is missing. The checker does not repair or save files.",
+                    "error","Investigate file and solid errors",
+                    "A broken link can leave a name and placement. An imported plug may match its seat even if Solid Edge reports an invalid solid. Inspect flagged bodies separately. The checker leaves the files unchanged.",
                     "info","Know what the results establish",
                     "Matched covers the individual model check. Verify purchased internals, banjo seals, seal material and compression separately. This geometry review cannot certify flow, pressure capability or leak tightness.");
                 foreach(var section in sections) content.Controls.Add(section);

@@ -8,24 +8,35 @@ namespace FixtureChecker
     {
         static bool SaeLip(Surface f)
         {
-            return f.Diameter(.838) || f.Diameter(.682);
+            return SizeOfPort(f) != null;
         }
 
-        // Saved SAE port families in Turbo Hole Table Callouts/Custom.xml.
-        // Clearance can recognize these shapes independently of the narrower
-        // library of plug and fitting models supported by hardware inspection.
+        // Share one entrance definition across clearance and hardware checks.
+        // Turbo Hole Table Callouts/Custom.xml contains both operations through
+        // #8 and the #10 thread operation. The test plate's custom #10 spotface
+        // measures 1.339 in. Never assume the saved spotface depth.
         sealed class PortSize
         {
             public double Spot, Land, Minor, Drill;
-            public string Thread;
+            public string Family, Thread;
+            public bool IsTap(Surface f) { return f.Diameter(Minor) || f.Diameter(Drill); }
         }
 
         static readonly PortSize[] Sizes = {
-            new PortSize { Spot=.682, Land=.327,  Minor=.2674, Drill=.272,  Thread="5/16-24" },
-            new PortSize { Spot=.838, Land=.4475, Minor=.3834, Drill=.3906, Thread="7/16-20" },
-            new PortSize { Spot=.979, Land=.5748, Minor=.5024, Drill=.5156, Thread="9/16-18" },
-            new PortSize { Spot=1.181,Land=.7616, Minor=.6823, Drill=.6875, Thread="3/4-16" }
+            new PortSize { Family="SAE #2",  Spot=.682, Land=.327,  Minor=.2674, Drill=.272,  Thread="5/16-24" },
+            new PortSize { Family="SAE #4",  Spot=.838, Land=.4475, Minor=.3834, Drill=.3906, Thread="7/16-20" },
+            new PortSize { Family="SAE #6",  Spot=.979, Land=.5748, Minor=.5024, Drill=.5156, Thread="9/16-18" },
+            new PortSize { Family="SAE #8",  Spot=1.181,Land=.7616, Minor=.6823, Drill=.6875, Thread="3/4-16" },
+            new PortSize { Family="SAE #10", Spot=1.339,Land=.888,  Minor=.7977, Drill=.8125, Thread="7/8-14" }
         };
+
+        static PortSize SizeOfPort(Surface lip)
+        {
+            if (lip.Kind == Surface.Cylinder)
+                foreach (var size in Sizes)
+                    if (lip.Diameter(size.Spot)) return size;
+            return null;
+        }
 
         // Walk only the entrance, stopping at the first threaded cylinder.
         // Keep every deeper taper, drill tip, cross-drill and feed wall.
@@ -33,13 +44,13 @@ namespace FixtureChecker
         {
             foreach (var f in adjacent[cone])
             {
-                if (f.Diameter(size.Minor) || f.Diameter(size.Drill))
+                if (size.IsTap(f))
                     yield return new[] {cone,f};
                 if (f.Kind != Surface.Cone && !f.Diameter(size.Land)) continue;
                 var tapers = f.Kind==Surface.Cone ? new[] {f} :
                     adjacent[f].Where(c => c != cone && c.Kind == Surface.Cone);
                 foreach (var taper in tapers)
-                    foreach (var tap in adjacent[taper].Where(b => b.Diameter(size.Minor) || b.Diameter(size.Drill)))
+                    foreach (var tap in adjacent[taper].Where(size.IsTap))
                         if (f == taper || f.Coaxial(tap))
                             yield return f == taper ? new[] {cone,taper,tap} : new[] {cone,f,taper,tap};
             }
@@ -54,7 +65,7 @@ namespace FixtureChecker
             foreach (var lip in adjacent.Keys.Where(s => s.Kind == Surface.Cylinder))
             {
                 if (cancel != null && cancel()) throw new OperationCanceledException();
-                var size = Sizes.FirstOrDefault(x => lip.Diameter(x.Spot));
+                var size = SizeOfPort(lip);
                 if (size == null) continue;
                 // Interrupted floors can touch many cones. Only the entrance
                 // on this axis can identify the spotface. A mirrored copy can
@@ -92,19 +103,6 @@ namespace FixtureChecker
             return skip;
         }
 
-        // Both the old single entrance chamfer and the newer two-step
-        // entrance occur in the same fixture. Limit the walk to the cones
-        // and optional clearance land. Never borrow a tap from a branch.
-        IEnumerable<Surface> SaeTaps(Surface cone)
-        {
-            var next = adjacent[cone];
-            var tapers = next.Where(s => s.Kind == Surface.Cone)
-                .Concat(next.Where(s => s.Diameter(.4475)).SelectMany(s => adjacent[s])
-                    .Where(s => s != cone && s.Kind == Surface.Cone));
-            return next.Concat(tapers.SelectMany(s => adjacent[s])).Where(s =>
-                s.Diameter(.2674) || s.Diameter(.3834) || s.Diameter(.3906)).Distinct();
-        }
-
         static bool SaeAligned(Surface lip, Surface floor, Surface tap)
         {
             // Two distinct ports can have the same axis on opposite sides.
@@ -118,9 +116,10 @@ namespace FixtureChecker
         {
             // Overlapping spotfaces leave several dry fragments of the outer
             // wall. Only the tapered entrance on the shared floor is a mouth.
-            return SaeLip(lip) && adjacent[lip].Any(floor => floor.Kind == Surface.Plane &&
+            var size = SizeOfPort(lip);
+            return size != null && adjacent[lip].Any(floor => floor.Kind == Surface.Plane &&
                 Boundary(floor) && adjacent[floor].Where(c => c.Kind == Surface.Cone)
-                    .SelectMany(SaeTaps).Any(tap => SaeAligned(lip, floor, tap)));
+                    .Any(cone => EntryChains(cone,size).Any(chain => SaeAligned(lip, floor, chain.Last()))));
         }
 
         static bool SaeThreadConflict(string description, string expected)
@@ -143,10 +142,16 @@ namespace FixtureChecker
                          where floor.Kind == Surface.Plane && Boundary(floor) == shared
                          from cone in adjacent[floor]
                          where cone.Kind == Surface.Cone && (!shared || cone == mouth)
-                         from tap in SaeTaps(cone)
                          from lip in adjacent[floor]
-                         where SaeLip(lip) && (shared || lip == mouth) && SaeAligned(lip, floor, tap)
-                         select new { Floor = floor, Cone = cone, Tap = tap, Small = lip.Diameter(.682) })
+                         where shared || lip == mouth
+                         let size = SizeOfPort(lip)
+                         where size != null
+                         from chain in EntryChains(cone,size)
+                         let tap = chain.Last()
+                         where SaeAligned(lip, floor, tap)
+                         select new { Floor = floor, Cone = cone, Tap = tap, Size = size,
+                             Conflict = chain.Any(f => SaeThreadConflict(f.Thread,size.Thread)),
+                             NoThread = chain.All(f => String.IsNullOrWhiteSpace(f.Thread)) })
                          .Distinct().ToList();
             if (seats.Count == 0 && shared) return false;
             if (seats.Count != 1)
@@ -156,18 +161,17 @@ namespace FixtureChecker
             }
             var seat = seats[0];
             var bore = seat.Tap;
-            string family = seat.Small ? "SAE #2" : "SAE #4";
-            string thread = seat.Small ? "5/16-24" : "7/16-20";
+            string family = seat.Size.Family;
+            string thread = seat.Size.Thread;
             // Project the bore axis to its local shoulder. The midpoint of a
             // common floor can be several inches from the opening being tested.
             V datum = bore.Point + bore.Normal * (seat.Floor.Mid - bore.Point).Dot(bore.Normal);
-            if (seat.Small != bore.Diameter(.2674) || SaeThreadConflict(bore.Thread, thread) ||
-                SaeThreadConflict(seat.Cone.Thread, thread))
+            if (seat.Conflict)
             {
                 Add("Review", "Port", mouth, "Conflicting " + family + " geometry or thread. Verify " + thread + ".").Focus = datum;
                 return true;
             }
-            bool noThread = String.IsNullOrWhiteSpace(bore.Thread) && String.IsNullOrWhiteSpace(seat.Cone.Thread);
+            bool noThread = seat.NoThread;
             var plugFace = shared ? bore : mouth; // Plug needs a cylindrical axis.
             if (assembly == null)
             {
@@ -176,8 +180,8 @@ namespace FixtureChecker
             }
             V point = assembly.Plate.World(datum);
             V inward = assembly.Plate.Rotate(bore.Normal);
-            var plugs = assembly.Parts.Where(h => h.Pose != null && (h.Family == "SAE #2" || h.Family == "SAE #4" ||
-                h.Family.StartsWith("Koenig ")) && (h.Pose.Offset - point).Length <= Position).ToList();
+            bool hasPlug = assembly.Parts.Any(h => h.Pose != null && Hardware.IsPlug(h.Family) &&
+                (PlugShoulder(h) - point).Length <= Position);
             var fittings = assembly.Parts.Where(h => h.Pose != null &&
                 (h.Family == "SAE #4 elbow" || h.Family == "SAE #4 straight" || h.Family == "SAE #4 angle"))
                 .Where(h => (h.Pose.Offset - FittingDatum(h, point, inward)).Length <= Position).ToList();
@@ -186,8 +190,8 @@ namespace FixtureChecker
             {
                 var part = fittings[0];
                 string error = null;
-                if (plugs.Count != 0 || fittings.Count != 1) error = "Multiple components occupy the same fitting seat.";
-                else if (seat.Small) error = "A #4 fitting occupies a #2 opening.";
+                if (hasPlug || fittings.Count != 1) error = "Multiple components occupy the same fitting seat.";
+                else if (family != "SAE #4") error = "A #4 fitting occupies an " + family + " opening.";
                 else if (!part.Valid) error = "Fitting unavailable (" + part.Problem + ").";
                 else if (FittingAxis(part).Dot(inward) < Parallel) error = "Fitting is tilted or reversed.";
                 else if (!claimed.Add(part)) error = "Fitting already belongs to another opening.";
@@ -195,7 +199,7 @@ namespace FixtureChecker
                     (error ?? "SAE #4 fitting axis and seating datum match.") + "  " + part.Name);
                 row.Focus = datum;
             }
-            else if (noThread && plugs.Count == 0)
+            else if (noThread && !hasPlug)
             {
                 Add("Review", "Port", mouth, "Possible " + family + " port. Verify " + thread +
                     " and the missing closure or fitting. Native thread unavailable.").Focus = datum;
@@ -216,6 +220,32 @@ namespace FixtureChecker
             if (noThread && results.Last().Status == "Matched")
                 results.Last().Detail += "  Geometry and placement only. Native thread unavailable.";
             return true;
+        }
+
+        // Verified model-local bearing faces in inches. HP5ON face 66 is
+        // along inward Z. SAE PLUG-8 face 41 and -10 face 51 are along
+        // outward Y. The older -2 and both -4/-6 use the origin and +Z
+        // outward. Koenig models retain their original reference point.
+        static V PlugShoulder(Hardware part)
+        {
+            var pose = part.Pose;
+            switch (part.Family)
+            {
+                case Hardware.Hp5on: return pose.Offset + pose.Z*.090;
+                case "SAE #8": return pose.Offset + pose.Y*.450;
+                case "SAE #10": return pose.Offset + pose.Y*.505;
+                default: return pose.Offset;
+            }
+        }
+
+        static V PlugOutward(Hardware part)
+        {
+            switch (part.Family)
+            {
+                case Hardware.Hp5on: return part.Pose.Z * -1;
+                case "SAE #8": case "SAE #10": return part.Pose.Y;
+                default: return Hardware.IsSaePlug(part.Family) ? part.Pose.Z : part.Pose.X;
+            }
         }
 
         // Library fittings have different local origins and mounting axes.

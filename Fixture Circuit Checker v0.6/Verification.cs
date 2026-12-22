@@ -21,19 +21,27 @@ namespace FixtureChecker
             string check = family + " plug";
             if (assembly == null) { MissingAssembly(f, check); return; }
             V point = assembly.Plate.World(datum), axis = assembly.Plate.Rotate(f.Normal);
-            var close = assembly.Parts.Where(p => (p.Family == "SAE #2" || p.Family == "SAE #4" || p.Family.StartsWith("Koenig ")) &&
-                (p.Pose.Offset-point).Length < .35).OrderBy(p => (p.Pose.Offset-point).Length).ToList();
-            var atSeat = close.Where(p => (p.Pose.Offset-point).Length <= Position).ToList();
-            var part = close.FirstOrDefault();
+            // Compare each plug's physical bearing face, including when the
+            // wrong size is installed. Larger plugs can have a model origin
+            // farther than the diagnostic search range from the shoulder.
+            var close = assembly.Parts.Where(p => p.Pose != null && Hardware.IsPlug(p.Family))
+                .Select(p => new { Part=p, Gap=(PlugShoulder(p)-point).Length })
+                .Where(p => p.Gap < .35).OrderBy(p => p.Gap).ToList();
+            int atSeat = close.Count(p => p.Gap <= Position);
+            var part = close.Count == 0 ? null : close[0].Part;
             string reason = null;
             if (part == null) reason = "No matching plug at this access opening.";
-            else if (atSeat.Count > 1) reason = "Multiple plugs occupy the same seat.";
+            else if (atSeat > 1) reason = "Multiple plugs occupy the same seat.";
             else if (!part.Valid) reason = part.Problem + ".";
-            else if (family != part.Family) reason = "Wrong plug family or size.";
-            else if (atSeat.Count == 0) reason = "Plug is off center or at the wrong depth.";
-            else if ((family.StartsWith("Koenig ") ? part.Pose.X : part.Pose.Z).Dot(axis) > -Parallel)
+            else if (family != (part.Family == Hardware.Hp5on ? "SAE #2" : part.Family))
+                reason = "Wrong plug family or size.";
+            else if (atSeat == 0) reason = "Plug is off center or at the wrong depth.";
+            else if (PlugOutward(part).Dot(axis) > -Parallel)
                 reason = "Plug is tilted or reversed.";
             else if (!claimed.Add(part)) reason = "Plug already belongs to a different opening.";
+            if (atSeat == 1 && part.InvalidPlugBody)
+                Add("Review","Component",f,"Solid Edge reports an invalid plug body. Check the solid in " +
+                    part.Name + ". The plug check compares model placement only.").Focus = datum;
             var result = Add(reason == null ? "Matched" : "Error", check, f,
                 (reason ?? "Size, axis and seating datum match.") + (part == null ? "" : "  " + part.Name));
             result.Focus = datum;
@@ -138,6 +146,27 @@ namespace FixtureChecker
             return Math.Abs((h.Pose.World(b.Mid)-plane).Dot(axis) - half) <= Position;
         }
 
+        // Older ring models omit the material suffix. Accept these two
+        // specific files at a face seal only when their actual extents agree.
+        // Keep the .500 model's existing air-plunger classification elsewhere.
+        static bool LegacyFaceRing(Hardware ring, string family)
+        {
+            if (ring.FileName == null || !ring.Span.HasValue) return false;
+            double od;
+            if (family == "P4300 500" && ring.FileName.Equals("O-RING .500 OD.par",StringComparison.OrdinalIgnoreCase))
+                od = .500;
+            else if (family == "P4300 438" && ring.FileName.Equals("O-RING 438 OD.par",StringComparison.OrdinalIgnoreCase))
+                od = .4375;
+            else return false;
+            // Only axis-aligned ranges give the OD and thickness directly.
+            // A rotated bounding box cannot positively identify a ring.
+            V span = ring.Span.Value, axis = ring.Pose.Z;
+            return Math.Max(Math.Abs(axis.X),Math.Max(Math.Abs(axis.Y),Math.Abs(axis.Z))) >= Parallel &&
+                Math.Abs(span.X-(Math.Abs(axis.X)>=Parallel ? .052 : od)) <= Position &&
+                Math.Abs(span.Y-(Math.Abs(axis.Y)>=Parallel ? .052 : od)) <= Position &&
+                Math.Abs(span.Z-(Math.Abs(axis.Z)>=Parallel ? .052 : od)) <= Position;
+        }
+
         IntegrityFinding Seal(Surface f, V point, V axis, string family, string location)
         {
             // The assembly model places the datum at the floor and the ring
@@ -154,7 +183,7 @@ namespace FixtureChecker
             else if (candidates.Count != 1) problem = "Multiple rings at this pocket.";
             else if (!ring.Valid) problem = ring.Problem == "missing file link" ?
                 "Missing O-ring file." : "O-ring unavailable (" + ring.Problem + ").";
-            else if (ring.Family != family) problem = "Incorrect or unrecognized O-ring.";
+            else if (ring.Family != family && !LegacyFaceRing(ring,family)) problem = "Incorrect or unrecognized O-ring.";
             else if (!ring.Center.HasValue || (ring.Center.Value-target).Length > Position ||
                 Math.Abs(ring.Pose.Z.Dot(axis)) < Parallel) problem = "Ring is off center, tilted or at the wrong depth.";
             else if (!claimed.Add(ring)) problem = "Ring already used at another opening.";

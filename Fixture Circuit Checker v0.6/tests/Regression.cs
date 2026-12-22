@@ -64,8 +64,17 @@ namespace FixtureChecker
                 Pose=new Pose { Offset=new V(0,0,.133), Z=new V(0,0,-1) } };
             data.Parts.Add(plug);
             Require(One(bore,data,check).Status == "Matched","Variable spotface depth");
+            var trace = One(bore,data,"Trace");
+            Require(trace.Status=="Error" && trace.DeadEnd && trace.Detail.Contains("plugged"),
+                "A good plug in a blind passage must still produce a dead end.");
+            Require(!One(bore,null,"Trace").DeadEnd,"Standalone part has no installed hardware evidence.");
+            plug.InvalidPlugBody=true;
+            Require(One(bore,data,check).Status=="Matched" && One(bore,data,"Component").Status=="Review",
+                "Keep placement distinct from an invalid imported solid.");
+            plug.InvalidPlugBody=false;
             plug.Family = "SAE #4";
             Require(One(bore,data,check).Status == "Error","Wrong plug size");
+            Require(!One(bore,data,"Trace").Detail.Contains("plugged"),"Unverified plug reported as installed.");
             plug.Family = "SAE #2";
             plug.Problem = "missing file link";
             Require(One(bore,data,check).Status == "Error","Unresolved plug");

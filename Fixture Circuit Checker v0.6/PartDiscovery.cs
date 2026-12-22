@@ -128,7 +128,12 @@ namespace FixtureChecker
                 if (models.Count != 1) return choice;
                 var model = Keep(scope, models.Item(1));
                 var body = Keep(scope, model.Body) as G.Body;
-                if (body == null || !body.Valid || !body.IsSolid) return choice;
+                if (body == null || !body.IsSolid) return choice;
+                if (!body.Valid)
+                {
+                    choice.Reason = "Invalid solid in Solid Edge";
+                    return choice;
+                }
                 choice.Available = true;
                 choice.Reason = "";
                 var styles = new PartStyles(part,body);

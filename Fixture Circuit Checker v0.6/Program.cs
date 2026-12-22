@@ -83,7 +83,8 @@ namespace FixtureChecker
             partFilter.Items.Add("All selected parts");
             partFilter.SelectedIndex=0;
             type.Items.AddRange(new string[] { "All checks", "Plugs", "O-rings", "Trace", "Transfers", "Inlets",
-                "Errors", "For review", "Matched plugs", "Connections", "Color conflicts", "Fittings" });
+                "Errors", "For review", "Matched plugs", "Connections", "Color conflicts", "Fittings",
+                "Dead ends", "Missing mates" });
             type.SelectedIndex = 0;
             SetDefaults();
             BindActions();

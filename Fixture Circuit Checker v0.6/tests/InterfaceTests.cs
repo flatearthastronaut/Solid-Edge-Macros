@@ -81,8 +81,64 @@ namespace FixtureChecker
             Require(rows.Count(x=>x.Check=="Trace")==2 && rows.Any(x=>x.Check=="Connection" && x.Status=="Error"),
                 "Offset mouths must stay separate despite identical face IDs and color.");
             b.Offset=origin+new V(0,3,0);
-            Require(check().Count(x=>x.Check=="Trace")==2,"Remote instances cannot share edges.");
+            rows=check();
+            Require(rows.Count(x=>x.Check=="Trace")==2,"Remote instances cannot share edges.");
+            Require(rows.Single(x=>x.MissingMate).First==gland && rows.Single(x=>x.Check=="O-ring").Status=="Matched" &&
+                rows.Single(x=>x.Check=="Trace" && x.Members.Contains(gland)).DeadEnd,
+                "A seated ring cannot seal a blind feed without an opposing component.");
+            hw.Parts.Clear();
+            rows=check();
+            Require(rows.Any(x=>x.MissingMate) && rows.Single(x=>x.Check=="O-ring").Status=="Error",
+                "An exposed, empty recess needs independent ring and mate errors.");
+            hw.Parts.Add(ring);
+            // Verify the two legacy models by file and actual dimensions.
+            ring.FileName="O-RING 438 OD.par";
+            ring.Family=Hardware.Identify(ring.FileName);
+            ring.Span=new V(.052,.4375,.4375);
+            Require(check().Single(x=>x.Check=="O-ring").Status=="Matched","Legacy ring in rotated pocket");
+            ring.Span=new V(.052,.5,.5);
+            Require(check().Single(x=>x.Check=="O-ring").Status=="Error","Incorrect OD on named ring");
+            ring.FileName="O-RING .500 OD.par";
+            ring.Family=Hardware.Identify(ring.FileName);
+            Require(check().Single(x=>x.Check=="O-ring").Status=="Error","Wrong family in .440 recess");
+            gland.Radius=.25;
+            Require(check().Single(x=>x.Check=="O-ring").Status=="Matched","Legacy .500 ring");
+            ring.Span=new V(.0625,.5,.5);
+            Require(check().Single(x=>x.Check=="O-ring").Status=="Error","Wrong ring thickness");
+            gland.Radius=.22;
+            ring.Family="P4300 438";
+            ring.FileName=null;
+            var cover = new MateRange {Name="cap",Low=origin-new V(1,.5,.5),High=origin+new V(0,.5,.5)};
+            hw.Unselected.Add(cover);
+            rows=check();
+            Require(rows.Any(x=>x.Check=="Transfer" && x.Status=="Review" && x.Detail.Contains("cap")) &&
+                !rows.Any(x=>x.MissingMate) && !rows.Single(x=>x.Check=="Trace" && x.Members.Contains(gland)).DeadEnd,
+                "A possible unselected mate needs a review, never an error or a seal match.");
+            cover.High=cover.High-new V(.01,0,0);
+            Require(check().Any(x=>x.MissingMate),"A nearby part across a gap cannot back a ring.");
+            cover.Low=origin-new V(0,.5,.5);
+            cover.High=origin+new V(1,.5,.5);
+            Require(check().Any(x=>x.MissingMate),"Stock on the drill side cannot oppose a seal.");
+            hw.Unselected.Clear();
+            hw.Warnings.Add("Incomplete inventory");
+            Require(!check().Any(x=>x.MissingMate),"Incomplete inventory cannot prove an exposed seal.");
+            hw.Warnings.Clear();
+            var single=TraceEngine.Check(bodies["plate"],null);
+            Require(!single.Any(x=>x.DeadEnd || x.MissingMate),"Stand-alone part cannot prove missing hardware.");
             b.Offset=origin;
+            // With the mate selected, the trimmed planar face must actually
+            // cover this position. The same rectangular range can hide a cut.
+            var flat=Wall("manifold",60,0,0,0,50,51,52,53);
+            flat.Low=new[]{-1.0,-1.0,0.0};
+            flat.High=new[]{1.0,1.0,0.0};
+            var original=bodies["manifold"];
+            bodies["manifold"]=new List<Surface> {flat};
+            rows=TraceEngine.CheckAssembly(bodies,locations,hw,null,null,(f,p,d)=>f==flat);
+            Require(!rows.Any(x=>x.MissingMate) && rows.Any(x=>x.Check=="Block-off" &&
+                x.Status=="Review" && x.Against==flat),"Physical backing must remain a possible block-off.");
+            rows=TraceEngine.CheckAssembly(bodies,locations,hw,null,null,(f,p,d)=>false);
+            Require(rows.Single(x=>x.MissingMate).First==gland,"Trimmed-away stock cannot back a seal.");
+            bodies["manifold"]=original;
             bodies["plate"].RemoveAt(3);
             bodies["plate"][2].Edges=new[]{11};
             rows=check();
