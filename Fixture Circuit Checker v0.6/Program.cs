@@ -56,7 +56,7 @@ namespace FixtureChecker
         readonly Control[] pages = new Control[3];
         readonly Panel body = new Panel {Dock=DockStyle.Fill, Margin=Padding.Empty};
         Button load, run, cancel, restore, guide, trace, reset, highlight;
-        Label status, detail, cutoff, gapTitle, checkTitle, routeTitle, guidePrompt;
+        Label status, detail, cutoff, gapTitle, checkTitle, routeTitle, guidePrompt, colorWarning;
         PictureBox signal;
         Control guidePage;
         DataGridView gaps, checks, routes;
@@ -155,6 +155,7 @@ namespace FixtureChecker
         void Display()
         {
             bool ready = snapshot != null && !busy;
+            colorWarning.Visible = ready && snapshot.AllowedUncoloredDrills.HasValue;
             bool showGuide = guideOpen || (snapshot == null && current == Page.Overview);
             for (int i=0; i<tabs.Length; ++i)
             {
@@ -246,11 +247,6 @@ namespace FixtureChecker
                                 updating=false;
                             }
                             Notice("error","Circuit colors required",CircuitColorException.Required);
-                            using (var dialog = new CircuitColorDialog(colors))
-                            {
-                                dialog.Icon = Icon;
-                                dialog.ShowDialog(this);
-                            }
                         }
                         else Notice("error","Could not finish",failure);
                     }
@@ -282,6 +278,21 @@ namespace FixtureChecker
             });
         }
 
+        // The STA worker owns only detached model data while waiting. Marshal
+        // the prompt to the window thread so its previews and child dialogs
+        // use the checker's normal ownership and cleanup rules.
+        bool AskAboutColors(CircuitColorException error)
+        {
+            return (bool)Invoke(new Func<bool>(delegate {
+                if (closing || cancelled) return false;
+                using (var dialog = new CircuitColorDialog(error))
+                {
+                    dialog.Icon=Icon;
+                    return dialog.ShowDialog(this)==DialogResult.Yes;
+                }
+            }));
+        }
+
         void ScanPart()
         {
             string[] selection=parts.SelectedNames;
@@ -296,8 +307,12 @@ namespace FixtureChecker
             }
             string label=selection.Length==1 ? selection[0] : selection.Length+" selected parts";
             bool allVisible=parts.AllVisibleSelected;
-            Run(allVisible ? "All Visible Parts" : label, () => CombinedScan.Read(selection,limits,()=>cancelled,timeline.Report,allVisible), data => {
+            Run(allVisible ? "All Visible Parts" : label, () => CombinedScan.Read(selection,limits,
+                ()=>cancelled,timeline.Report,allVisible,AskAboutColors), data => {
                 snapshot = data;
+                if (data.AllowedUncoloredDrills.HasValue)
+                    colorWarning.Text=data.Circuits.Count==0 ? "No colored passages" :
+                        "Uncolored drills allowed   /   "+data.AllowedUncoloredDrills.Value;
                 cache = snapshot.At(limits);
                 updating = true;
                 if (allVisible) parts.LoadVisible(snapshot.VisibleChoices);

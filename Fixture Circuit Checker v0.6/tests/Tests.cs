@@ -29,11 +29,12 @@ namespace FixtureChecker
                 if (args.Contains("-Activation", StringComparer.OrdinalIgnoreCase))
                     WindowSmoke.Activation();
                 bool allParts = args.Contains("-WindowAll", StringComparer.OrdinalIgnoreCase);
-                bool liveWindow = allParts || args.Contains("-WindowLive", StringComparer.OrdinalIgnoreCase);
+                bool allow = args.Contains("-WindowAllow", StringComparer.OrdinalIgnoreCase);
+                bool liveWindow = allParts || allow || args.Contains("-WindowLive", StringComparer.OrdinalIgnoreCase);
                 if (liveWindow || args.Contains("-Window", StringComparer.OrdinalIgnoreCase))
                 {
                     Application.EnableVisualStyles();
-                    WindowSmoke.Run(liveWindow,allParts);
+                    WindowSmoke.Run(liveWindow,allParts,allow);
                 }
                 return 0;
             }

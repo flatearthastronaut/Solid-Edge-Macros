@@ -35,6 +35,15 @@ namespace FixtureChecker
             var bore=Face(1,null,.25,1,2);
             var block=new List<Surface>{bore};
             Verify(block,-1);
+            var parts = new Dictionary<string,List<Surface>> {{"block",block}};
+            var locations = new Dictionary<string,ScanLocation> {{"block",new ScanLocation()}};
+            int prompts=0;
+            Func<CircuitColorException,bool> accept = error => { ++prompts; return true; };
+            var blank=TraceEngine.CheckAssembly(parts,locations,null,null,null,null,true,accept);
+            if (prompts!=1 || bore.Circuit!="" || blank.Any(x=>x.Check=="Trace") ||
+                !blank.Any(x=>x.Status=="Review" && x.Check=="Component"))
+                throw new Exception("An override alone cannot establish a circuit on unpainted stock.");
+            Verify(block,-1); // acceptance only applies to the pending call
             const string custom="Air+Return 41";
             CircuitPalette.Register(custom,Color.FromArgb(125,33,15));
             bore.Color=" "+custom+" ";
@@ -51,6 +60,8 @@ namespace FixtureChecker
                 throw new Exception("New circuit color was treated as a plain hole.");
             other.Color="";
             Verify(block); // ordinary unconnected holes need no paint
+            TraceEngine.CheckAssembly(parts,locations,null,null,null,null,true,accept);
+            if (prompts!=1) throw new Exception("The override prompt appeared on a fully colored circuit.");
 
             var floor=Face(3,"",0,2,3);
             var counterbore=Face(4,"",.55,3,4);
@@ -66,6 +77,19 @@ namespace FixtureChecker
             var branch=Face(6,null,.25,1,6);
             branch.Axis=new[]{1.0,0.0,0.0};
             block.Add(branch);
+            Verify(block,6);
+            try
+            {
+                TraceEngine.CheckAssembly(parts,locations,null,null,null,null,true,error=>false);
+                throw new Exception("Declining the override should preserve the missing-color error.");
+            }
+            catch (CircuitColorException error)
+            {
+                if (error.Missing.Single()!=branch) throw new Exception("Missing drill changed after refusal.");
+            }
+            var resumed=TraceEngine.CheckAssembly(parts,locations,null,null,null,null,true,accept);
+            if (prompts!=2 || branch.Circuit!="" || !resumed.Any(r=>r.Check=="Trace" && r.Members.Contains(branch)))
+                throw new Exception("Continuation lost or recolored the bare connected branch.");
             Verify(block,6);
             branch.Color=custom;
             var fragment=Face(7,null,.25,6,7);

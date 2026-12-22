@@ -14,6 +14,7 @@ namespace FixtureChecker
         public Targets Envelope;
         public bool Assembly;
         public int FaceCount;
+        public int? AllowedUncoloredDrills;
         public List<PartChoice> VisibleChoices;
         public readonly SortedSet<string> Circuits = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         public readonly HashSet<string> Uncolored = new HashSet<string>();
@@ -51,7 +52,7 @@ namespace FixtureChecker
         }
 
         public static CombinedScan Read(string[] selections, Targets limits, Func<bool> cancel, Action<ScanProgress> progress,
-            bool allVisible=false)
+            bool allVisible=false, Func<CircuitColorException,bool> allowUncolored=null)
         {
             // Visibility can change while the picker is open. Take a fresh
             // occurrence inventory on this STA before activating any part.
@@ -61,7 +62,7 @@ namespace FixtureChecker
             {
                 try
                 {
-                    var result = Inspect(selections,limits,cancel,progress,session,choices);
+                    var result = Inspect(selections,limits,cancel,progress,session,choices,allowUncolored);
                     result.VisibleChoices = choices;
                     return result;
                 }
@@ -76,7 +77,8 @@ namespace FixtureChecker
         }
 
         static CombinedScan Inspect(string[] selections, Targets limits, Func<bool> cancel,
-            Action<ScanProgress> progress, ActivationScope session, List<PartChoice> choices)
+            Action<ScanProgress> progress, ActivationScope session, List<PartChoice> choices,
+            Func<CircuitColorException,bool> allowUncolored)
         {
             bool allVisible = choices!=null;
             var byName = allVisible ? choices.Where(p=>p.Visible && p.Available).ToDictionary(p=>p.Name) : null;
@@ -132,11 +134,19 @@ namespace FixtureChecker
                         snapshot.Locations[face.Selection].Verify(source.Location(face.Selection));
                         return source.HitFace(face.Id,p,d);
                     }
-                },true)
+                },true,error => {
+                    if (allowUncolored==null) return false;
+                    // At this point every part reader has closed. Release any
+                    // remaining occurrence references before waiting for the
+                    // UI. Continue with the same detached faces and joints.
+                    session.Restore();
+                    if (!allowUncolored(error)) return false;
+                    snapshot.AllowedUncoloredDrills=error.Missing.Length;
+                    return true;
+                })
                 .OrderBy(x => x.Status == "Error" ? 0 : x.Status == "Review" ? 1 : 2)
                 .ThenBy(x => x.Circuit).ThenBy(x => x.Check).ToList();
-            // Do not request any minimum distances until the color gate has
-            // passed on every selected body, including unpainted joint mates.
+            // Do not measure until color validation or explicit confirmation.
             cache.Clear();
             foreach (var pair in bodies.Where(b=>!snapshot.Uncolored.Contains(b.Key)))
             {
@@ -163,7 +173,7 @@ namespace FixtureChecker
             snapshot.Measurements = snapshot.Measurements.OrderBy(r => r.Gap ?? -1).ToList();
             // Recheck early occurrences after the rest have been measured.
             // No face IDs may outlive a move, recompute or document switch.
-            if (bodies.Count > 1)
+            if (bodies.Count > 1 || snapshot.AllowedUncoloredDrills.HasValue)
                 foreach (var kv in snapshot.Locations)
                 using (var source = new SolidEdgeSource(kv.Key,session,allVisible))
                 {

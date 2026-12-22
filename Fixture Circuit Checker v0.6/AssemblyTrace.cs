@@ -8,7 +8,8 @@ namespace FixtureChecker
     {
         public static List<IntegrityFinding> CheckAssembly(Dictionary<string,List<Surface>> parts,
             Dictionary<string,ScanLocation> locations, Inventory hardware, Func<bool> cancel, Action<ScanProgress> progress,
-            Func<Surface,V,V,bool> hasFace = null, bool requireColors = false)
+            Func<Surface,V,V,bool> hasFace = null, bool requireColors = false,
+            Func<CircuitColorException,bool> allowUncolored = null)
         {
             var bodies = new List<TraceEngine>();
             var used = new HashSet<Hardware>();
@@ -30,10 +31,6 @@ namespace FixtureChecker
                 if (!accessories.Contains(pair.Key) || pair.Value.Any(s => s.Kind==Surface.Cylinder && s.Circuit!=""))
                     paths.AddRange(body.Paths(cancel));
             }
-            // Unpainted bodies still supply mating geometry. Summarize the
-            // absence of a circuit once, instead of warning for every bolt.
-            if (!requireColors && bodies.Count>0 && !paths.Any(p => p.Painted))
-                bodies[0].Add("Review","Component",null,"No recognized passage colors in this selection. No local clearance checks.");
             Join(paths,bodies,cancel,hasFace);
 
             // Flood the full physical network. A cap receives a seal check on
@@ -50,7 +47,11 @@ namespace FixtureChecker
                         if (seen.Add(end.Peer.Path)) network.Add(end.Peer.Path);
                 networks.Add(network);
             }
-            if (requireColors) RequireColors(paths,networks,locations,cancel);
+            if (requireColors) RequireColors(paths,networks,locations,cancel,allowUncolored);
+            // Continuing without a colored seed cannot establish a route.
+            // Keep this lack of coverage explicit even with no other findings.
+            if (bodies.Count>0 && networks.Count==0)
+                bodies[0].Add("Review","Component",null,"No recognized passage colors in this selection. No local clearance checks.");
             var handled = new HashSet<Mouth>();
             for (int i=0;i<networks.Count;++i)
             {

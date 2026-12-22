@@ -114,13 +114,13 @@ namespace FixtureChecker
 
                 sections[3]=Topic("Follow a color-coded circuit",
                     "trace","Color each hydraulic and air drill",
-                    "Use the same circuit color on each drill in a path. The checker detects custom colors automatically, including Cyan. Counterbores, countersinks and spotfaces can stay uncolored. Color the drilled passage itself.",
+                    "Use the same color on each drill in a path. Custom colors are detected automatically. Counterbores, countersinks and spotfaces can stay uncolored.",
                     "integrity","Follow shared edges and mating ports",
                     "The checker follows drilled surfaces through steps, tapers and drill tips. It can continue into another selected part at an aligned joint. Matching colors or nearby holes alone cannot establish a connection.",
                     "overview","See every participating part",
                     "Click a path in Overview or select a result and click Trace circuit. The connected faces turn yellow. The component list appears below the results. Hover there for the full list and path details.",
                     "review","Compare with the schematic",
-                    "Review missing drill colors, separate paths of the same color and unknown openings. Compare the actual destinations with the design. A completely uncolored or omitted branch can escape detection.");
+                    "In the missing colors window, choose Allow Un-colored Holes and confirm Yes to continue this scan only. Checks start from colored passages. Compare uncolored branches and unknown openings with the schematic.");
 
                 sections[4]=Topic("Check connections between parts",
                     "assembly","Use actual assembly positions",

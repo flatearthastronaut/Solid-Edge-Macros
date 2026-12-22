@@ -194,6 +194,8 @@ namespace FixtureChecker
             if (snapshot==null) Notice("info",parts.SelectedNames.Length==0?"Load an active part or assembly":"Ready to run both checks",
                 "Use the part list to review the selection. Both clearance limits start at .250 in on the Clearances tab.");
             else if(guideOpen) Notice("info","Quick guide","Click Back to return to your results. Filter by part or circuit to narrow both checks.");
+            else if (snapshot.AllowedUncoloredDrills.HasValue && snapshot.Circuits.Count==0)
+                Notice("review","No colored passages to check","No circuit traces or passage clearances were calculated. Color the passage walls and run again.");
             else if (PartFilter!=null && snapshot.Uncolored.Contains(PartFilter))
                 Notice("info","No colored bores in this part","Included in the assembly check. Local clearances require a colored passage.");
             else if(current==Page.Clearances)
@@ -207,6 +209,7 @@ namespace FixtureChecker
                     String.Format("{0} errors    /    {1} for review    /    {2}    /    {3}",errors,reviews,
                         snapshot.Assembly ? plugs+" plugs matched" : "Part only",
                         cache!=null ? contacts+" contacts" : "Run checks to update clearances"),
+                    snapshot.AllowedUncoloredDrills.HasValue ? "Uncolored holes allowed for this run. Check any untraced branches and unmeasured passages manually." :
                     snapshot.Uncolored.Count>0 ? String.Format("{0} parts scanned. {1} with colored passages checked for clearances. {2} uncolored parts included for connections or hardware.",
                         snapshot.Locations.Count,snapshot.Locations.Count-snapshot.Uncolored.Count,snapshot.Uncolored.Count) :
                     snapshot.Assembly?"Select a total to open its results. Contact can indicate an intentional connection. Check each one against the design.":

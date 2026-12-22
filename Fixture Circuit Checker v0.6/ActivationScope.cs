@@ -40,7 +40,11 @@ namespace FixtureChecker
             return held;
         }
 
-        public void Dispose()
+        public void Dispose() { Restore(); }
+
+        // Also release temporary activations before the operator reviews
+        // missing colors. A continued scan reacquires geometry on demand.
+        public void Restore()
         {
             int failed = 0;
             for (int i=activated.Count-1; i>=0; --i)

@@ -71,7 +71,7 @@ namespace FixtureChecker
         }
 
         static void RequireColors(List<Path> paths, List<List<Path>> networks,
-            Dictionary<string,ScanLocation> locations, Func<bool> cancel)
+            Dictionary<string,ScanLocation> locations, Func<bool> cancel, Func<CircuitColorException,bool> allowUncolored)
         {
             var missing = new List<Surface>();
             var connected = new HashSet<Path>(networks.SelectMany(n=>n));
@@ -101,9 +101,14 @@ namespace FixtureChecker
                 }
             }
             if (!painted || missing.Count!=0)
-                throw new CircuitColorException(missing.Count==0 ? "No color-coded passage bores were found." :
+            {
+                var error = new CircuitColorException(missing.Count==0 ? "No color-coded passage bores were found." :
                     String.Format("Found {0} uncolored passage drill{1}.",missing.Count,missing.Count==1?"":"s"),
                     missing.OrderBy(f=>f.Selection).ThenBy(f=>f.Id).ToArray(),locations);
+                if (cancel!=null && cancel()) throw new OperationCanceledException();
+                if (allowUncolored==null || !allowUncolored(error)) throw error;
+                if (cancel!=null && cancel()) throw new OperationCanceledException();
+            }
         }
     }
 }

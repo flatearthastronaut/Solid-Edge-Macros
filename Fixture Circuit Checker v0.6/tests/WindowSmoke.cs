@@ -83,7 +83,8 @@ namespace FixtureChecker
         // ShowDialog runs a nested message loop inside DoEvents. Arm the timer
         // before clicking Check so even an immediate validation failure can be
         // inspected and dismissed. Rethrow UI assertions outside the modal loop.
-        static Surface[] RunChecks(Form form, string capture, Action<Form,DataGridView> preview=null)
+        static Surface[] RunChecks(Form form, string capture, Action<Form,DataGridView> preview=null,
+            bool allowUncolored=false)
         {
             Surface[] missing = null;
             Exception failure = null;
@@ -119,7 +120,14 @@ namespace FixtureChecker
                                 "Displayed drill details disagree with the reported face.");
                         }
                         if (preview!=null) preview(dialog,grid);
-                        Press(dialog,"CloseColors");
+                        if (allowUncolored)
+                        {
+                            CheckMissingFeeds(missing,false);
+                            AnswerWarning(dialog,"No");
+                            RequireEmptyGrids(form);
+                            AnswerWarning(dialog,"Yes");
+                        }
+                        else Press(dialog,"CloseColors");
                     }
                     catch (Exception ex) { if (failure==null) failure=ex; }
                     finally
@@ -169,7 +177,7 @@ namespace FixtureChecker
             Console.WriteLine("PASS base plate drill 36548: one yellow face, zoom and restore.");
         }
 
-        static void CheckMissing(Form form, Surface[] missing, bool allParts)
+        static void CheckMissingFeeds(Surface[] missing, bool allParts)
         {
             // IDs belong to one occurrence. A matching ID on a different part
             // cannot stand in for one of the bare base plate feed drillings.
@@ -182,37 +190,122 @@ namespace FixtureChecker
             Require(feeds.Length==expectedIds.Length && !expectedIds.Except(feeds.Select(f=>f.Id)).Any(),
                 "The warning did not identify every .3125 base plate feed drill exactly once.");
             Require(allParts || missing.Length==feeds.Length,"Unexpected extra uncolored drill on the four circuit parts.");
-            foreach (var name in new[] {"OverviewGrid","IntegrityGrid","ClearancesGrid"})
-                Require(Find<DataGridView>(form,name).RowCount==0,"Partial results in "+name+" after color warning.");
-            Require(!Find<Button>(form,"HighlightAll").Enabled && !Find<Button>(form,"RestoreView").Enabled &&
-                !Find<Button>(form,"Trace").Enabled && Find<Button>(form,"Check").Enabled,
-                "A blocked scan left stale actions enabled or prevented another check.");
-            Console.WriteLine("PASS missing circuit colors: 12 known base plate feeds, {0} additional. No partial results.",
+            Console.WriteLine("PASS missing circuit colors: 12 known base plate feeds, {0} additional.",
                 missing.Length-feeds.Length);
         }
 
-        // This is a real modal checklist. A UI timer enters its message loop
-        // and always dismisses the dialog, including on assertion failures.
-        static void WithChecklist(Form form, Action<Form> exercise)
+        static void RequireEmptyGrids(Form form)
         {
+            foreach (var name in new[] {"OverviewGrid","IntegrityGrid","ClearancesGrid"})
+                Require(Find<DataGridView>(form,name).RowCount==0,"Partial results in "+name+" after color warning.");
+        }
+
+        static void CheckMissing(Form form, Surface[] missing, bool allParts)
+        {
+            CheckMissingFeeds(missing,allParts);
+            RequireEmptyGrids(form);
+            Require(!Find<Button>(form,"HighlightAll").Enabled && !Find<Button>(form,"RestoreView").Enabled &&
+                !Find<Button>(form,"Trace").Enabled && Find<Button>(form,"Check").Enabled,
+                "A blocked scan left stale actions enabled or prevented another check.");
+            Console.WriteLine("PASS blocked check published no partial results.");
+        }
+
+        // Only handle a new form. The confirmation runs inside the missing
+        // drill dialog's modal loop and must never dismiss its parent.
+        static void WithModal(string name, Action open, Action<Form> exercise)
+        {
+            var existing=Application.OpenForms.Cast<Form>().ToArray();
             Exception failure = null;
             bool visited = false;
             using (var timer = new Timer { Interval = 150 })
             {
                 timer.Tick += delegate {
-                    var dialog = Application.OpenForms.Cast<Form>().FirstOrDefault(f => f.Name=="PartChecklist");
+                    var dialog = Application.OpenForms.Cast<Form>()
+                        .FirstOrDefault(f=>f.Visible && f.Modal && !existing.Contains(f));
                     if (dialog == null) return;
                     timer.Stop();
                     visited = true;
-                    try { exercise(dialog); }
+                    try
+                    {
+                        Require(dialog.Name==name,"Expected "+name+" but found "+dialog.Name+".");
+                        exercise(dialog);
+                    }
                     catch (Exception ex) { failure = ex; }
-                    finally { if (dialog.Visible) dialog.Close(); }
+                    finally
+                    {
+                        if (!dialog.IsDisposed && dialog.Visible && dialog.DialogResult==DialogResult.None)
+                            dialog.DialogResult=DialogResult.Cancel;
+                    }
                 };
                 timer.Start();
-                Press(form,"ChooseParts");
+                open();
             }
-            if (failure != null) throw new InvalidOperationException("Checklist test failed.", failure);
-            Require(visited, "Checklist did not open.");
+            if (failure != null) throw new InvalidOperationException(name+" test failed.", failure);
+            Require(visited, name+" did not open.");
+        }
+
+        static void WithChecklist(Form form, Action<Form> exercise)
+        {
+            WithModal("PartChecklist",()=>Press(form,"ChooseParts"),exercise);
+        }
+
+        static void AnswerWarning(Form dialog, string answer, bool capture=false)
+        {
+            var grid=Find<DataGridView>(dialog,"MissingDrills");
+            var before=Findings<Surface>(grid);
+            Require(Find<Button>(dialog,"AllowUncolored").Text=="Allow Un-colored Holes",
+                "Incorrect override button text.");
+            WithModal("ConfirmUncolored",()=>Press(dialog,"AllowUncolored"),warning=>{
+                // Both spaces and the spelling are part of the requested prompt.
+                Require(Find<Label>(warning,"WarningText").Text==
+                    "Are you sure?  You really should color code all of our circuites.",
+                    "The warning wording changed.");
+                var no=Find<Button>(warning,"No");
+                var yes=Find<Button>(warning,"Yes");
+                Require(no.Enabled && no.Visible && no.Text=="No" && yes.Enabled && yes.Visible && yes.Text=="Yes" &&
+                    warning.AcceptButton==no && warning.CancelButton==no,
+                    "Confirmation must offer both choices and default to No.");
+                if (capture) Capture(warning,"confirm-uncolored");
+                if (answer=="Close") warning.Close();
+                else Press(warning,answer);
+            });
+            Require(!Application.OpenForms.Cast<Form>().Any(f=>f.Visible && f.Name=="ConfirmUncolored"),
+                "Confirmation was left open.");
+            if (answer=="Yes")
+                Require(dialog.DialogResult==DialogResult.Yes,"Yes did not accept the current scan.");
+            else
+                Require(dialog.Visible && dialog.Enabled && dialog.DialogResult==DialogResult.None &&
+                    grid.Visible && Findings<Surface>(grid).SequenceEqual(before),
+                    answer+" did not preserve the missing drill list.");
+        }
+
+        static void CheckOverrideOffline(Form host)
+        {
+            var drills=new[] {
+                new Surface { Selection=Expected[0], Feature="Feed", Id=36548, Kind=Surface.Cylinder, Radius=.15625 },
+                new Surface { Selection=Expected[0], Feature="Feed", Id=36518, Kind=Surface.Cylinder, Radius=.15625 }
+            };
+            var error=new CircuitColorException("Found 2 uncolored passage drills.",drills);
+            using (var dialog=new CircuitColorDialog(error))
+            {
+                DialogResult result=DialogResult.None;
+                WithModal("CircuitColorDialog",()=>result=dialog.ShowDialog(host),list=>{
+                    Require(Findings<Surface>(Find<DataGridView>(list,"MissingDrills")).SequenceEqual(drills),
+                        "Missing drill list was not populated.");
+                    AnswerWarning(list,"No",true);
+                    AnswerWarning(list,"Close");
+                    AnswerWarning(list,"Yes");
+                });
+                Require(result==DialogResult.Yes && !dialog.Visible,"Yes did not close both dialogs.");
+            }
+            // A later prompt must never inherit acceptance from the last one.
+            using (var dialog=new CircuitColorDialog(error))
+            {
+                DialogResult result=DialogResult.None;
+                WithModal("CircuitColorDialog",()=>result=dialog.ShowDialog(host),list=>list.Close());
+                Require(result==DialogResult.Cancel && !dialog.Visible,"Closing the drill list allowed a scan.");
+            }
+            Console.WriteLine("PASS uncolored drill confirmation: No, window close, Yes and a new prompt.");
         }
 
         static void CheckSelectAll(Form dialog, string query, bool capture)
@@ -431,6 +524,7 @@ namespace FixtureChecker
                         !Find<Button>(dialog,"RestoreColors").Visible, "A blank model needs the general color instruction.");
                     Press(dialog,"CloseColors");
                 }
+                CheckOverrideOffline(host);
                 host.Close();
             }
             // Do not show the window. Shown would start the Solid Edge worker.
@@ -560,7 +654,7 @@ namespace FixtureChecker
             }
         }
 
-        public static void Run(bool live, bool allParts)
+        public static void Run(bool live, bool allParts, bool allowUncolored=false)
         {
             if (!live) { Offline(); return; }
             using (new OleMessageFilter())
@@ -603,12 +697,16 @@ namespace FixtureChecker
                         }
                         var elapsed=Stopwatch.StartNew();
                         var missing=RunChecks(form,allParts?"missing-drills-all":"missing-drills",
-                            (dialog,drills)=>CheckDrillPreview(dialog,drills,sets,before,start,view));
+                            (dialog,drills)=>CheckDrillPreview(dialog,drills,sets,before,start,view),allowUncolored);
                         Console.WriteLine("Checked {0} selected parts in {1:0.0} s.", selectedParts.Length,elapsed.Elapsed.TotalSeconds);
                         Require(initialStates.SequenceEqual(ComponentStates(doc)),"Scan changed component visibility or activation.");
                         if (allParts) Require(picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(selectedParts),
                             "Scan lost the visible selection.");
-                        manifoldsOnly=missing!=null;
+                        if (allowUncolored)
+                            Require(missing!=null && !picker.AllVisibleSelected && picker.SelectedNames.Length==Expected.Length &&
+                                !Expected.Except(picker.SelectedNames,StringComparer.OrdinalIgnoreCase).Any(),
+                                "The confirmation test must resume the original four-part scan.");
+                        manifoldsOnly=missing!=null && !allowUncolored;
                         if (manifoldsOnly)
                         {
                             CheckMissing(form,missing,allParts);
@@ -629,8 +727,27 @@ namespace FixtureChecker
                         bool fourParts=!allParts && !manifoldsOnly;
                         Require(overview.Visible && overview.RowCount>0,"Missing overview. "+Status(form));
                         Require(sets.Count == before && start.Matches(new Camera(view)), "Scan changed the current preview.");
+                        var warning=Find<Label>(form,"ColorWarning");
+                        Require(warning.Visible==allowUncolored && (!allowUncolored ||
+                            warning.Text=="Uncolored drills allowed   /   "+missing.Length),
+                            "The override indicator does not match this scan.");
                         int total = overview.RowCount;
                         var routes = Findings<IntegrityFinding>(overview);
+                        if (allowUncolored)
+                        {
+                            // The finding and warning should reference the same
+                            // detached faces. Matching IDs alone would also pass
+                            // after discarding the model and reading it again.
+                            var resumed=routes.SelectMany(r=>r.Members)
+                                .Where(f=>missing.Any(m=>m.Selection==f.Selection && m.Id==f.Id)).Distinct().ToArray();
+                            Require(resumed.Length>0 && resumed.All(f=>missing.Any(m=>Object.ReferenceEquals(f,m))),
+                                "The resumed traces did not retain the warned drill faces from the original scan.");
+                            Require(!Status(form).Contains(CircuitColorException.Required) &&
+                                !Application.OpenForms.Cast<Form>().Any(f=>f.Visible &&
+                                    (f.Name=="CircuitColorDialog" || f.Name=="ConfirmUncolored")),
+                                "A completed check left a blocking color warning.");
+                            Console.WriteLine("PASS resumed four-part scan retained {0} original drill faces.",resumed.Length);
+                        }
                         var path = routes.Where(x => x.Check=="Trace" && x.Members.Length>0)
                             .OrderByDescending(x => x.Members.Select(m => m.Selection).Distinct().Count())
                             .ThenBy(x => x.Members.Length).FirstOrDefault();
@@ -779,6 +896,8 @@ namespace FixtureChecker
                             defaultRows.All(x => x.First.Selection==x.Second.Selection),
                             "No results or a clearance measured across different parts.");
                         Console.WriteLine("21922 default clearance pairs: " + defaultRows.Length);
+                        if (allowUncolored) Require(defaultRows.Length==147,
+                            "The resumed four-part scan must contain the original 147 clearance pairs.");
                         if (fourParts)
                         {
                             Require(defaultRows.All(x=>x.Gap.HasValue) &&
@@ -830,6 +949,7 @@ namespace FixtureChecker
                         parts.SelectedIndex=0;
                         Press(form,"OverviewTab");
                         Require(overview.Visible && overview.RowCount==total,"Overview lost results after preview.");
+                        Require(warning.Visible==allowUncolored,"Filters changed the scan's override indicator.");
 
                         // A normal close while inspecting a route must release
                         // only the checker's own sets and return to the first view.
@@ -843,6 +963,7 @@ namespace FixtureChecker
                 Require(initialStates.SequenceEqual(ComponentStates(doc)), "Closing changed component visibility or activation.");
                 Console.WriteLine(manifoldsOnly
                     ? "PASS 21922 color warning, painted manifold retry, filters, highlights and view cleanup."
+                    : allowUncolored ? "PASS 21922 warning declined then accepted, four-part results, previews and cleanup."
                     : "PASS 21922 checklist, overview, help, connections, multi-part trace, filters, clearances and view cleanup.");
             }
         }

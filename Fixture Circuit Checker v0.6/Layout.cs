@@ -92,7 +92,18 @@ namespace FixtureChecker
             var version=Caption(" v0.6 ",true,Teal,9);
             version.BackColor=Pale;
             version.Padding=new Padding(4,3,4,3);
-            layout.Controls.Add(Strip(3,Picture(images["product"]),title,version,new Label { AutoSize=true },guide,manual),0,0);
+            colorWarning=Caption("",true,Amber,9);
+            colorWarning.Name="ColorWarning";
+            colorWarning.Visible=false;
+            // Draw in the reserved margin. WinForms Label positions an
+            // assigned Image inside the same padded rectangle as its text.
+            colorWarning.Padding=new Padding(27,4,7,4);
+            colorWarning.Paint+=delegate(object sender,PaintEventArgs e) {
+                e.Graphics.DrawImageUnscaled(Glyph("review",Amber,17),5,(colorWarning.Height-17)/2);
+            };
+            colorWarning.BackColor=Color.FromArgb(255,247,226);
+            tips.SetToolTip(colorWarning,"This run allows uncolored drills. Tracing and clearance checks start from colored passages only.");
+            layout.Controls.Add(Strip(4,Picture(images["product"]),title,version,colorWarning,new Label { AutoSize=true },guide,manual),0,0);
 
             load=ActionButton("LoadParts","Load active file","load","Refresh after switching documents or changing visibility, placements or circuit colors.");
             run=ActionButton("Check","Run checks","scan","Activate selected parts as needed, measure gaps and trace connections through the assembly.",true);

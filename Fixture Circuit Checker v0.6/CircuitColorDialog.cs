@@ -8,7 +8,7 @@ using Hammill.Automation;
 namespace FixtureChecker
 {
     // This dialog is owned by the checker. Its rows contain only values from
-    // the failed check. A row acquires fresh, verified CAD references on the
+    // the paused check. A row acquires fresh, verified CAD references on the
     // UI thread and releases them before another row uses the same occurrence.
     internal sealed class CircuitColorDialog : Form
     {
@@ -19,7 +19,7 @@ namespace FixtureChecker
         readonly DataGridView grid=new DataGridView();
         readonly Label status=new Label {Name="ColorStatus", AutoSize=true, ForeColor=Teal, UseMnemonic=false,
             Anchor=AnchorStyles.Left|AnchorStyles.Right, Margin=new Padding(3,5,8,5)};
-        readonly Button restore,close;
+        readonly Button restore,close,allow;
         readonly Font titleFont,bodyFont;
         readonly List<Bitmap> icons=new List<Bitmap>();
         SolidEdgeSource.Preview preview;
@@ -42,7 +42,7 @@ namespace FixtureChecker
             titleFont=new Font(Font.FontFamily,13,FontStyle.Bold);
             ForeColor=Ink;
             BackColor=Color.White;
-            ClientSize=new Size(list?825:760,list?332+Math.Min(missing.Length,8)*34:262);
+            ClientSize=new Size(list?870:800,list?350+Math.Min(missing.Length,8)*34:274);
             MinimumSize=new Size(735,list?400:290);
 
             var layout=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Padding=new Padding(15,12,15,10)};
@@ -60,7 +60,7 @@ namespace FixtureChecker
             sketch.Paint+=DrawSection;
             var instruction=new Label {AutoSize=true,Anchor=AnchorStyles.Left|AnchorStyles.Right,Margin=new Padding(12,5,8,5),
                 Text="Apply the matching circuit color to each drilled passage in Solid Edge. Counterbores, countersinks and spotfaces can stay uncolored."+
-                    Environment.NewLine+"After editing, click Load active file and run the checks again."};
+                    Environment.NewLine+"If you continue, checks start from colored passages only. Reload after edits."};
             var guide=Strip(1,sketch,instruction);
             guide.BackColor=Pale;
             guide.Margin=new Padding(3,0,3,8);
@@ -73,12 +73,63 @@ namespace FixtureChecker
             restore.Enabled=false;
             restore.Visible=list;
             restore.Click+=delegate { Restore(); };
+            allow=ButtonFor("AllowUncolored","Allow Un-colored Holes","review",false);
+            allow.Text=allow.AccessibleName;
+            allow.BackColor=Color.FromArgb(255,247,226);
+            allow.ForeColor=Color.FromArgb(124,74,0);
+            allow.FlatAppearance.BorderColor=Color.FromArgb(219,174,88);
+            allow.Click+=delegate {
+                if (!showing && ConfirmOverride()) DialogResult=DialogResult.Yes;
+            };
             close=ButtonFor("CloseColors","Close","ok",true);
             close.DialogResult=DialogResult.Cancel;
             CancelButton=AcceptButton=close;
-            status.Text=list ? "Click a row to zoom to the drill in yellow. Use the arrow keys to step through the list." :
-                "Check the color styles on the selected parts.";
-            layout.Controls.Add(Strip(0,status,restore,close),0,4);
+            status.Text=list ? "Click a row to zoom to the drill in yellow." :
+                "No colored passages means no traces or passage clearances.";
+            layout.Controls.Add(Strip(0,status,restore,allow,close),0,4);
+        }
+
+        // Keep the underlying drill selection and preview intact on No, Esc
+        // or window close. Only an explicit Yes resumes this one scan.
+        bool ConfirmOverride()
+        {
+            using (var prompt=new Form {
+                Name="ConfirmUncolored", Text="Allow Un-colored Holes", Icon=Icon,
+                FormBorderStyle=FormBorderStyle.FixedDialog, StartPosition=FormStartPosition.CenterParent,
+                ShowInTaskbar=false, MinimizeBox=false, MaximizeBox=false,
+                AutoScaleMode=AutoScaleMode.Font, Font=bodyFont, BackColor=Color.White, ForeColor=Ink,
+                AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, Padding=new Padding(15,14,15,12)
+            })
+            using (var triangle=GraphicsKit.Icon("review",34,Color.FromArgb(152,91,0)))
+            {
+                var message=new Label {Name="WarningText",Text="Are you sure?  You really should color code all of our circuites.",
+                    AutoSize=true,MaximumSize=new Size(13*bodyFont.Height,0),Anchor=AnchorStyles.Left,UseMnemonic=false,
+                    Margin=new Padding(10,4,5,4)};
+                var icon=new PictureBox {Image=triangle,SizeMode=PictureBoxSizeMode.AutoSize,Anchor=AnchorStyles.Left};
+                var yes=Choice("Yes",DialogResult.Yes,false);
+                var no=Choice("No",DialogResult.No,true);
+                var content=new TableLayoutPanel { AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                    ColumnCount=2,RowCount=2,Margin=Padding.Empty,Dock=DockStyle.Fill };
+                content.Controls.Add(icon,0,0);
+                content.Controls.Add(message,1,0);
+                var actions=Strip(0,new Label {AutoSize=true},yes,no);
+                actions.Margin=new Padding(0,12,0,0);
+                content.Controls.Add(actions,0,1);
+                content.SetColumnSpan(actions,2);
+                prompt.Controls.Add(content);
+                prompt.AcceptButton=prompt.CancelButton=no;
+                prompt.ActiveControl=no;
+                return prompt.ShowDialog(this)==DialogResult.Yes;
+            }
+        }
+
+        static Button Choice(string text,DialogResult result,bool primary)
+        {
+            var button=new Button { Name=text,Text=text,DialogResult=result,AutoSize=true,
+                MinimumSize=new Size(86,34),FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,
+                BackColor=primary?Teal:Color.White,ForeColor=primary?Color.White:Ink };
+            button.FlatAppearance.BorderColor=primary?Teal:Line;
+            return button;
         }
 
         Bitmap Glyph(string key,Color color,int size)
@@ -93,7 +144,8 @@ namespace FixtureChecker
             var button=new Button {Name=name,Text=" "+text,AccessibleName=text,AutoSize=true,Anchor=AnchorStyles.Right,
                 BackColor=primary?Teal:Color.White,ForeColor=primary?Color.White:Ink,FlatStyle=FlatStyle.Flat,
                 UseVisualStyleBackColor=false,Cursor=Cursors.Hand,Padding=new Padding(9,4,9,4),
-                Image=Glyph(key,primary?Color.White:Teal,18),TextImageRelation=TextImageRelation.ImageBeforeText};
+                Image=Glyph(key,primary?Color.White:key=="review"?Color.FromArgb(152,91,0):Teal,18),
+                TextImageRelation=TextImageRelation.ImageBeforeText};
             button.FlatAppearance.BorderColor=primary?Teal:Line;
             return button;
         }
@@ -199,6 +251,7 @@ namespace FixtureChecker
 
         protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
         {
+            if (keyData==Keys.Enter && allow.Focused) { allow.PerformClick(); return true; }
             if(keyData!=Keys.Enter && keyData!=Keys.Escape) return base.ProcessCmdKey(ref msg,keyData);
             close.PerformClick();
             return true;

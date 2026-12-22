@@ -27,7 +27,9 @@ Apply a distinct Solid Edge face or feature style to the drilled cylindrical wal
 
 Counterbores, countersinks, spotfaces, plug seats, face-seal recesses and drill tips may be plain. Paint on an entrance alone does not establish the color of the underlying drill. The checker recognizes a split drill wall from its common axis and shared geometry.
 
-If no colored passage is found, or a detected circuit drill lacks color, the scan stops before clearance measurement. The error window says **The parts cannot be checked without all circuits color coded.** Click a listed drill to zoom to it in yellow. Use **Restore view** or close the dialog, correct the colors in Solid Edge and reload the file. No partial results are displayed.
+If no colored passage is found, or a detected circuit drill lacks color, the scan pauses before clearance measurement. Click a listed drill to zoom to it in yellow. Choose **Close** to stop, correct the colors in Solid Edge and reload the file.
+
+To continue the current scan, click **Allow Un-colored Holes**. **No** and closing the small warning return to the missing drill list. **Yes** continues with the same parts and an amber reminder on the results. This choice expires after one run. It does not assign colors or change the model. Traces and clearance checks start from colored passages. Without any colored passages, the checker reports that no circuit traces or passage clearances could be calculated.
 
 The checker looks for uncolored branches on connected paths, including selected mates, and independent paths with a recognized fluid opening. Ordinary screw holes and uncolored hardware do not require paint. A completely uncolored isolated drilling without identifiable port, plug or seal geometry can be indistinguishable from an ordinary hole. Compare with the circuit schematic.
 
@@ -67,6 +69,6 @@ A broken file link can leave a name and placement in the assembly. Confirm file 
 
 Use Solid Edge 2026 interop libraries and the x64 .NET Framework compiler. Run `Test.cmd -Window` for offline regression tests. `Test.cmd -WindowLive` exercises the original Assembly 21922.asm with the base plate and front, LH and RH manifolds selected. `Test.cmd -WindowAll` uses the visible part inventory. On the unmodified test assembly the checker identifies 12 uncolored .3125-inch feed drills on the base plate. Both live tests check the warning and its zoom/restore behavior, then rerun on the three manifolds. If the feeds have been painted, the original four-part test checks 11 paths, 45 through-connections, four block-off reviews, 49 joint rings, 16 external rings, 94 plugs and 19 fittings. The optional `Test.cmd -Live` targets the original 17729 assembly with missing hardware links.
 
-Use `Test.cmd -Activation` with the visible, inactive tie bar in the original 21922 assembly to test activation and restoration after cancellation and an uncolored part warning.
+Use `Test.cmd -WindowAllow` on the original 21922 assembly to decline, then accept the warning and verify the resumed four-part scan. Use `Test.cmd -Activation` with the visible, inactive tie bar to test activation and restoration after cancellation and an uncolored part warning.
 
 Run `Build.cmd` for the executable, artwork and ZIP. With previous Checkers closed, use `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\WindowLifecycle.ps1` for package checks. The startup argument `-inspect` runs the default selection automatically.
