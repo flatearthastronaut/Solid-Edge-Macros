@@ -20,7 +20,7 @@ The checker reads the current model without activating, modifying or saving CAD 
 - Enter new limits to filter the measured results immediately. A target beyond the previously measured range requires **Run checks**. Each scan measures at least 0.500 in for both limits.
 - Drag the slider or use **Highlight all** for a temporary shared cutoff from 0.000 to 0.500 in. Both sides of each qualifying measured pair appear in magenta. **Restore view** returns to the two configured limits. The overview always uses the configured limits.
 - Either circuit filter shows a pair between two colors. The overall clearance total counts it once. Contacts and below-target gaps are separate from circuit integrity errors.
-- The checker excludes exterior rounds identified by multiple surrounding planes and overlapping dry SAE spotface fragments. A recognized, unpainted coaxial SAE feed may inherit the single color of its connected path for clearance only. Conflicting painted surfaces remain visible.
+- At recognized SAE #2, #4, #6 and #8 ports, clearance starts at the tapped bore and continues through the drilling. The outer spotface wall, floor, entry chamfers and short entrance land are excluded on both sides of a measurement. Plug and fitting checks still use the complete geometry. The checker retains openings with conflicting thread information or an ambiguous entrance. A bare coaxial feed may inherit a single circuit color for clearance only. Exterior rounds identified by multiple surrounding planes are excluded.
 
 ## Review circuit integrity
 

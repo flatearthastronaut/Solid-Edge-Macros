@@ -386,6 +386,12 @@ namespace FixtureChecker
                         Require(gaps.Visible && defaultRows.Length>0 && defaultRows.All(x => x.First.Selection==x.Second.Selection),
                             "No results or a clearance measured across different parts.");
                         Console.WriteLine("21922 default clearance pairs: " + defaultRows.Length);
+                        Require(defaultRows.All(x=>x.Gap.HasValue) &&
+                            !defaultRows.Any(x=>x.Gap>0 && Math.Abs(x.Gap.Value-.012)<.00001) &&
+                            !ClearanceResults.Members(defaultRows).Any(f=>f.Diameter(.838) || f.Diameter(.4475)),
+                            "A spotface or entrance land still participates in the 21922 clearance scan.");
+                        Require(defaultRows.Count(x=>x.Status=="Contact")==5,
+                            "Preserve all five pre-existing contacts on the actual drilled faces.");
                         foreach (var gap in defaultRows.Take(12))
                             Console.WriteLine("{0:0.00000} in {1} {2} / {3}",gap.Gap,gap.First.Selection,gap.First.Caption,gap.Second.Caption);
                         var review = gaps.Rows.Cast<DataGridViewRow>().First(r=>r.Visible && ((Finding)r.Tag).Gap>0);

@@ -11,6 +11,87 @@ namespace FixtureChecker
             return f.Diameter(.838) || f.Diameter(.682);
         }
 
+        // Saved SAE port families in Turbo Hole Table Callouts/Custom.xml.
+        // Clearance can recognize these shapes independently of the narrower
+        // library of plug and fitting models supported by hardware inspection.
+        sealed class PortSize
+        {
+            public double Spot, Land, Minor, Drill;
+            public string Thread;
+        }
+
+        static readonly PortSize[] Sizes = {
+            new PortSize { Spot=.682, Land=.327,  Minor=.2674, Drill=.272,  Thread="5/16-24" },
+            new PortSize { Spot=.838, Land=.4475, Minor=.3834, Drill=.3906, Thread="7/16-20" },
+            new PortSize { Spot=.979, Land=.5748, Minor=.5024, Drill=.5156, Thread="9/16-18" },
+            new PortSize { Spot=1.181,Land=.7616, Minor=.6823, Drill=.6875, Thread="3/4-16" }
+        };
+
+        // Walk only the entrance, stopping at the first threaded cylinder.
+        // Keep every deeper taper, drill tip, cross-drill and feed wall.
+        IEnumerable<Surface[]> EntryChains(Surface cone, PortSize size)
+        {
+            foreach (var f in adjacent[cone])
+            {
+                if (f.Diameter(size.Minor) || f.Diameter(size.Drill))
+                    yield return new[] {cone,f};
+                if (f.Kind != Surface.Cone && !f.Diameter(size.Land)) continue;
+                var tapers = f.Kind==Surface.Cone ? new[] {f} :
+                    adjacent[f].Where(c => c != cone && c.Kind == Surface.Cone);
+                foreach (var taper in tapers)
+                    foreach (var tap in adjacent[taper].Where(b => b.Diameter(size.Minor) || b.Diameter(size.Drill)))
+                        if (f == taper || f.Coaxial(tap))
+                            yield return f == taper ? new[] {cone,taper,tap} : new[] {cone,f,taper,tap};
+            }
+        }
+
+        HashSet<Surface> SaeEntrances(Func<bool> cancel)
+        {
+            var skip = new HashSet<Surface>();
+            var owner = new Dictionary<Surface,Path>();
+            foreach (var path in Paths(cancel))
+                foreach (var face in path.Faces) owner[face] = path;
+            foreach (var lip in adjacent.Keys.Where(s => s.Kind == Surface.Cylinder))
+            {
+                if (cancel != null && cancel()) throw new OperationCanceledException();
+                var size = Sizes.FirstOrDefault(x => lip.Diameter(x.Spot));
+                if (size == null) continue;
+                // Interrupted floors can touch many cones. Only the entrance
+                // on this axis can identify the spotface. A mirrored copy can
+                // lose its thread metadata. Conflicting evidence stays visible.
+                var entries = (from floor in adjacent[lip] where floor.Kind == Surface.Plane
+                    from cone in adjacent[floor] where cone.Kind == Surface.Cone
+                    from chain in EntryChains(cone,size)
+                    let tap = chain.Last()
+                    where SaeAligned(lip,floor,tap)
+                    select new { Floor=floor, Chain=chain, Tap=tap }).Take(2).ToArray();
+                if (entries.Length != 1) continue;
+                var entry = entries[0];
+                if (entry.Chain.Any(f => SaeThreadConflict(f.Thread,size.Thread))) continue;
+                skip.Add(lip);
+                skip.Add(entry.Floor);
+                skip.UnionWith(entry.Chain.Take(entry.Chain.Length-1));
+
+                // A spotface may carry the only paint. Preserve its circuit
+                // on the underlying bore for clearance, never borrowing paint
+                // from another port on a shared floor or editing trace colors.
+                Path path;
+                if (!owner.TryGetValue(entry.Tap,out path)) continue;
+                var coaxial = path.Faces.Where(s => s.Coaxial(lip)).ToArray();
+                var evidence = coaxial.Concat(entry.Chain).Concat(new[] {lip});
+                if (!Boundary(entry.Floor)) evidence = evidence.Concat(new[] {entry.Floor});
+                string color = ColorLabel(evidence);
+                // A remote intersecting drill can have a conflicting style.
+                // Prefer this axis and its own floor. Consult the whole path
+                // only for a completely unpainted port.
+                if (color == "") color = ColorLabel(path.Faces.Where(f => f.Kind == Surface.Cylinder));
+                if (color == "" || color.Contains("+")) continue;
+                foreach (var bore in coaxial.Where(s => s.Circuit == ""))
+                    bore.InferredCircuit = color;
+            }
+            return skip;
+        }
+
         // Both the old single entrance chamfer and the newer two-step
         // entrance occur in the same fixture. Limit the walk to the cones
         // and optional clearance land. Never borrow a tap from a branch.

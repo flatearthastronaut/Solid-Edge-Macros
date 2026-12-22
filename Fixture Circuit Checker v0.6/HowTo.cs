@@ -106,7 +106,7 @@ namespace FixtureChecker
                     "clearance","Set two minimums on Clearances",
                     "The checker measures each selected part separately. Between circuits compares different colors. To other holes compares passages with other bores, including pilots and screw holes. Both start at .250 in.",
                     "review","Review gaps below the limit",
-                    "Same-color holes are excluded only from the gap check. The comparison uses unrounded distances. At a .250 in limit, .240 in appears and .250 in does not. A pair involving two colors counts once overall.",
+                    "SAE port checks start at the tapped bore and include the deeper drilling. Spotfaces and entrance chamfers are skipped. Same-color holes are exempt. At a .250 in limit, .240 in appears and .250 in does not.",
                     "slider","Preview a temporary cutoff",
                     "Drag the slider from .000 to .500 in to highlight both sides of every measured pair below that value. Contact means the faces meet. Unmeasured means no distance was available. Hover over the status for the reason.",
                     "restore","Return to your settings",

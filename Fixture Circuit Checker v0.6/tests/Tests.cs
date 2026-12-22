@@ -20,6 +20,7 @@ namespace FixtureChecker
                 PreviewTests.Geometry();
                 Regression.Run();
                 InterfaceTests.Run();
+                SaeClearanceTests.Run();
                 CheckCombined();
                 Console.WriteLine("PASS independent clearance and integrity checks on shared faces.");
                 if (args.Contains("-Live", StringComparer.OrdinalIgnoreCase))
@@ -151,11 +152,12 @@ namespace FixtureChecker
                 // range. The remaining comparisons can replay their exact values.
                 var distances = new Dictionary<Tuple<int,int>,double>();
                 var limits = new Targets();
-                var scanned = Scan.Run(plate, ClearanceResults.Envelope(limits),
+                var drilled = TraceEngine.ClearanceFaces(plate,() => false);
+                var scanned = Scan.Run(drilled, ClearanceResults.Envelope(limits),
                     (a,b) => distances[Tuple.Create(a,b)] = source.Distance(a,b), () => false, p => { });
                 var list = TraceEngine.Check(plate, hardware);
                 source.VerifyCurrent();
-                CheckClearances(plate, scanned, distances);
+                CheckClearances(drilled, scanned, distances);
                 CheckIntegrity(plate, hardware, list);
             }
         }

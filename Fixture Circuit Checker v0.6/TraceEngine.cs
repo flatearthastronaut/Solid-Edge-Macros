@@ -83,22 +83,11 @@ namespace FixtureChecker
         public static List<Surface> ClearanceFaces(List<Surface> faces, Func<bool> cancel)
         {
             var graph = new TraceEngine(faces,null) { placement=new Pose() };
-            foreach (var path in graph.Paths(cancel).Where(p => p.Painted))
-            {
-                string color = ColorLabel(path.Faces.Where(f => f.Kind == Surface.Cylinder));
-                if (color.Contains("+")) continue;
-                foreach (var lip in path.Ends.Select(m => m.Face).Where(SaeLip))
-                {
-                    var floors = graph.adjacent[lip].Where(p => p.Kind == Surface.Plane && !graph.Boundary(p));
-                    if (!floors.Any(p => graph.adjacent[p].Where(c => c.Kind == Surface.Cone)
-                        .SelectMany(graph.SaeTaps).Any(t => SaeAligned(lip,p,t)))) continue;
-                    foreach (var bore in path.Faces.Where(s => s.Circuit == "" && s.Coaxial(lip)))
-                        bore.InferredCircuit = color;
-                }
-            }
-            // Exterior corner rounds and the split, overlapping outer lips
-            // of shared SAE spotfaces are not additional drilled passages.
-            return faces.Where(f => !graph.exterior.Contains(f) && !graph.relief.Contains(f)).ToList();
+            var skip = graph.SaeEntrances(cancel);
+            // Exclude these faces before finding the closest pair. Filtering
+            // a completed result would also hide the next closest drilled wall.
+            return faces.Where(f => !graph.exterior.Contains(f) && !skip.Contains(f) &&
+                (!graph.relief.Contains(f) || SaeLip(f))).ToList();
         }
 
         bool Koenig(Surface f)
