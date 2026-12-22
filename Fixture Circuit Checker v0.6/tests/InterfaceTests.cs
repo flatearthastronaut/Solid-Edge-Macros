@@ -1,0 +1,76 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace FixtureChecker
+{
+    internal static class InterfaceTests
+    {
+        static void Require(bool ok, string reason)
+        {
+            if (!ok) throw new Exception(reason);
+        }
+
+        static Surface Wall(string part, int id, double diameter, double bottom, double top, params int[] edges)
+        {
+            double r = diameter/2;
+            return new Surface { Selection=part, Id=id, Color=diameter>0 ? "Cyan" : "",
+                Feature="Drilling", Edges=edges, Radius=r, Axis=new[]{0.0,0.0,1.0},
+                Origin=new[]{0.0,0.0,bottom}, Kind=r>0 ? Surface.Cylinder : Surface.Plane,
+                Low=new[]{-r,-r,bottom}, High=new[]{r,r,top} };
+        }
+
+        public static void Run()
+        {
+            // Identical local IDs on independent, rotated occurrences.
+            var origin = new V(3,2,10);
+            var a = new Pose { X=new V(0,1,0), Y=new V(0,0,1), Z=new V(1,0,0), Offset=origin };
+            var b = new Pose { X=new V(0,1,0), Y=new V(0,0,-1), Z=new V(-1,0,0), Offset=origin };
+            var locations = new Dictionary<string,ScanLocation> {
+                {"plate",new ScanLocation { Selection="plate",Placement=a }},
+                {"manifold",new ScanLocation { Selection="manifold",Placement=b }}
+            };
+            var port = Wall("manifold",2,.25,0,1,10,11);
+            var gland = Wall("plate",2,.440,0,.052,10,11);
+            var bodies = new Dictionary<string,List<Surface>> {
+                {"plate",new List<Surface> {Wall("plate",1,0,0,0,10,20,30),gland,
+                    Wall("plate",3,0,.052,.052,11,12),Wall("plate",4,.25,.052,1,12,13)}},
+                {"manifold",new List<Surface>{Wall("manifold",1,0,0,0,10,20,30),port}}
+            };
+            var hw = new Inventory();
+            Func<List<IntegrityFinding>> check = () => TraceEngine.CheckAssembly(bodies,locations,hw,null,null);
+            var rows = check();
+            Require(rows.Count(x => x.Check=="Connection" && x.Status=="Matched")==1 &&
+                rows.Single(x=>x.Check=="Trace").Members.Contains(port), "Opposed ports must join across transforms.");
+            Require(rows.Single(x=>x.Check=="O-ring").Status=="Error","Missing joint ring must fail independently.");
+            var ring = new Hardware {Family=Hardware.Identify("O-RING 438 OD P4300.par:4"),Name="Seal",
+                Pose=new Pose { Z=a.Z, Offset=origin+a.Z*.052 },Center=origin+a.Z*.026 };
+            hw.Parts.Add(ring);
+            Require(check().Single(x=>x.Check=="O-ring").Status=="Matched","Inward ring axis and datum");
+            ring.Problem="missing file link";
+            Require(check().Single(x=>x.Check=="O-ring").Status=="Error","Broken link cannot satisfy a joint");
+            ring.Problem=null;
+            port.Color="Red";
+            Require(check().Single(x=>x.Check=="Trace").Status=="Error","Different wet passage colors meet");
+            port.Color="Cyan";
+            b.Offset=origin+new V(0,.003,0);
+            rows=check();
+            Require(rows.Count(x=>x.Check=="Trace")==2 && rows.Any(x=>x.Check=="Connection" && x.Status=="Error"),
+                "Offset mouths must stay separate despite identical face IDs and color.");
+            b.Offset=origin+new V(0,3,0);
+            Require(check().Count(x=>x.Check=="Trace")==2,"Remote instances cannot share edges.");
+            b.Offset=origin;
+            bodies["plate"].RemoveAt(3);
+            bodies["plate"][2].Edges=new[]{11};
+            rows=check();
+            Require(rows.Single(x=>x.Check=="Block-off").Status=="Review" &&
+                !rows.Single(x=>x.Check=="Trace").Members.Contains(gland) &&
+                rows.Single(x=>x.Check=="O-ring").Status=="Matched","Blind gland merged into a fluid path.");
+            Require(ClearanceResults.Members(new[]{new Finding {Gap=0, FirstFaces=new[]{gland,gland},
+                SecondFaces=new[]{port}}}).Length==2, "Face deduplication lost a repeated ID.");
+            var zoom = SolidEdgeSource.TraceBounds(locations,new[]{gland,port});
+            Require(Math.Abs(zoom.Center[0]/.0254-(origin.X+(.052-1)/2)) < .000001,"Assembly-space trace bounds");
+            Console.WriteLine("PASS rotated joints, same IDs, mixed circuits, stops, seals, offsets and trace bounds.");
+        }
+    }
+}
