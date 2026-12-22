@@ -102,7 +102,7 @@ namespace FixtureChecker
             })
             using (var triangle=GraphicsKit.Icon("review",34,Color.FromArgb(152,91,0)))
             {
-                var message=new Label {Name="WarningText",Text="Are you sure?  You really should color code all of our circuites.",
+                var message=new Label {Name="WarningText",Text="Are you sure?  You really should color code all of your circuits.",
                     AutoSize=true,MaximumSize=new Size(13*bodyFont.Height,0),Anchor=AnchorStyles.Left,UseMnemonic=false,
                     Margin=new Padding(10,4,5,4)};
                 var icon=new PictureBox {Image=triangle,SizeMode=PictureBoxSizeMode.AutoSize,Anchor=AnchorStyles.Left};

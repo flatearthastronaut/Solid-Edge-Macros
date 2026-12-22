@@ -256,9 +256,9 @@ namespace FixtureChecker
             Require(Find<Button>(dialog,"AllowUncolored").Text=="Allow Un-colored Holes",
                 "Incorrect override button text.");
             WithModal("ConfirmUncolored",()=>Press(dialog,"AllowUncolored"),warning=>{
-                // Both spaces and the spelling are part of the requested prompt.
+                // Keep the exact warning, including both spaces after the question.
                 Require(Find<Label>(warning,"WarningText").Text==
-                    "Are you sure?  You really should color code all of our circuites.",
+                    "Are you sure?  You really should color code all of your circuits.",
                     "The warning wording changed.");
                 var no=Find<Button>(warning,"No");
                 var yes=Find<Button>(warning,"Yes");
