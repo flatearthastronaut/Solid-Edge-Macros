@@ -1,0 +1,164 @@
+# Fixture Circuit Checker v0.8
+
+Check hydraulic and air passages while designing the fixture. Once the hardware is in place, run the full assembly check to verify seals and plugs. Close any older Fixture Circuit Checker before launching v0.8. All versions share one window, so launching again brings the running version forward.
+
+## Start here
+
+1. Open the assembly and finish any in-place edit. Run **Compiled Executables\Fixture Circuit Checker v0.8.exe**.
+2. Open the parts list. **Select circuit parts** picks visible occurrences with a detected circuit color and supported clamp ports. **All Visible Parts** includes inactive parts and uncolored mates. Both buttons apply to the whole list even when search hides rows. Check individual rows for a manual selection. Click **OK**.
+3. To trace tubing, check **Include external lines**. Leave **Include seals and plugs** off for the default circuit check. Click **Run checks**. In **Basic View**, open **Circuit Clearance & Connections** to review gaps, paths and joints.
+4. Click an issue heading to expand it. Click a location underneath to zoom to the affected features in Solid Edge. Use the switch at the top to see the same finding in **Detailed View**. You can also click either view name or press Space with the switch focused. Changing views reuses the completed scan.
+5. When the hardware is ready, open **Sealing & Plugging** and click **Run full check**. This starts a new assembly scan. You can also select **Include seals and plugs** before **Run checks**. Changing the checkbox alone only changes the next run.
+
+**How to Use this Macro** or **F1** opens eight illustrated topics. **Quick guide** provides a one-screen reminder. Use **Load active file** after switching files or editing the design. Rerun after geometry, hardware or placement changes. A standalone part supports local clearance and tracing. Joints and hardware require an assembly.
+
+The checker makes no geometry edits and never requests a save. Solid Edge can mark an assembly modified after zooming or highlighting, even after restoring the camera. You do not need to save the assembly for the checker. Keep any design edits you made yourself.
+
+## What each run checks
+
+| Run | Circuit Clearance & Connections | Sealing & Plugging |
+| --- | --- | --- |
+| Circuits only (default) | Measures clearances, traces drilled passages and checks connections across selected parts. Flags potential cross-feeds and paths that go nowhere. | **Not checked** means hardware verification is still pending. |
+| Full assembly check | Repeats the circuit checks and accounts for installed closures and connections when evaluating dead ends. | Checks modeled plugs, rings, fittings, exposed face seals and related hardware. |
+
+In a circuit-only run, an open port, including an SAE port, can be a future supply or delivery point. A recognized Koenig (CV) seat with a native counterdrill counts as access for a plug, even before installation. It cannot supply a circuit. A path with two possible connections may become a dead end once the full check identifies installed plugs.
+
+**Clamp ports only** marks purchased 14-6209-01 clamps in an assembly. A fixture passage must line up with the .438 in opening and the checker looks for a single coaxial .125 in feed starting .005 in behind the face. The trace ends at that inlet. Check the clamp seal separately. Supplier finishes, mounting holes and internal machining on these clamps do not start circuits or generate local clearance checks. In the fixture itself, a real passage still needs clearance to a nearby screw hole.
+
+## Include external lines
+
+The assembly checkbox starts off. It applies on the next run and works with either stage. Select the drilled parts and clamps to check, or use **All Visible Parts**. Show the routing and its fittings. Visible routed tubes are gathered separately, including BOM-excluded stock with a placed body override. Each instance has its own geometry and color. A manual selection also reads potential fittings at the tube ends. Add any unselected drilled parts at those fittings to complete the trace.
+
+In **Detailed View**, open **All checks**, choose **External lines** and clear **Issues only** to see socket matches. Click a row to show the tube in cyan and the fitting bore in magenta. Click a **Trace** result for the whole path in yellow. **Reset view** clears these highlights. Basic View groups open or ambiguous connections and color discrepancies for review.
+
+- The reader looks for native tubes and overridden part bodies with two annular ends and continuous cylindrical or bent walls. It uses the occurrence style. Ordinary stock files, sketches, solid sweeps, flexible hoses without this topology and some imported routes may be missed. Compare the visible geometry with the line count in the footer.
+- A socket needs a unique opposing axis, an end within .002 in and a socket diameter from the tube OD through .010 in larger. These thresholds identify modeled connections. They do not specify manufacturing fits. The checker follows shared inside walls through steps, bends and tees, then checks for a stem inside an aligned SAE tap or colored clamp side port.
+- Color does not establish a connection. Distinct circuit colors on a path flag possible cross-feed. A single tube style and a single passage style differing only by a dull or plastic finish stay visible for review. Separate style names on drilled passages still count separately. A path that joins only clamp side ports needs a manual supply check.
+- With **Include seals and plugs** enabled, check each identified fitting for seating, thread and seal compatibility. An aligned tube or stem does not establish a seal. Clearance settings still measure drilled passages only. Review external routing clearance, bend limits, fittings and hose ratings separately.
+
+## Review results
+
+**Basic View** groups only errors and items for review. Each heading expands to show every location in that group. Keep several groups open to compare results on the same screen. Click a heading again to collapse just that group.
+
+Click an individual row to see its location. Solid Edge highlights a clearance pair in cyan and magenta or a circuit trace in yellow. **Reset view** clears the preview and returns to the starting camera. The checker respects subsequent manual camera changes.
+
+Click a measured gap in either view to see a gold line connecting the two closest points, with the minimum distance in inches. The colored dots correspond to the highlighted faces. The line stays visible through the model and follows pan, rotation and zoom. If the dots overlap, rotate the view. The label shows the 3D distance even when the line looks shorter at an angle.
+
+The line is temporary and never creates CAD geometry or a saved dimension. It hides when either endpoint leaves the view. Contact, unmeasured pairs and bulk slider previews have no distance line. Choose another result or click **Reset view** to clear it.
+
+**Detailed View** retains the original tables. On the circuit tab, choose a table and filter by part or circuit.
+
+- **Overview** lists each connected path separately. Click a path to highlight its faces in yellow. Hover over **Parts** for participating occurrences.
+- **Clearances** shows the closest pairs within each part. Click a row to see the two faces in cyan and magenta.
+- **All checks** lists the integrity results, including successful checks. Filter by **Connections** to inspect mating faces. Select an opening and click **Trace circuit** to follow the whole path. A joint and its O-ring have separate rows.
+
+## Parts inside subassemblies
+
+Open the main assembly. The parts list includes eligible parts at every level. Search for a part or any containing subassembly. For example, in 17733, search for `BODY 17733` or `SUB ASSY, CHUCK`. Hover over the part name to see the complete path, such as `SUB ASSY, CHUCK 17733.asm:1 / BODY 17733.par:1`.
+
+Check each occurrence you need along the circuit, including both sides of a joint. A part used in two subassemblies has a separate row for each placement. In Basic View, hover over a location to see the full path. Use **Detailed View** to filter by occurrence.
+
+## All Visible Parts
+
+The picker shows each occurrence's visibility and availability. A dot shows the first detected circuit style. Inactive parts are marked for activation. **Run checks** refreshes the visible selection at every assembly level when **All Visible Parts** is selected. Hidden parts, parts inside hidden subassemblies and hidden connection hardware are excluded in this mode. Show the required plugs, fittings and rings before checking. A hidden seal can otherwise appear to be missing.
+
+If activation reveals a part without a valid single solid, **All Visible Parts** continues with the other parts. Review the component warning for the skipped file and its occurrences. The selected count updates to the parts actually scanned.
+
+**Port aligned** means the passage lines up with an opening on a component whose solid failed validation. Click the row to highlight the valid passage at the mating face. Check the supplier drawing for internal flow and sealing. The separate component warning remains. The checker never traces through the invalid solid, measures its clearances or credits it with a verified seal or delivery.
+
+This review is available in **All Visible Parts** with or without hardware checks. It uses the installed position of a circular recess in a flat face and a concentric ring-shaped surface reaching that face. It needs one opposing drilled passage within .002 in of the recess center, inside the ring opening. No manufacturer name, port size or catalog number is required. Hidden components, unreadable profiles, loose rings and ambiguous matches cannot establish alignment.
+
+Manual selection allows hidden occurrences. Show them before previewing their faces. Show hidden, inactive subassemblies and reload the list to see their parts. A full check with manual selection uses the assembly hardware inventory, including accessible hidden installed items. Editing the checkmarks switches to manual selection. Reload the active file after a document change.
+
+The checker temporarily activates components when it needs their geometry and returns them to their previous activation state after scanning or previewing. It can reuse one solid for repeated occurrences of the same file. Each occurrence keeps its own placement, connections and results. **Cancel** stops after the current Solid Edge operation and discards unfinished results.
+
+## Circuit colors
+
+Apply a distinct Solid Edge face or feature style to the drilled cylindrical walls of each circuit. Use the same style along that circuit. Custom styles appear by name with swatches from Solid Edge. Styles are matched by name without regard to case. Assembly overrides, outside cylindrical surfaces and styles matching the body, part or thread defaults do not identify a passage.
+
+The exact style name **Thread** is reserved for the Solid Edge thread finish, even when a library part has no default thread style. An isolated nut with that finish cannot start a circuit. A threaded port connected to a passage still participates in tracing, clearance and applicable hardware checks. A nearby threaded hole can still limit clearance to a passage. Other style names such as **Thread feed** remain available for circuits.
+
+Counterbores, countersinks, spotfaces, plug seats, face-seal recesses and drill tips may be plain. Paint on an entrance alone does not establish the color of the underlying drill. The checker recognizes a split drill wall from its common axis and shared geometry.
+
+If no colored passage is found, or a detected circuit drill lacks color, the scan pauses before clearance measurement. Click a listed drill to zoom to it in yellow. Choose **Close** to stop, correct the colors in Solid Edge and reload the file.
+
+To continue the current scan, click **Allow Un-colored Holes**. **No** and closing the small warning return to the missing drill list. **Yes** continues with the same parts and an amber reminder on the results. This choice expires after one run. It does not assign colors or change the model. Traces and clearance checks start from colored passages. Without any colored passages, the checker reports that no circuit traces or passage clearances could be calculated.
+
+The checker looks for uncolored branches on connected paths, including selected mates, and independent paths with a recognized fluid opening. Ordinary screw holes and uncolored hardware do not require paint. A completely uncolored isolated drilling without identifiable port, plug or seal geometry can be indistinguishable from an ordinary hole. Compare with the circuit schematic.
+
+## Review clearances
+
+- Both limits default to **0.250 in**. Each part is measured independently. One limit applies to different recognized circuits, the other to passages near other bores. Holes of the same circuit color are exempt.
+- Gap distances display to three decimal places. The checker compares the full measurement with the limit before rounding. A gap exactly at its limit is acceptable. A slightly smaller gap can round to **0.250 in** and still appear for review at the **0.250 in** limit.
+- The table uses native minimum distances or a shared edge. **Contact** means touching or intersecting faces. Check for an intentional connection. **Review** means a positive gap below the target. **Unmeasured** means a candidate could not be measured. Hover for details.
+- Enter new limits to filter the measured results immediately. A target beyond the previously measured range requires **Run checks**. Each scan measures at least 0.500 in for both limits.
+- Drag the slider or use **Highlight all** for a temporary shared cutoff from 0.000 to 0.500 in. Both sides of each qualifying measured pair appear in magenta. **Reset view** returns to the two configured limits. The overview always uses the configured limits.
+- Either circuit filter shows a pair between two colors. The overall clearance total counts it once. Contacts and below-target gaps are separate from circuit integrity errors.
+
+### Include or exclude counterbores
+
+**Exclude face-seal and SAE port counterbores** is checked by default. Find it on **Circuit Clearance & Connections** in Basic View or under **Clearances** in Detailed View. Clear the box to include the recesses. Switching the option updates the clearance results and the slider's pair selection without another scan. Circuit tracing and hardware checks still use the complete geometry.
+
+- With the box checked, the checker skips recognized face-seal recess walls and floors on either side of a clearance pair. It still checks the underlying drilled passages.
+- At recognized SAE #2, #4, #6, #8 and #10 ports, the exclusion covers the outer spotface wall, floor, entry chamfers and short entrance land. The tapped bore and deeper drilling remain in the clearance check. A close pair can still appear if the deeper walls also fall below the limit.
+- The checker retains openings with conflicting thread information or an ambiguous entrance. A coaxial step may inherit a single circuit color for clearance. This inference cannot satisfy the drill color check. Exterior rounds identified by multiple surrounding planes are excluded.
+
+## Review circuit integrity
+
+In **All checks**, **Issues only** keeps errors and items for review. Choose **Color conflicts** to inspect different styles on the same physically connected path. Use **Trace** for paths. After a full check, use **Fittings**, **Plugs**, **O-rings**, **Transfers** or **Inlets** to narrow the list by feature.
+
+- **Dead ends** shows paths with no external opening or no possible supply and delivery pair. A joint inside a path continues it. A full check counts a seated plug as a closure. Neither supplies fluid. Click the trace to highlight all connected faces in yellow. Unresolved ends remain under **For review**.
+- After a full check, **Missing mates** shows exposed face-seal ports. Click a row to inspect its recess. A single port can have a matched O-ring, a missing mating component and a dead-end trace. Select both parts to check the joint. An unselected component whose range could cover the seal leads to review only. In **All Visible Parts**, hidden components cannot serve as mates.
+
+| Result | What to check |
+| --- | --- |
+| Error | A required modeled item is absent, unresolved, misplaced, duplicated or incompatible, a pocket has no unique feed or mating surface, or a circuit has conflicting colors or a dead end. |
+| Review | Check design intent for an unknown opening, unknown supply, inconsistent color, possible block-off or unverified joint. |
+| Matched | The indicated hardware or alignment check agrees with the model. A transfer can align even when its separate O-ring row reports an error. |
+| Traced | The checker found a path with possible endpoints. Compare it with the schematic for flow direction. Read the hardware results separately after a full check. |
+
+A broken file link can leave a name and placement in the assembly. Confirm file availability before ordering parts. The face-seal check requires a recognized ring family, resolved geometry, usable bounds, axis and center at the correct seat. The 0.002 in matching allowance compares CAD placements only.
+
+## Piston chambers and O-rings
+
+For a complete check, show the body, piston, end cap and installed rings. Choose **All Visible Parts** and turn on **Include seals and plugs**. For a manual full check, select the drilled bodies. The checker also reads nearby piston hardware without adding those parts to the passage or clearance selection.
+
+- **Circuit Clearance & Connections** traces the feeds on either side of a piston groove. Feeds on the same side still communicate. A separate drilled bypass still counts as a connection. With hardware checks off, select the piston along with the body to check intended separation before installing rings. This mode makes no claim that the seals are present.
+- For a matched piston chamber, the clearance check skips direct contact between a colored feed and the chamber wall or its turned entrance. Other contacts, drilled bypasses and positive gaps to other features still count. This applies independently to each installed body, with either counterbore setting.
+- **Sealing & Plugging** checks the separating groove and supported smaller end grooves independently. A missing ring produces a **Fix**. Click the location to highlight the empty groove in cyan and the opposing bore in magenta. In a full check a missing or unconfirmed middle ring leaves the possible cross-feed and chamber contacts flagged. An absent end ring has its own finding.
+- In **Detailed View**, use **Connections** to review the chamber and **O-rings** to inspect the seats. Select a matched piston seal to highlight the groove and its ring. Use **Reset view** when finished.
+
+Recognition uses the axis, stepped bore, opposing shoulders, cylindrical lands and seal profile at each installed position. It supports axis-aligned turned features in part coordinates, including rotated assembly occurrences, and single-face annular seals with modeled installed dimensions. An unrelated nearby ring or a part name cannot establish separation. Check unclear profiles, ports crossing the seal band, other groove styles, seal compression and the full stroke separately. The result describes the current CAD position only.
+
+## Coverage and limits
+
+- The scanner supports single-solid .par occurrences at any depth in accessible assemblies. Reference, excluded, suppressed, missing and assembly-specific components are outside this selection. Each occurrence keeps its own placement and face IDs. Circuit paths use only selected parts. A full check also reads installed hardware inside accessible subassemblies.
+- Colored bore walls seed paths. Shared edges connect unpainted steps, tapers and drill points. Broad faces and shared spotface floors stop traversal. Independently drilled branches keep distinct traces even if they have the same color.
+- Opposing cylindrical mouths on flat faces are compared in assembly coordinates. Faces must be normal to a local part axis, but parts can be rotated in the assembly. Matching requires unique opposing openings with center separation at most .002 in and axes within the parallel check. Misaligned or ambiguous candidates stay separate. A blind pocket or a solid face found by a ray through a recognized gland is a possible block-off for review. Verify the whole sealing land.
+- Conflicting main-bore colors flag possible cross-feed. A different color confined to an access seat, tap or smaller fragment of the same cylinder gets a separate color review. A single trace never proves that every intended port was drilled.
+- Checks supported SAE #2, #4, #6, #8 and #10 seats, #4 straight and elbow fittings with known mounting datums, CLR and JNA inlets, and MB-850 Koenig 5, 6, 7, 8, 10 and 12 mm seats. The #2 HP5ON, #8 and #10 models use their own bearing-face offsets. A compatible stepped bore and matching installed hardware can establish a placement match on a copied feature with missing native metadata. Check the thread or hole type separately in that case.
+- An imported plug can have a readable placement and an invalid solid. The checker reports the invalid body separately for visible, active plug models. Inspect this solid even if the placement matches. The legacy .500 and .438 OD face-ring files also require compatible axis-aligned model bounds and .052 in thickness.
+- Checks .052 in deep face-seal pockets for .375, .438, .500 and .625 OD rings, including .440 pockets for .438 OD rings. Checks .1875 transfers into supported spacers, clamp feeds and modeled plunger seals. The library names, datum locations, axes and centers must agree. Repeated instances need separate hardware.
+- Compare with the fixture schematic. Check unrecognized openings, external components, nonstandard seats, interrupted faces, banjo screws, and downstream seals manually. The software does not certify seal compression, leak tightness, pressure capability or valve operation.
+
+## Build and test
+
+Run `Test.cmd -Network17729` with assembly 17729 active and its plate, two spacers, Y locator and three clamps visible. Both modes check the six feeds through to the clamp inlets and reject screw-hole traces and purchased clamp gaps. The test permits the two uncolored Hole_65 drills in the plate for that scan only.
+
+Run `Test.cmd -Network17732` on the original assembly 17732 to exercise the view switch on a full **All Visible Parts** scan. This test allows the three known uncolored mounting plate drills for the test run, verifies that the three visible M8 nuts generate no circuit findings and checks that all 11 SAE ports remain matched.
+
+Run `Test.cmd -Network17733` with the original Assembly 17733.asm active, both chucks visible and changeover E displayed. The test checks 125 solid occurrences, the four plate-to-body connections, four joint rings, four nested plugs, six piston rings and **Reset view**. It requires separate green and red traces through both chucks without an uncolored-drill override.
+
+Run `Test.cmd -Network17734` with Assembly 17734.asm active and both clamps visible. The test checks the red and green alignment reviews, the invalid-solid warning, the existing valid clamp connections, separate circuit traces and plate-only zoom and reset.
+
+Run `Test.cmd -Network18722` with ASSEMBLY_18722.asm active. This opt-in UI test allows the original uncolored drills for one test scan. It checks the 15 tubes, 30 socket matches, 22 fitting outlets, two finish differences, tube and full-path previews, view reset and activation cleanup.
+
+Run `Test.cmd -Piston17733` on that same assembly to test each missing ring separately. The test omits one occurrence at a time from the in-memory copy, verifies the failing groove and the five remaining matches, previews the empty middle groove on both chucks and checks a manual selection of the two bodies. It never changes component visibility or removes a CAD part.
+
+Run `Test.cmd -PlugAssembly -PlugWindow` with the original Circuit Checker Test Assembly.asm active. The test checks default selection and **All Visible Parts**, then exercises both stages, view switching, filters, zoom, highlight colors and camera restoration. Both stages detect 14 dead ends. The full check matches 16 plug placements and three rings, with 11 fully plugged paths, three blind face-seal paths and three missing mates. The original 2_HP5ON-S_1.par reports an invalid solid in Solid Edge. All 20 occurrences participate in the assembly check. The 19 valid solids are available for passage scanning. The local CAD specimen stays out of the release and repository.
+
+Use Solid Edge 2026 interop libraries and the x64 .NET Framework compiler. Run `Test.cmd -Window` for offline regression tests. `Test.cmd -WindowLive` exercises the original Assembly 21922.asm with the base plate and front, LH and RH manifolds selected. `Test.cmd -WindowAll` uses the visible part inventory. On the unmodified test assembly the checker identifies 12 uncolored .3125-inch feed drills on the base plate. Both live tests check the warning and its zoom/restore behavior, then rerun on the three manifolds. If the feeds have been painted, the original four-part test checks 11 paths, 45 through-connections, four block-off reviews, 49 joint rings, 16 external rings, 94 plugs and 19 fittings. The optional `Test.cmd -Live` targets the original 17729 assembly with missing hardware links.
+
+Use `Test.cmd -WindowAllow` on the original 21922 assembly to decline, then accept the warning and verify both stages of the four-part scan. Use `Test.cmd -Activation` with the visible, inactive tie bar to test activation and restoration after cancellation and an uncolored part warning.
+
+Run `Build.cmd` for the executable, artwork and ZIP. With previous Checkers closed, use `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\WindowLifecycle.ps1` for package checks. To start automatically on the default selection, launch with `-inspect` for circuits only or `-inspect -hardware` for a full assembly check. Add `-external` to start with external lines selected.
