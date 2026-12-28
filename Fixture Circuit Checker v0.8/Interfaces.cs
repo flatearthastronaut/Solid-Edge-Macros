@@ -17,6 +17,7 @@ namespace FixtureChecker
             public bool Painted, Cap;
             public bool ClampPort;
             public bool Tube, Fitting, SidePort;
+            public bool ExternallyPlumbed;
             public Surface Feed;
         }
 
@@ -185,7 +186,7 @@ namespace FixtureChecker
             }
         }
 
-        void Joint(Mouth m, HashSet<Mouth> handled, bool includeHardware)
+        void Joint(Mouth m, HashSet<Mouth> handled, bool includeHardware, bool alternateInlet=false)
         {
             if (!handled.Add(m)) return;
             var other = m.Peer;
@@ -196,6 +197,14 @@ namespace FixtureChecker
             string status = cap ? "Review" : "Matched";
             string reason = other == null ? "Possible flat backing. Verify a blocked end is intended." :
                 cap ? "Blind seal pocket. Verify the intended stop." : "Opposing openings aligned.";
+            bool backedInlet=alternateInlet && other==null && m.Backing!=null && m.Ring!=null;
+            if (backedInlet)
+            {
+                // The installed tube explains the stop. A geometric backing
+                // does not prove that the required closure is present.
+                reason="Externally plumbed component. Unused inlet faces a solid backing.";
+                if (!includeHardware) status="Matched";
+            }
             if (!cap && other.Path.ClampPort)
             {
                 if (other.Path.Feed==null)
@@ -242,6 +251,7 @@ namespace FixtureChecker
                     foreach (var gland in part.Bores.Where(b => b.Id==seat.Face.Id && Gland(b)))
                         inspectedGlands.Add(Tuple.Create(part,gland));
                 var ring = Seal(m.Face,seat.Point,seat.Inward,seat.Ring,target);
+                if (backedInlet && ring.Status=="Matched") row.Status="Matched";
                 ring.Against = face;
                 ring.Focus = m.Local;
             }

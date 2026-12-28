@@ -83,6 +83,10 @@ namespace FixtureChecker
             block.Add(other);
             if (Scan.Run(block,new Targets(),(a,b)=>.10,()=>false,p=>{}).Count!=0)
                 throw new Exception("Case differences split a custom circuit.");
+            other.Color=custom+" (dull)";
+            CircuitPalette.Register(other.Color,CircuitPalette.Ink(custom));
+            if (Scan.Run(block,new Targets(),(a,b)=>.10,()=>false,p=>{}).Single().Other!=other.Circuit)
+                throw new Exception("A distinct finish needs clearance even with identical RGB values.");
             other.Color="Coolant amber";
             if (Scan.Run(block,new Targets(),(a,b)=>.10,()=>false,p=>{}).Single().Other!=other.Circuit)
                 throw new Exception("New circuit color was treated as a plain hole.");

@@ -62,14 +62,27 @@ namespace FixtureChecker
                         "Every elbow, straight and tee should reach one port.");
                     Require(blue.Members.Where(f=>f.Feature=="External tube").Select(f=>f.Selection).Distinct().Count()==3 &&
                         blue.Members.Any(f=>f.Selection.StartsWith("MTG PLATE")),"Incomplete blue circuit.");
-                    Require(routes.Count(r=>r.Detail.StartsWith("Confirm circuit styles."))==2,
-                        "Keep both dull/plastic finish differences for review.");
+                    foreach (var style in new[]{"Green","Red"})
+                    {
+                        var conflict=routes.Single(r=>CombinedScan.Includes(r,style+" (dull)"));
+                        Require(conflict.Status=="Error" && CombinedScan.Includes(conflict,style+" plastic") &&
+                            !CombinedScan.Includes(conflict,style) && conflict.Detail.Contains("cross-feed"),
+                            "Dull and plastic styles must stay separate from each other and the plain style.");
+                    }
+                    var backed=rows.Where(r=>r.Check=="Block-off" && r.First!=null &&
+                        r.First.Selection.Contains("SPACER-ALT")).ToArray();
+                    Console.WriteLine("Spacer stops="+backed.Length+" errors="+rows.Count(r=>r.DeadEnd));
+                    Require(backed.Length==6 && backed.All(r=>r.Status=="Matched" &&
+                        rows.Any(seal=>seal.Check=="O-ring" && seal.First==r.First && seal.Status=="Matched") &&
+                        rows.Any(t=>t.Check=="Trace" && t.Members.Contains(r.First) && !t.DeadEnd &&
+                            t.Status=="Traced" && t.Detail.Contains("Alternate inlet"))),
+                        "The six externally plumbed spacer stops still need six matched closures.");
                     Require(routes.Count(r=>r.Status=="Review" && r.Detail.Contains("Only clamp ports"))==2,
                         "Check the source of both green clamp-to-clamp lines.");
                 },true);
                 Require(states.SequenceEqual(ComponentStates(doc)) && sets.Count==before && start.Matches(new Camera(view)),
                     "Assembly activation, camera or highlight state changed.");
-                Console.WriteLine("PASS 18722 external routes, sockets, ports, style reviews, highlights and cleanup.");
+                Console.WriteLine("PASS 18722 external routes, sockets, ports, distinct finishes, alternate inlets, highlights and cleanup.");
             }
         }
     }

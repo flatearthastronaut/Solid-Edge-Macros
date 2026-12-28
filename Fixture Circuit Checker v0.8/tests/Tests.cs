@@ -31,6 +31,7 @@ namespace FixtureChecker
                 CircuitColorTests.Run();
                 ExternalReaderTests.Run();
                 ExternalTraceTests.Run();
+                ExternalClosureTests.Run();
                 CheckCombined();
                 Console.WriteLine("PASS independent clearance and integrity checks on shared faces.");
                 if (args.Contains("-PlugAssembly", StringComparer.OrdinalIgnoreCase))

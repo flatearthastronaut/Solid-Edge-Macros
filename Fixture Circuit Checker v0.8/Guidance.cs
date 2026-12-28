@@ -65,9 +65,7 @@ namespace FixtureChecker
             switch (row.Check)
             {
                 case "Trace":
-                    bool finish=Starts(row,"Confirm circuit styles.");
-                    if (!row.DeadEnd && finish) return "finish";
-                    bool mixed=!finish && (row.Circuit ?? "").Contains(" + ");
+                    bool mixed=(row.Circuit ?? "").Contains(" + ");
                     if (row.DeadEnd) return mixed ? "deadCross" : "dead";
                     if (mixed) return "cross";
                     return Starts(row,"Verify inconsistent face colors") ? "color" : "trace";
@@ -190,11 +188,6 @@ namespace FixtureChecker
                     Set("connection",Count(n,"external connection needs","external connections need")+" review",
                         "Check each tube end and its fitting.",
                         "Show the tubing and fittings. Select the mating parts and check the socket size, position and direction.");
-                    break;
-                case "finish":
-                    Set("color",Count(n,"tube finish differs","tube finishes differ")+" from the connected passage",
-                        "Confirm the intended circuit colors.",
-                        "Trace each line. Verify that the two style names identify the same circuit.");
                     break;
                 case "color":
                     int paths=Items.Cast<IntegrityFinding>().Count(r=>r.Check=="Trace");

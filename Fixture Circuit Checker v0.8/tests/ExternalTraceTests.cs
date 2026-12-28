@@ -77,11 +77,24 @@ namespace FixtureChecker
                 "The socket and inserted stem must join a single colored circuit through an unpainted fitting.");
             Require(rows.Any(r=>r.First==wall && r.Check=="Connection" && r.Status=="Review" &&
                 Math.Abs(r.Focus.Z+1.5)<1e-6),"The open end must point to the correct end of a straight tube.");
-            wall.Color=line.Color="Azure (dull)";
-            trace=scan(data).Single(r=>r.Check=="Trace");
-            Require(trace.Status=="Review" && trace.Detail.StartsWith("Confirm circuit styles.") &&
-                CombinedScan.Includes(trace,"Azure (dull)") && CombinedScan.Includes(trace,"Azure"),
-                "Preserve both style names when only the finish differs.");
+            foreach (var name in new[]{"Green","Red","Azure"})
+            {
+                wall.Color=line.Color=name+" (dull)";
+                foreach (var passage in new[]{name,name+" plastic"})
+                {
+                    port[6].Color=passage;
+                    trace=scan(data).Single(r=>r.Check=="Trace");
+                    Require(trace.Status=="Error" && trace.Detail.Contains("cross-feed") &&
+                        CombinedScan.Includes(trace,line.Color) && CombinedScan.Includes(trace,passage) &&
+                        Advice.Groups(new[]{trace},new Finding[0]).Single().Key=="cross.fix",
+                        "Different finishes on the same path must flag a cross-feed.");
+                }
+                port[6].Color=line.Color;
+                trace=scan(data).Single(r=>r.Check=="Trace");
+                Require(trace.Circuit==line.Color && !CombinedScan.Includes(trace,name) &&
+                    !trace.Detail.Contains("cross-feed"),"The matching finish must stay a separate circuit.");
+            }
+            port[6].Color="Azure";
             wall.Color=line.Color="Orange";
             trace=scan(data).Single(r=>r.Check=="Trace");
             Require(trace.Status=="Error" && trace.Circuit.Contains("Azure") && trace.Circuit.Contains("Orange"),

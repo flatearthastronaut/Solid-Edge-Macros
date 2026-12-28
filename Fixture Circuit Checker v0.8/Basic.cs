@@ -343,8 +343,24 @@ namespace FixtureChecker
             int mid=h/2,x=u*12,end=w-4*u;
             using(var brush=new SolidBrush(picked?Teal:Line)) g.FillRectangle(brush,u,0,picked?4:2,h);
             LineText(g,ordinal.ToString(),Font,Muted,u*2,0,3*u,h);
-            if(!String.IsNullOrWhiteSpace(color) && color!="Assembly") Dot(g,color,new Rectangle(u*5,0,22,h));
-            LineText(g,color,Font,Ink,u*5+23,0,x-u*5-26,h);
+            // Similar swatches can identify different circuits. Give both
+            // names their own line so the distinguishing finish stays visible.
+            var styles=(color ?? "").Split(new[]{" + "},StringSplitOptions.None);
+            if(styles.Length==2)
+            {
+                x=u*14;
+                for(int i=0;i<2;i++)
+                {
+                    int y=mid-u+i*u;
+                    Dot(g,styles[i],new Rectangle(u*5,y,22,u));
+                    LineText(g,styles[i],Font,Ink,u*5+23,y,x-u*5-26,u);
+                }
+            }
+            else
+            {
+                if(!String.IsNullOrWhiteSpace(color) && color!="Assembly") Dot(g,color,new Rectangle(u*5,0,22,h));
+                LineText(g,color,Font,Ink,u*5+23,0,x-u*5-26,h);
+            }
             var bold=sectionButtons[0].Font;
             if(pair!=null)
             {

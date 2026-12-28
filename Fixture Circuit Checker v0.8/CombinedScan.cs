@@ -238,6 +238,12 @@ namespace FixtureChecker
                 },snapshot.HardwareChecked,recesses,external)
                 .OrderBy(x => x.Status == "Error" ? 0 : x.Status == "Review" ? 1 : 2)
                 .ThenBy(x => x.Circuit).ThenBy(x => x.Check).ToList();
+            // A side port can be the only place a conflicting style appears.
+            // Offer it in the filter without importing unrelated clamp paint.
+            if (snapshot.ExternalChecked)
+                foreach (var joint in snapshot.Integrity.Where(r=>r.External && r.Check=="Connection" &&
+                    r.First!=null && snapshot.ClampPorts.Contains(r.First.Selection) && r.First.Circuit!=""))
+                    snapshot.Circuits.Add(joint.First.Circuit);
             if (allVisible) snapshot.Integrity.AddRange(SkippedSolids(choices,snapshot.Integrity,recesses));
             // Do not measure until color validation or explicit confirmation.
             var entrances=snapshot.Integrity.Where(r=>r.ChamberOpenings!=null).GroupBy(r=>r.First.Selection)

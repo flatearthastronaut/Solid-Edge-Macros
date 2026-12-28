@@ -141,10 +141,11 @@ namespace FixtureChecker
                 // Do not discard the only color evidence on a particular part.
                 if (!cylinders.Any(main.Contains)) main.AddRange(cylinders);
             }
+            // Use the same full style identity on both sides of a fitting.
+            // A finish suffix can distinguish two independent clamp feeds.
             string label = ColorLabel(main);
             int tubes=paths.Count(p=>p.Tube);
             if (tubes!=0 && label=="") label="Uncolored";
-            string finish=tubes==0 ? null : FinishNote(paths,main);
             foreach (var body in paths.Select(p => p.Body)) body.circuit = label;
             int inconsistencies = 0;
             foreach (var s in odd.Where(f => !main.Any(t => f.Circuit == t.Circuit))
@@ -162,6 +163,10 @@ namespace FixtureChecker
                 ++inconsistencies;
             }
             int chambers=paths.Sum(p=>p.Chambers.Count);
+            // An alternate feed explains a branch ending at one component.
+            // Never use it as a supply for another component or a mixed path.
+            bool alternateInlet=tubes==0 && chambers==0 && paths.Count(p=>p.ClampPort)==1 &&
+                paths.Any(p=>p.ExternallyPlumbed && p.Feed.Circuit==label);
             int crossings=0, terminals=chambers, supplies=0, plugs=0, unknown=0, exposed=0, stops=0, aligned=0;
             foreach (var m in paths.SelectMany(p => p.Ends))
             {
@@ -186,7 +191,7 @@ namespace FixtureChecker
                 {
                     if (m.OpenJoin) ++crossings;
                     else ++stops;
-                    body.Joint(m,handled,includeHardware);
+                    body.Joint(m,handled,includeHardware,alternateInlet);
                     continue;
                 }
                 if (m.Nearby.Count > 0)
@@ -228,8 +233,7 @@ namespace FixtureChecker
                 }
             }
             var issues = new List<string>();
-            bool mixed = finish==null && label.Contains(" + ");
-            if (finish!=null) issues.Add(finish);
+            bool mixed = label.Contains(" + ");
             if (mixed) issues.Add("Different passage colors meet. Verify possible cross-feed.");
             if (inconsistencies != 0) issues.Add("Verify inconsistent face colors.");
             // A line can link two side ports while neither end reaches a
@@ -240,14 +244,15 @@ namespace FixtureChecker
             // stops it and an exposed gland cannot deliver to another part.
             // A single known inlet or outlet cannot form a through path.
             bool closed = chambers==0 && paths.All(p => !p.ClampPort && p.Ends.All(m => m.OpenJoin));
-            bool dead = (!includeHardware || root.assembly != null) && unknown == 0 && (terminals == 0 || terminals+supplies < 2)
+            bool externalStop=alternateInlet && terminals==1 && supplies==0;
+            bool dead = !externalStop && (!includeHardware || root.assembly != null) && unknown == 0 && (terminals == 0 || terminals+supplies < 2)
                 && (!paths.All(p => p.Cap) || exposed != 0);
             if (closed) issues.Add("Dead end. No external openings.");
             else if (dead && !includeHardware) issues.Add("Dead end. Too few flow openings for a supply and delivery path.");
             else if (dead && exposed == 0 && terminals+supplies == 0 && plugs != 0 && stops == 0)
                 issues.Add("Dead end. All external openings are plugged.");
             else if (dead) issues.Add("Dead end. No path from a supply to a delivery point.");
-            else if (includeHardware && supplies == 0 && terminals < 2) issues.Add("No confirmed supply and delivery pair.");
+            else if (!externalStop && includeHardware && supplies == 0 && terminals < 2) issues.Add("No confirmed supply and delivery pair.");
             if (exposed != 0) issues.Add(Quantity(exposed,"face-seal port")+" without a mate.");
             if (supplies > 1) issues.Add("Multiple supplies.");
             if (includeHardware && !dead && supplies != 0 && terminals == 0) issues.Add("No delivery found.");
@@ -257,6 +262,7 @@ namespace FixtureChecker
                 Quantity(crossings/2,"joint"),Quantity(terminals+supplies-chambers,includeHardware ? "external port" : "possible flow opening"),
                 Quantity(plugs,includeHardware ? "matched plug" : "access seat"))+".";
             if (chambers>0) summary+=" "+Quantity(chambers,"piston chamber")+".";
+            if (externalStop) summary="Externally plumbed component. Alternate inlet. "+summary;
             if (tubes>0) summary+=" "+Quantity(tubes,"external line")+", "+Quantity(paths.Count(p=>p.Fitting),"fitting")+".";
             if (!includeHardware) summary += " Geometry only. Hardware not checked.";
             var trace = root.Add(mixed || closed || dead ? "Error" : issues.Count == 0 ? "Traced" : "Review",

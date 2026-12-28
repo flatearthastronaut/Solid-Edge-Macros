@@ -33,8 +33,9 @@ In **Detailed View**, open **All checks**, choose **External lines** and clear *
 
 - The reader looks for native tubes and overridden part bodies with two annular ends and continuous cylindrical or bent walls. It uses the occurrence style. Ordinary stock files, sketches, solid sweeps, flexible hoses without this topology and some imported routes may be missed. Compare the visible geometry with the line count in the footer.
 - A socket needs a unique opposing axis, an end within .002 in and a socket diameter from the tube OD through .010 in larger. These thresholds identify modeled connections. They do not specify manufacturing fits. The checker follows shared inside walls through steps, bends and tees, then checks for a stem inside an aligned SAE tap or colored clamp side port.
-- Color does not establish a connection. Distinct circuit colors on a path flag possible cross-feed. A single tube style and a single passage style differing only by a dull or plastic finish stay visible for review. Separate style names on drilled passages still count separately. A path that joins only clamp side ports needs a manual supply check.
-- With **Include seals and plugs** enabled, check each identified fitting for seating, thread and seal compatibility. An aligned tube or stem does not establish a seal. Clearance settings still measure drilled passages only. Review external routing clearance, bend limits, fittings and hose ratings separately.
+- The complete Solid Edge style name identifies a circuit, including its finish. For example, **Green** and **Green (dull)** can identify two clamp circuits, while **Red** and **Red (dull)** can identify two unclamp circuits. A physical path joining different styles flags a possible cross-feed under **Fix**, even when the swatches look alike. Color alone never joins separate paths. A path that joins only clamp side ports needs a manual supply check.
+- An unused mounting inlet can end at a backing or plug if the same clamp has a matching external feed. The checker requires one matching side port, an aligned fitting and a tube connected at both ends. The spacer passage, clamp feed, side port and tube must share the complete circuit style. It keeps the two paths separate. A different clamp instance, finish or loose tube cannot excuse a dead end.
+- Enable **Include seals and plugs** to check the unused inlet for a matching plug or an O-ring and a mating face. Missing closures still produce errors. Check fitting seating, thread and seal compatibility separately. An aligned tube or stem does not establish a seal. Clearance settings still measure drilled passages only. Review external routing clearance, bend limits and hose ratings separately.
 
 ## Review results
 
@@ -151,7 +152,7 @@ Run `Test.cmd -Network17733` with the original Assembly 17733.asm active, both c
 
 Run `Test.cmd -Network17734` with Assembly 17734.asm active and both clamps visible. The test checks the red and green alignment reviews, the invalid-solid warning, the existing valid clamp connections, separate circuit traces and plate-only zoom and reset.
 
-Run `Test.cmd -Network18722` with ASSEMBLY_18722.asm active. This opt-in UI test allows the original uncolored drills for one test scan. It checks the 15 tubes, 30 socket matches, 22 fitting outlets, two finish differences, tube and full-path previews, view reset and activation cleanup.
+Run `Test.cmd -Network18722` with ASSEMBLY_18722.asm active. This opt-in UI test allows the original uncolored drills for one test scan. It checks the 15 tubes, 30 socket matches, 22 fitting outlets, two possible cross-feeds between dull and plastic styles, tube and full-path previews, view reset and activation cleanup.
 
 Run `Test.cmd -Piston17733` on that same assembly to test each missing ring separately. The test omits one occurrence at a time from the in-memory copy, verifies the failing groove and the five remaining matches, previews the empty middle groove on both chucks and checks a manual selection of the two bodies. It never changes component visibility or removes a CAD part.
 

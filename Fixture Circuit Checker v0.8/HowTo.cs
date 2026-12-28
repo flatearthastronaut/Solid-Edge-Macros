@@ -114,7 +114,7 @@ namespace FixtureChecker
 
                 sections[3]=Topic("Follow a color-coded circuit",
                     "trace","Color each hydraulic and air drill",
-                    "Use one color per circuit. The Thread style is a finish. Threaded ports on a circuit are still checked. Counterbores, countersinks and spotfaces can stay uncolored.",
+                    "Use one named style per circuit. Green and Green (dull) are separate circuits. Thread alone is ignored, but threaded ports still count. Counterbores, countersinks and spotfaces can stay uncolored.",
                     "integrity","Follow shared edges and mating ports",
                     "Traces follow drilled surfaces and aligned openings across selected parts. Clamp ports only means the trace ends at the inlet. The checker skips clamp finishes, screw holes and internal gaps.",
                     "error","Find dead ends",
@@ -152,11 +152,11 @@ namespace FixtureChecker
                     "The checker uses the modeled piston position. Verify sealing throughout the stroke and check ring compression separately.");
                 sections[7]=Topic("Trace external lines in an assembly",
                     "assembly","Show the plumbing in Solid Edge",
-                    "Choose the parts with drilled passages. The checker also looks for visible tubes and adjoining fittings in the assembly. Show both ends of each tube and the fittings at the ports.",
+                    "Select the drilled parts and clamps. Show both ends of each tube and its fittings. A matching side line on the same clamp can explain an unused mounting inlet.",
                     "external","Select Include external lines",
-                    "Click Run checks. The checker looks for hollow tubes and reads their circuit colors, including assembly color overrides. You can trace these lines before adding seals and plugs.",
+                    "Click Run checks to trace visible tubes. Select Include seals and plugs to check the unused inlet for an O-ring and backing or a matching plug.",
                     "trace","Check both ends of each line",
-                    "In Detailed View, choose External lines. Clear Issues only to see matches. Compare the line count with your model. Verify the colors and any lines between clamps against the schematic.",
+                    "In Detailed View, choose External lines. Clear Issues only to see matches. Tube and passage styles must match, including the finish. A connection between Red and Red (dull) flags a possible cross-feed.",
                     "review","Check the installation separately",
                     "The clearance limits apply to drilled passages. Check hose routing clearances, seals at tube joints and pressure ratings separately.");
                 foreach(var section in sections) content.Controls.Add(section);

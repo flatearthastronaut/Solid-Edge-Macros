@@ -6,27 +6,6 @@ namespace FixtureChecker
 {
     internal sealed partial class TraceEngine
     {
-        // Keep all original names for filtering. Distinct paint on drilled
-        // passages is never folded together. With exactly one internal and
-        // one external style, a finish-only difference warrants review.
-        static string FinishBase(string name)
-        {
-            foreach (string suffix in new[] { " (dull)", " plastic" })
-                if (name.EndsWith(suffix,StringComparison.OrdinalIgnoreCase))
-                    return name.Substring(0,name.Length-suffix.Length).TrimEnd();
-            return name;
-        }
-
-        static string FinishNote(List<Path> paths,List<Surface> main)
-        {
-            var tubes=new HashSet<Surface>(paths.Where(p=>p.Tube).SelectMany(p=>p.Faces));
-            var outer=main.Where(tubes.Contains).Select(s=>s.Circuit).Distinct().ToArray();
-            var inner=main.Where(f=>!tubes.Contains(f)).Select(s=>s.Circuit).Distinct().ToArray();
-            if (outer.Length!=1 || inner.Length!=1 || outer[0]==inner[0] ||
-                !String.Equals(FinishBase(outer[0]),FinishBase(inner[0]),StringComparison.OrdinalIgnoreCase)) return null;
-            return "Confirm circuit styles. Tube "+outer[0]+" meets passage "+inner[0]+".";
-        }
-
         // A fitting is a connected set of inside walls. Do not flood the
         // outside of an imported part or combine disjoint holes in one file.
         // Split cylindrical faces, annular shoulders and bent passages all
@@ -215,6 +194,25 @@ namespace FixtureChecker
                     }
             }
             Pair(stems);
+
+            // A side port and a mounting-face inlet can serve the same
+            // actuator without a modeled internal connection. Only accept
+            // a single side inlet on this occurrence and this exact style.
+            // Keep the two traces separate so a missing closure is still
+            // checked on the mounting-face branch.
+            foreach (var group in sidePorts.Values.GroupBy(m=>new { m.Path.Body,m.Face.Circuit }))
+            {
+                if (group.Count()!=1) continue;
+                var side=group.First();
+                if (!side.OpenJoin) continue;
+                var lines=side.Peer.Path.Ends.Where(e=>e.OpenJoin && e.Peer.Path.Tube)
+                    .Select(e=>e.Peer.Path).ToArray();
+                if (lines.Length==0 || !lines.All(line=>line.Ends.All(e=>e.OpenJoin &&
+                    e.Face.Circuit==group.Key.Circuit))) continue;
+                foreach (var inlet in paths.Where(p=>p.Body==group.Key.Body && p.ClampPort && !p.SidePort &&
+                    p.Feed!=null && p.Feed.Circuit==group.Key.Circuit))
+                    inlet.ExternallyPlumbed=true;
+            }
         }
 
         static void ExternalJoint(Mouth m,HashSet<Mouth> handled,bool hardware)
