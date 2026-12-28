@@ -26,6 +26,7 @@ namespace FixtureChecker
             public V Local, Point, Inward;
             public string Ring;
             public Mouth Peer;
+            public PortRecess AlignedRecess;
             public List<Mouth> Nearby = new List<Mouth>();
             public bool Flat;
             public bool OpenJoin { get { return Peer != null && !Path.Cap && !Peer.Path.Cap; } }

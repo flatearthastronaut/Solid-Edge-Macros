@@ -113,6 +113,29 @@ namespace FixtureChecker
                 colors[1].Items.Length==2,"Keep color warnings separate from a cross-feed error.");
         }
 
+        static void AlignedPorts()
+        {
+            var red=Check("Connection","Mating port on a purchased component.");
+            var green=Check("Connection","Mating port on a second component.");
+            red.AlignedPort=green.AlignedPort=true;
+            red.First=new Surface {Selection="plate:1",Id=10};
+            green.First=new Surface {Selection="plate:1",Id=20};
+            red.Circuit="Red";
+            green.Circuit="Green";
+            var warning=Check("Component","Invalid solid on the mating component.");
+            var joint=Check("Connection","Port aligned. Check the joint.");
+            var groups=Advice.Groups(new[]{red,green,warning,joint,Check("Open end")},new Finding[0]);
+            var ports=groups.Single(g=>g.Key=="alignedPort.review");
+            Require(groups.Count==4 && ports.Tab==0 && !ports.Error && ports.Icon=="transfer" &&
+                ports.Title.StartsWith("2 ports aligned") && ports.Title.Contains("Flow and sealing unverified") &&
+                ports.Items.SequenceEqual(new object[]{red,green}) &&
+                groups.Single(g=>g.Key=="component.review").Items.Single()==warning &&
+                groups.Single(g=>g.Key=="connection.review").Items.Single()==joint,
+                "Keep aligned ports on the circuit tab, separate from invalid solids, other joints and open ends.");
+            Require(Advice.Groups(new[]{red},new Finding[0]).Single().Title.StartsWith("1 port aligned"),
+                "A single aligned port needs singular wording.");
+        }
+
         static void PistonSeals()
         {
             var chamber=Check("Piston chamber");
@@ -138,6 +161,7 @@ namespace FixtureChecker
             Gaps();
             Routing();
             Reasons();
+            AlignedPorts();
             PistonSeals();
             Console.WriteLine("PASS Basic View grouping, tab routing, mixed targets, link guidance and row identity.");
         }

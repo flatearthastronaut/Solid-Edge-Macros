@@ -24,6 +24,7 @@ namespace FixtureChecker
                 PreviewTests.Geometry();
                 Regression.Run();
                 InterfaceTests.Run();
+                PortAlignmentTests.Run();
                 SaeClearanceTests.Run();
                 CounterboreTests.Run();
                 SaePlugTests.Run();
@@ -50,6 +51,11 @@ namespace FixtureChecker
                 {
                     Application.EnableVisualStyles();
                     using (new OleMessageFilter()) WindowSmoke.Network17733();
+                }
+                if (args.Contains("-Network17734", StringComparer.OrdinalIgnoreCase))
+                {
+                    Application.EnableVisualStyles();
+                    using (new OleMessageFilter()) WindowSmoke.Network17734();
                 }
                 if (args.Contains("-Piston17733", StringComparer.OrdinalIgnoreCase))
                     using (new OleMessageFilter()) WindowSmoke.Piston17733();

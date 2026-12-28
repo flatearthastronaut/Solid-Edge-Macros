@@ -9,7 +9,8 @@ namespace FixtureChecker
         public static List<IntegrityFinding> CheckAssembly(Dictionary<string,List<Surface>> parts,
             Dictionary<string,ScanLocation> locations, Inventory hardware, Func<bool> cancel, Action<ScanProgress> progress,
             Func<Surface,V,V,bool> hasFace = null, bool requireColors = false,
-            Func<CircuitColorException,bool> allowUncolored = null, bool includeHardware = true)
+            Func<CircuitColorException,bool> allowUncolored = null, bool includeHardware = true,
+            List<PortRecess> recesses = null)
         {
             var bodies = new List<TraceEngine>();
             var used = new HashSet<Hardware>();
@@ -55,6 +56,7 @@ namespace FixtureChecker
             // A ring or plug can itself have flat faces. Never use those
             // faces as the component opposing a seal recess.
             Join(paths,bodies.Where(b => !closures.Contains(b.selection)).ToList(),cancel,hasFace);
+            PairRecesses(paths,recesses,cancel);
 
             // Flood the full physical network. A cap receives a seal check on
             // the live side only. It cannot bridge two separate fluid paths.
@@ -155,7 +157,7 @@ namespace FixtureChecker
                 ++inconsistencies;
             }
             int chambers=paths.Sum(p=>p.Chambers.Count);
-            int crossings=0, terminals=chambers, supplies=0, plugs=0, unknown=0, exposed=0, stops=0;
+            int crossings=0, terminals=chambers, supplies=0, plugs=0, unknown=0, exposed=0, stops=0, aligned=0;
             foreach (var m in paths.SelectMany(p => p.Ends))
             {
                 // The fixture side owns the joint and any associated ring.
@@ -188,7 +190,7 @@ namespace FixtureChecker
                     continue;
                 }
                 if (includeHardware)
-                    body.Endpoint(m,ref terminals,ref supplies,ref plugs,ref unknown,ref exposed);
+                    body.Endpoint(m,ref terminals,ref supplies,ref plugs,ref unknown,ref exposed,ref aligned);
                 else
                 {
                     // A native Koenig counterdrill is an access seat even
@@ -202,8 +204,14 @@ namespace FixtureChecker
                     {
                         // An incompatible tap or entrance can be seen without
                         // hardware. Never infer a fitted plug from that shape.
-                        body.SaePort(m.Face,geometryOnly:true);
-                        ++terminals;
+                        if (!body.SaePort(m.Face,geometryOnly:true) && seat==null &&
+                            m.AlignedRecess!=null && body.Supply(m.Face)==null)
+                        {
+                            body.ReportAlignedPort(m);
+                            ++unknown;
+                            ++aligned;
+                        }
+                        else ++terminals;
                     }
                 }
             }
@@ -226,7 +234,8 @@ namespace FixtureChecker
             if (exposed != 0) issues.Add(Quantity(exposed,"face-seal port")+" without a mate.");
             if (supplies > 1) issues.Add("Multiple supplies.");
             if (includeHardware && !dead && supplies != 0 && terminals == 0) issues.Add("No delivery found.");
-            if (unknown != 0) issues.Add(Quantity(unknown,"unresolved end")+".");
+            if (aligned!=0) issues.Add(Quantity(aligned,"aligned port")+" with unverified flow and sealing.");
+            if (unknown>aligned) issues.Add(Quantity(unknown-aligned,"unresolved end")+".");
             var summary = String.Join(", ",Quantity(paths.Select(p => p.Body).Distinct().Count(),"part"),
                 Quantity(crossings/2,"joint"),Quantity(terminals+supplies-chambers,includeHardware ? "external port" : "possible flow opening"),
                 Quantity(plugs,includeHardware ? "matched plug" : "access seat"))+".";
@@ -238,7 +247,7 @@ namespace FixtureChecker
             trace.DeadEnd = closed || dead;
         }
 
-        void Endpoint(Mouth m,ref int terminals,ref int supplies,ref int plugs,ref int unknown,ref int exposed)
+        void Endpoint(Mouth m,ref int terminals,ref int supplies,ref int plugs,ref int unknown,ref int exposed,ref int aligned)
         {
             var f = m.Face;
             string inlet = Supply(f);
@@ -283,7 +292,14 @@ namespace FixtureChecker
             else
             {
                 ++unknown;
-                Add("Review","Open end",f,"Unclassified opening. Check the mating component or required closure.");
+                // Preserve all specific supply, plug and seal checks above.
+                // A readable ring only refines a previously unclassified end.
+                if (m.AlignedRecess!=null)
+                {
+                    ReportAlignedPort(m);
+                    ++aligned;
+                }
+                else Add("Review","Open end",f,"Unclassified opening. Check the mating component or required closure.");
             }
         }
     }

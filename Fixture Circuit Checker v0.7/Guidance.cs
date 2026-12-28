@@ -72,6 +72,9 @@ namespace FixtureChecker
                 case "Piston chamber": return "pistonChamber";
                 case "Piston O-ring": return row.Status=="Error" ? "missingPistonRing" : "pistonRing";
                 case "Connection":
+                    // A readable mating port establishes alignment only. Keep
+                    // its review separate from open ends and invalid bodies.
+                    if (row.AlignedPort) return "alignedPort";
                     if (Starts(row,"Openings do not align")) return "alignment";
                     if (Starts(row,"Multiple openings overlap")) return "overlap";
                     return "connection";
@@ -201,6 +204,11 @@ namespace FixtureChecker
                     Set("connection",Count(n,"opening has","openings have")+" multiple possible mates",
                         "Confirm which ports should connect.",
                         "Compare the overlapping openings on both parts and check the intended port centers.");
+                    break;
+                case "alignedPort":
+                    Set("transfer",Count(n,"port aligned","ports aligned")+"   /   Flow and sealing unverified",
+                        "Solid Edge reports an invalid solid on the mating component.",
+                        "Click a row to see the passage. Check the flow path and seal against the supplier drawing.");
                     break;
                 case "clampSeal":
                     Set("transfer",Count(n,"clamp seal needs","clamp seals need")+" verification",

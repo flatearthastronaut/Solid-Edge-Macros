@@ -49,6 +49,10 @@ The picker shows each occurrence's visibility and availability. A dot shows the 
 
 If activation reveals a part without a valid single solid, **All Visible Parts** continues with the other parts. Review the component warning for the skipped file and its occurrences. The selected count updates to the parts actually scanned.
 
+**Port aligned** means the passage lines up with an opening on a component whose solid failed validation. Click the row to highlight the valid passage at the mating face. Check the supplier drawing for internal flow and sealing. The separate component warning remains. The checker never traces through the invalid solid, measures its clearances or credits it with a verified seal or delivery.
+
+This review is available in **All Visible Parts** with or without hardware checks. It uses the installed position of a circular recess in a flat face and a concentric ring-shaped surface reaching that face. It needs one opposing drilled passage within .002 in of the recess center, inside the ring opening. No manufacturer name, port size or catalog number is required. Hidden components, unreadable profiles, loose rings and ambiguous matches cannot establish alignment.
+
 Manual selection allows hidden occurrences. Show them before previewing their faces. Show hidden, inactive subassemblies and reload the list to see their parts. A full check with manual selection uses the assembly hardware inventory, including accessible hidden installed items. Editing the checkmarks switches to manual selection. Reload the active file after a document change.
 
 The checker temporarily activates components when it needs their geometry and returns them to their previous activation state after scanning or previewing. It can reuse one solid for repeated occurrences of the same file. Each occurrence keeps its own placement, connections and results. **Cancel** stops after the current Solid Edge operation and discards unfinished results.
@@ -129,6 +133,8 @@ Run `Test.cmd -Network17729` with assembly 17729 active and its plate, two space
 Run `Test.cmd -Network17732` on the original assembly 17732 to exercise the view switch on a full **All Visible Parts** scan. This test allows the three known uncolored mounting plate drills for the test run, verifies that the three visible M8 nuts generate no circuit findings and checks that all 11 SAE ports remain matched.
 
 Run `Test.cmd -Network17733` with the original Assembly 17733.asm active, both chucks visible and changeover E displayed. The test checks 125 solid occurrences, the four plate-to-body connections, four joint rings, four nested plugs, six piston rings and **Reset view**. It requires separate green and red traces through both chucks without an uncolored-drill override.
+
+Run `Test.cmd -Network17734` with Assembly 17734.asm active and both clamps visible. The test checks the red and green alignment reviews, the invalid-solid warning, the existing valid clamp connections, separate circuit traces and plate-only zoom and reset.
 
 Run `Test.cmd -Piston17733` on that same assembly to test each missing ring separately. The test omits one occurrence at a time from the in-memory copy, verifies the failing groove and the five remaining matches, previews the empty middle groove on both chucks and checks a manual selection of the two bodies. It never changes component visibility or removes a CAD part.
 

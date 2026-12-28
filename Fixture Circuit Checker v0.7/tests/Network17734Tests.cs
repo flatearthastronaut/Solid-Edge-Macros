@@ -1,0 +1,101 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+using Hammill.Automation;
+using A = SolidEdge.Assembly.Interop;
+using F = SolidEdge.Framework.Interop;
+
+namespace FixtureChecker
+{
+    internal static partial class WindowSmoke
+    {
+        // The invalid clamp has two readable recesses. Neither recess is
+        // proof of an internal feed, and neither can supply a preview face.
+        // Keep the known part numbers and face IDs in this fixture test.
+        public static void Network17734()
+        {
+            const string plate="mounting plate 17734.par:1";
+            const string invalid="16-6206-00.par:1";
+            const string valid="14-6209-01-L.par:2";
+            using (var scope=new ComScope())
+            {
+                var app=(F.Application)scope.Own(Marshal.GetActiveObject("SolidEdge.Application"));
+                var doc=(object)scope.Own((object)app.ActiveDocument) as A.AssemblyDocument;
+                Require(doc!=null && String.Equals(doc.Name,"Assembly 17734.asm",StringComparison.OrdinalIgnoreCase),
+                    "Activate Assembly 17734.asm before running this test.");
+                var states=ComponentStates(doc);
+                var sets=(F.HighlightSets)scope.Own(doc.HighlightSets);
+                var window=(F.Window)scope.Own((object)app.ActiveWindow);
+                var view=(F.View)scope.Own(window.View);
+                int before=sets.Count;
+                var start=new Camera(view);
+                var elapsed=Stopwatch.StartNew();
+                var scan=CheckAssemblyWindow("17734",missing=>{
+                    throw new InvalidOperationException("Unexpected uncolored drill prompt on 17734.");
+                },(form,result)=>{
+                    var rows=result.Integrity;
+                    Require(result.Assembly && result.HardwareChecked && result.Locations.ContainsKey(plate) &&
+                        result.VisibleChoices.Any(p=>p.Name==invalid && p.Visible && p.UnsupportedSolid) &&
+                        rows.Any(r=>r.Check=="Component" && r.Status=="Review" && r.Detail.Contains("16-6206-00.par") &&
+                            r.Detail.Contains("Invalid solid")),
+                        "Keep the invalid solid warning for the visible clamp.");
+                    var ports=rows.Where(r=>r.AlignedPort && r.Detail.Contains(invalid)).ToArray();
+                    Require(ports.Length==2 && ports.All(r=>r.Check=="Connection" && r.Status=="Review" &&
+                        Advice.TabFor(r)==0 && r.First!=null && r.First.Selection==plate && r.Against==null && r.Mate==null),
+                        "Expected two alignment reviews with only the mounting plate available for preview.");
+                    SwitchView(form,false);
+                    Press(form,"CollapseAll");
+                    var list=Find<DataGridView>(form,"IssueList");
+                    Click(list,list.Rows.Cast<DataGridViewRow>().Single(r=>r.Tag is Advice &&
+                        ((Advice)r.Tag).Key=="alignedPort.review"));
+                    Require(ports.All(p=>list.Rows.Cast<DataGridViewRow>().Any(r=>r.Tag==p)),
+                        "Both aligned port locations should be available in Basic View.");
+                    Capture(form,"17734-aligned");
+                    SwitchView(form,true);
+                    Press(form,"IntegrityTab");
+                    var grid=Find<DataGridView>(form,"IntegrityGrid");
+                    var filter=Find<ComboBox>(form,"CheckType");
+                    filter.SelectedIndex=filter.FindStringExact("Connections");
+                    Require(filter.SelectedIndex>0 && ports.All(p=>Findings<IntegrityFinding>(grid).Contains(p)),
+                        "The Connections filter lost an aligned port.");
+                    Capture(form,"17734-connections");
+                    foreach (var feed in new[] { new { Color="Red", Id=5300, X=2.631 },
+                                                new { Color="Green", Id=5357, X=4.569 } })
+                    {
+                        var port=ports.SingleOrDefault(p=>p.Circuit==feed.Color && p.First.Id==feed.Id);
+                        Require(port!=null && !rows.Any(r=>r.First==port.First &&
+                            (r.Check=="Open end" || r.Status=="Matched")),
+                            "Unexpected open end or confirmed flow/seal at plate face "+feed.Id);
+                        var route=rows.Single(r=>r.Check=="Trace" && r.Members.Contains(port.First));
+                        Require(route.Circuit==feed.Color && !route.DeadEnd && route.Detail.Contains("2 external ports") &&
+                            !route.Members.Any(f=>f.Selection==invalid),
+                            "An alignment became a flow terminal or bridged the two clamp circuits. "+route.Detail);
+                        Require(rows.Any(r=>r.Check=="Connection" && r.Circuit==feed.Color && r.Status=="Review" &&
+                            r.ClampSealReview && !r.AlignedPort && r.Against!=null && r.Against.Selection==valid),
+                            "Lost the existing "+feed.Color+" feed and seal review on the valid clamp.");
+
+                        // Focus on the actual mating plane, even if the CAD
+                        // cylinder origin lies beyond the end of the drill.
+                        var point=result.Locations[plate].Placement.World(port.Focus);
+                        Require((point-new V(feed.X,-4.925,-1.856)).Length<.0001,
+                            "Incorrect zoom location at plate face "+feed.Id);
+                        Click(grid,grid.Rows.Cast<DataGridViewRow>().Single(r=>r.Tag==port));
+                        Require(sets.Count==before+1 && !start.Matches(new Camera(view)),
+                            "Cannot preview the "+feed.Color+" feed. "+Status(form));
+                        CheckSet(sets,before+1,1,Color.Cyan);
+                        Press(form,"RestoreView");
+                        Require(sets.Count==before && start.Matches(new Camera(view)),
+                            "Reset view failed after the "+feed.Color+" port preview.");
+                    }
+                });
+                Require(states.SequenceEqual(ComponentStates(doc)) && sets.Count==before && start.Matches(new Camera(view)),
+                    "17734 test changed activation, visibility, highlights or camera.");
+                Console.WriteLine("PASS 17734 in {0:0.0}s. {1} solids, two aligned port reviews, retained invalid solid warning, separate traces, existing clamp seal reviews and reset.",
+                    elapsed.Elapsed.TotalSeconds,scan.Locations.Count);
+            }
+        }
+    }
+}

@@ -215,7 +215,7 @@ namespace FixtureChecker
     {
         public string Status, Circuit, Check, Detail;
         public string InvalidSolidName;
-        public bool DeadEnd, MissingMate, ClampSealReview;
+        public bool DeadEnd, MissingMate, ClampSealReview, AlignedPort;
         public Surface First, Against;
         public Surface[] Members;
         // Local face pairs for this occurrence only, populated when the

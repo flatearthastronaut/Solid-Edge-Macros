@@ -211,6 +211,8 @@ namespace FixtureChecker
                     foreach (var pair in hardware.SupportLocations) snapshot.PreviewLocations.Add(pair.Key,pair.Value);
                 }
             }
+            var recesses=allVisible && snapshot.Assembly ?
+                SolidEdgeSource.ReadPortRecesses(choices,first,session,cancel,progress) : null;
             snapshot.Integrity = TraceEngine.CheckAssembly(bodies,snapshot.Locations,hardware,cancel,progress,
                 (face,p,d) => {
                     if (cancel()) throw new OperationCanceledException();
@@ -228,10 +230,10 @@ namespace FixtureChecker
                     if (!allowUncolored(error)) return false;
                     snapshot.AllowedUncoloredDrills=error.Missing.Length;
                     return true;
-                },snapshot.HardwareChecked)
+                },snapshot.HardwareChecked,recesses)
                 .OrderBy(x => x.Status == "Error" ? 0 : x.Status == "Review" ? 1 : 2)
                 .ThenBy(x => x.Circuit).ThenBy(x => x.Check).ToList();
-            if (allVisible) snapshot.Integrity.AddRange(SkippedSolids(choices,snapshot.Integrity));
+            if (allVisible) snapshot.Integrity.AddRange(SkippedSolids(choices,snapshot.Integrity,recesses));
             // Do not measure until color validation or explicit confirmation.
             var entrances=snapshot.Integrity.Where(r=>r.ChamberOpenings!=null).GroupBy(r=>r.First.Selection)
                 .ToDictionary(g=>g.Key,g=>new HashSet<long>(g.SelectMany(r=>r.ChamberOpenings)));
@@ -264,7 +266,9 @@ namespace FixtureChecker
             snapshot.WithCounterbores = snapshot.WithCounterbores.OrderBy(r=>r.Gap ?? -1).ToList();
             // Recheck early occurrences after the rest have been measured.
             // No face IDs may outlive a move, recompute or document switch.
-            if (snapshot.PreviewLocations.Count > 1 || snapshot.AllowedUncoloredDrills.HasValue)
+            if (recesses!=null) SolidEdgeSource.VerifyPortLocations(recesses,session,cancel);
+            if (snapshot.PreviewLocations.Count > 1 || snapshot.AllowedUncoloredDrills.HasValue ||
+                (recesses!=null && recesses.Count>0))
                 foreach (var kv in snapshot.PreviewLocations)
                 using (var source = new SolidEdgeSource(kv.Key,session,allVisible))
                 {
@@ -276,15 +280,19 @@ namespace FixtureChecker
 
         // One warning per model, including repeated instances. The hardware
         // checker already reports an invalid plug at its actual port.
-        internal static IEnumerable<IntegrityFinding> SkippedSolids(List<PartChoice> choices, List<IntegrityFinding> results)
+        internal static IEnumerable<IntegrityFinding> SkippedSolids(List<PartChoice> choices, List<IntegrityFinding> results,
+            List<PortRecess> recesses=null)
         {
             var reported = new HashSet<string>(results.Where(r=>r.InvalidSolidName!=null).Select(r=>r.InvalidSolidName));
+            var partialReads = recesses==null ? null : new HashSet<string>(recesses.Select(r=>r.Location.Selection));
             foreach (var group in choices.Where(p=>p.Visible && p.UnsupportedSolid && !reported.Contains(p.Name))
                 .GroupBy(p=>p.SourceFile ?? p.Name,StringComparer.OrdinalIgnoreCase))
             {
                 string number = group.Count()==1 ? "1 occurrence" : group.Count()+" occurrences";
+                string reason=partialReads!=null && group.Any(p=>partialReads.Contains(p.Name)) ?
+                    "Invalid solid. Only port alignment could be checked." : "skipped. Solid Edge did not return one valid solid.";
                 yield return new IntegrityFinding { Status="Review", Circuit="Assembly", Check="Component",
-                    Detail=System.IO.Path.GetFileName(group.Key)+" ("+number+") skipped. Solid Edge did not return one valid solid. "+
+                    Detail=System.IO.Path.GetFileName(group.Key)+" ("+number+") "+reason+" "+
                         String.Join(" | ",group.Select(p=>p.Name)) };
             }
         }

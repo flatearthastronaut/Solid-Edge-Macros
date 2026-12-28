@@ -61,9 +61,16 @@ namespace FixtureChecker
         }
 
         public SolidEdgeSource(string selectedPart, ActivationScope session=null, bool visibleOnly=false, bool preview=false)
+            : this(selectedPart,session,visibleOnly,preview,false) { }
+
+        // Only the isolated port reader may inspect a solid which failed
+        // validation. Never make it a normal scan, measurement or preview.
+        readonly bool expectedValid;
+        private SolidEdgeSource(string selectedPart, ActivationScope session, bool visibleOnly, bool preview, bool portInspection)
         {
             if (String.IsNullOrWhiteSpace(selectedPart)) throw new InvalidOperationException("Select a part first.");
             selectionName = selectedPart;
+            expectedValid = !portInspection;
             this.visibleOnly = visibleOnly;
             ownActivation = session == null;
             activation = session ?? new ActivationScope();
@@ -96,8 +103,10 @@ namespace FixtureChecker
                 if (models.Count != 1) throw new UnsupportedSolidException(selectedPart+" needs one solid body.");
                 model = Keep(lifetime, models.Item(1));
                 body = Keep(lifetime, model.Body) as G.Body;
-                if (body == null || !body.Valid || !body.IsSolid)
+                if (body == null || !body.IsSolid || (expectedValid && !body.Valid))
                     throw new UnsupportedSolidException(selectedPart+" has no valid solid body in Solid Edge.");
+                if (!expectedValid && body.Valid)
+                    throw new InvalidOperationException("The solid changed during port inspection. Run checks again.");
                 generation = body.UpdatesCounter;
             }
             catch { Dispose(); throw; }
@@ -110,7 +119,7 @@ namespace FixtureChecker
             using (var scope = new ComScope())
             {
                 if (!Object.ReferenceEquals(Keep(scope, app.ActiveDocument), active) ||
-                    body.UpdatesCounter != generation || !body.Valid ||
+                    body.UpdatesCounter != generation || body.Valid != expectedValid ||
                     (platePose != null && (!PathCurrent() ||
                         !platePose.SamePlacement(CurrentPlacement()))))
                     throw new InvalidOperationException("The active model, plate or placement changed. Refresh and run the check again.");
@@ -302,40 +311,64 @@ namespace FixtureChecker
                     surface.NativeHole = owner.NativeHole;
                 }
                 if (surface.Color.Length == 0 && owner != null) surface.Color = owner.Color;
-                Array low = new double[3], high = new double[3];
-                face.GetExactRange(ref low, ref high);
-                surface.Low = Vector(low, MetresPerInch);
-                surface.High = Vector(high, MetresPerInch);
-                var geometry = Keep(item, face.Geometry);
-                if (geometry is G.Cylinder)
-                {
-                    // An outside painted shaft or rounded corner is not a bore.
-                    surface.Inside=face.IsParamReversed;
-                    if (!surface.Inside) surface.Color="";
-                    surface.Kind = (int)G.FeatureTopologyQueryTypeConstants.igQueryCylinder;
-                    Array point = new double[3], axis = new double[3];
-                    double radius;
-                    ((G.Cylinder)geometry).GetCylinderData(ref point, ref axis, out radius);
-                    surface.Origin = Vector(point, MetresPerInch);
-                    surface.Axis = Vector(axis, 1);
-                    surface.Radius = radius / MetresPerInch;
-                }
-                else if (geometry is G.Plane) surface.Kind = (int)G.FeatureTopologyQueryTypeConstants.igQueryPlane;
-                else if (geometry is G.Cone) surface.Kind = (int)G.FeatureTopologyQueryTypeConstants.igQueryCone;
-                else if (geometry is G.Torus) surface.Kind = (int)G.FeatureTopologyQueryTypeConstants.igQueryTorus;
-
-                // Include partial rings, drill tips and intersecting faces. A
-                // shared topological edge survives even where full circles do not.
-                var edges = (G.Edges)Keep(item, face.Edges);
-                surface.Edges = new int[edges.Count];
-                for (int j = 0; j < surface.Edges.Length; j++)
-                    surface.Edges[j] = ((G.Edge)Keep(item, edges.Item(j + 1))).ID;
+                ReadShape(face,surface,item,false);
                 result.Add(surface);
             }
             Report(cancelled, progress, ScanStage.Faces, count, count);
             if (result.Count==1 && (result[0].Kind==0 || result[0].Kind==8)) ReadRingProfile(result[0]);
             VerifyCurrent();
             return result;
+        }
+
+        // Both readers use the same native units, edge IDs and axis convention.
+        // The optional reader never touches feature ownership, paint or styles.
+        static void ReadShape(G.Face face,Surface surface,ComScope item,bool portOnly)
+        {
+            var geometry = Keep(item, face.Geometry);
+            if (portOnly && !(geometry is G.Cylinder || geometry is G.Plane || geometry is G.Torus)) return;
+            Array low = new double[3], high = new double[3];
+            face.GetExactRange(ref low, ref high);
+            surface.Low = Vector(low, MetresPerInch);
+            surface.High = Vector(high, MetresPerInch);
+            if (geometry is G.Cylinder)
+            {
+                // An outside painted shaft or rounded corner is not a bore.
+                surface.Inside=face.IsParamReversed;
+                if (!surface.Inside) surface.Color="";
+                surface.Kind = (int)G.FeatureTopologyQueryTypeConstants.igQueryCylinder;
+                Array point = new double[3], axis = new double[3];
+                double radius;
+                ((G.Cylinder)geometry).GetCylinderData(ref point, ref axis, out radius);
+                surface.Origin = Vector(point, MetresPerInch);
+                surface.Axis = Vector(axis, 1);
+                surface.Radius = radius / MetresPerInch;
+            }
+            else if (geometry is G.Plane) surface.Kind = (int)G.FeatureTopologyQueryTypeConstants.igQueryPlane;
+            else if (geometry is G.Cone) surface.Kind = (int)G.FeatureTopologyQueryTypeConstants.igQueryCone;
+            else if (geometry is G.Torus)
+            {
+                surface.Kind = (int)G.FeatureTopologyQueryTypeConstants.igQueryTorus;
+                if (portOnly)
+                {
+                    var ring=(G.Torus)geometry;
+                    Array point=new double[3],axis=new double[3];
+                    ring.GetCenterPoint(ref point);
+                    ring.GetAxisVector(ref axis);
+                    surface.Origin=Vector(point,MetresPerInch);
+                    surface.Axis=Vector(axis,1);
+                    double major=ring.MajorRadius/MetresPerInch, minor=ring.MinorRadius/MetresPerInch;
+                    surface.Radius=major+minor;
+                    surface.RingInsideRadius=major-minor;
+                    return;
+                }
+            }
+
+            // Include partial rings, drill tips and intersecting faces. A
+            // shared topological edge survives even where full circles do not.
+            var edges = (G.Edges)Keep(item, face.Edges);
+            surface.Edges = new int[edges.Count];
+            for (int j = 0; j < surface.Edges.Length; j++)
+                surface.Edges[j] = ((G.Edge)Keep(item, edges.Item(j + 1))).ID;
         }
 
         // A rectangular range includes open space beside an L-shaped
