@@ -40,8 +40,12 @@ namespace FixtureChecker
                 reason = "Plug is tilted or reversed.";
             else if (!claimed.Add(part)) reason = "Plug already belongs to a different opening.";
             if (atSeat == 1 && part.InvalidPlugBody)
-                Add("Review","Component",f,"Solid Edge reports an invalid plug body. Check the solid in " +
-                    part.Name + ". The plug check compares model placement only.").Focus = datum;
+            {
+                var warning = Add("Review","Component",f,"Solid Edge reports an invalid plug body. Check the solid in " +
+                    part.Name + ". The plug check compares model placement only.");
+                warning.Focus = datum;
+                warning.InvalidSolidName = part.Name;
+            }
             var result = Add(reason == null ? "Matched" : "Error", check, f,
                 (reason ?? "Size, axis and seating datum match.") + (part == null ? "" : "  " + part.Name));
             result.Focus = datum;

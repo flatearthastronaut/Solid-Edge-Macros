@@ -208,6 +208,7 @@ namespace FixtureChecker
     internal sealed class IntegrityFinding
     {
         public string Status, Circuit, Check, Detail;
+        public string InvalidSolidName;
         public bool DeadEnd, MissingMate, ClampSealReview;
         public Surface First, Against;
         public Surface[] Members;

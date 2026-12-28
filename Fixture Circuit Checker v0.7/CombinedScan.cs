@@ -110,6 +110,22 @@ namespace FixtureChecker
             }
         }
 
+        // An inactive component may turn out to be a surface model or an
+        // invalid solid only after activation. In All Visible Parts, give it
+        // the same disabled picker state as an already active invalid part.
+        static SolidEdgeSource OpenForScan(string name, ActivationScope session, Dictionary<string,PartChoice> byName)
+        {
+            try { return new SolidEdgeSource(name,session,byName!=null); }
+            catch (UnsupportedSolidException)
+            {
+                if (byName==null) throw;
+                byName[name].Available=false;
+                byName[name].UnsupportedSolid=true;
+                byName[name].Reason="No valid single solid";
+                return null;
+            }
+        }
+
         static CombinedScan Inspect(string[] selections, Targets limits, Func<bool> cancel,
             Action<ScanProgress> progress, ActivationScope session, List<PartChoice> choices,
             Func<CircuitColorException,bool> allowUncolored, bool includeHardware)
@@ -124,11 +140,14 @@ namespace FixtureChecker
             var cache = new Dictionary<Tuple<string,int>,LocalPart>();
             Inventory hardware = null;
             ScanLocation first = null;
+            int visited=0;
             foreach (string selection in selections.Distinct())
-            using (var source = new SolidEdgeSource(selection,session,allVisible))
+            using (var source = OpenForScan(selection,session,byName))
             {
                 if (cancel()) throw new OperationCanceledException();
-                string label = String.Format("Part {0} of {1}   /   {2}", bodies.Count+1, selections.Length, selection);
+                ++visited;
+                if (source==null) continue;
+                string label = String.Format("Part {0} of {1}   /   {2}", visited, selections.Length, selection);
                 Action<ScanProgress> update = p => { p.Part = label; if (progress != null) progress(p); };
                 var location = source.Location(selection);
                 if (first == null) first = location;
@@ -169,6 +188,7 @@ namespace FixtureChecker
                 source.VerifyCurrent();
                 location.Verify(source.Location(selection));
             }
+            if (first==null) throw new InvalidOperationException("No valid visible solids. Check the component files in Solid Edge.");
             snapshot.Assembly = first.Placement != null;
             snapshot.HardwareChecked = includeHardware && hardware != null;
             snapshot.Integrity = TraceEngine.CheckAssembly(bodies,snapshot.Locations,hardware,cancel,progress,
@@ -191,6 +211,7 @@ namespace FixtureChecker
                 },snapshot.HardwareChecked)
                 .OrderBy(x => x.Status == "Error" ? 0 : x.Status == "Review" ? 1 : 2)
                 .ThenBy(x => x.Circuit).ThenBy(x => x.Check).ToList();
+            if (allVisible) snapshot.Integrity.AddRange(SkippedSolids(choices,snapshot.Integrity));
             // Do not measure until color validation or explicit confirmation.
             cache.Clear();
             foreach (var pair in bodies.Where(b=>!snapshot.Uncolored.Contains(b.Key) && !snapshot.ClampPorts.Contains(b.Key)))
@@ -227,6 +248,21 @@ namespace FixtureChecker
                     kv.Value.Verify(source.Location(kv.Key));
                 }
             return snapshot;
+        }
+
+        // One warning per model, including repeated instances. The hardware
+        // checker already reports an invalid plug at its actual port.
+        internal static IEnumerable<IntegrityFinding> SkippedSolids(List<PartChoice> choices, List<IntegrityFinding> results)
+        {
+            var reported = new HashSet<string>(results.Where(r=>r.InvalidSolidName!=null).Select(r=>r.InvalidSolidName));
+            foreach (var group in choices.Where(p=>p.Visible && p.UnsupportedSolid && !reported.Contains(p.Name))
+                .GroupBy(p=>p.SourceFile ?? p.Name,StringComparer.OrdinalIgnoreCase))
+            {
+                string number = group.Count()==1 ? "1 occurrence" : group.Count()+" occurrences";
+                yield return new IntegrityFinding { Status="Review", Circuit="Assembly", Check="Component",
+                    Detail=System.IO.Path.GetFileName(group.Key)+" ("+number+") skipped. Solid Edge did not return one valid solid. "+
+                        String.Join(" | ",group.Select(p=>p.Name)) };
+            }
         }
 
         // A higher target outside the measured envelope needs another scan.

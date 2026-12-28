@@ -84,9 +84,9 @@ namespace FixtureChecker
 
                 sections[0]=Topic("Choose the parts and checks",
                     "assembly","1   Open the assembly in Solid Edge",
-                    "Finish editing in place. Show the top-level parts you want to check. A single part supports clearances and tracing. Use an assembly for joints, seals and plugs.",
+                    "Finish editing in place. The checker can trace selected parts inside subassemblies at any depth. A single part supports clearances and tracing. Use an assembly for joints, seals and plugs.",
                     "load","2   Choose parts beside Load active file",
-                    "Select circuit parts picks visible colored passages and supported clamp ports. All Visible Parts includes uncolored mates and excludes hidden hardware. Check individual rows for a manual selection. Click OK.",
+                    "Search by part or subassembly. Hover over a part for its full path. Select circuit parts picks visible colored passages and supported clamp ports. All Visible Parts also includes visible uncolored mates.",
                     "seal","3   Decide whether to check hardware",
                     "Start with Include seals and plugs off to check the passages before installing hardware. Turn it on when the assembly is ready. The box controls the next run.",
                     "scan","4   Click Run checks",
@@ -98,7 +98,7 @@ namespace FixtureChecker
                     "integrity","Expand an issue",
                     "Click a group heading to list every location underneath it. Keep several groups open to compare them. Click the same heading again to collapse that group.",
                     "zoom","Click a location to zoom in",
-                    "Solid Edge marks the two faces of a clearance pair in cyan and magenta. A circuit trace appears in yellow. Restore view clears the highlights and returns to the starting camera.",
+                    "Solid Edge marks a clearance pair in cyan and magenta and a circuit trace in yellow. Hover over a row for the full part path. Reset view clears the highlights and returns to the starting camera.",
                     "table","Switch to Detailed View",
                     "Click the switch or either view name at the top. The same scan opens in a table. Use Overview for paths, Clearances for gaps and All checks for integrity results. Switch back to see your expanded groups.");
 
@@ -110,7 +110,7 @@ namespace FixtureChecker
                     "review","Gaps display to three decimal places",
                     "The checker compares the unrounded distance to the limit. A gap displayed as .250 in can fall just below .250 in. Contact means the faces meet. Unmeasured means no distance was available.",
                     "slider","Preview a temporary cutoff",
-                    "Drag the slider from .000 to .500 in to highlight pairs below the cutoff. Restore view returns to your typed limits. Restore defaults resets them to .250 in. Run again if a limit exceeds the measured range.");
+                    "Drag the slider from .000 to .500 in to highlight pairs below the cutoff. Reset view returns to your typed limits. Restore defaults resets them to .250 in. Run again if a limit exceeds the measured range.");
 
                 sections[3]=Topic("Follow a color-coded circuit",
                     "trace","Color each hydraulic and air drill",
@@ -124,7 +124,7 @@ namespace FixtureChecker
 
                 sections[4]=Topic("Check connections between parts",
                     "assembly","Use actual assembly positions",
-                    "Select both mating parts. Each occurrence uses its own position and orientation. A repeated spacer may line up at one location and miss at another. The checker looks for opposing, aligned openings at the joint.",
+                    "Select both mating parts, even when they belong to different subassemblies. Each occurrence uses its own position and orientation. A repeated spacer may line up at one location and miss at another.",
                     "integrity","Check the mating faces",
                     "In Detailed View, choose All checks and filter by Connections. Click a row to see the mating faces. The checker allows .002 in when matching CAD positions. Use the drawing for manufacturing tolerances.",
                     "review","Review a possible block-off",
@@ -216,7 +216,7 @@ namespace FixtureChecker
                     {
                         g.DrawString("All Visible Parts",bold,teal,6,0);
                         g.DrawString("2 selected",label,ink,152,0);
-                        var examples=new[] {"Mounting plate","Spacer","Cover"};
+                        var examples=new[] {"Body in Chuck","Spacer","Cover"};
                         for(int i=0;i<3;i++)
                         {
                             int y=22+36*i;

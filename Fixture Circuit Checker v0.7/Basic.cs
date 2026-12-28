@@ -349,7 +349,7 @@ namespace FixtureChecker
             if(pair!=null)
             {
                 int gapX=end-u*8,againstX=x+(gapX-x)/2;
-                LineText(g,first.Selection,Font,Ink,x,mid-u,againstX-x-5,u);
+                LineText(g,PartPicker.PartFirst(first.Selection),Font,Ink,x,mid-u,againstX-x-5,u);
                 LineText(g,first.Caption,Font,Muted,x,mid,againstX-x-5,u);
                 LineText(g,"Against "+pair.Other,Font,Ink,againstX,mid-u,gapX-againstX-5,u);
                 LineText(g,pair.Second.Caption,Font,Muted,againstX,mid,gapX-againstX-5,u);
@@ -359,8 +359,8 @@ namespace FixtureChecker
             }
             else
             {
-                string name=first==null?hit.Check:first.Selection+"    /    "+first.Caption;
-                if(hit.Against!=null) name+="    /    "+hit.Against.Selection+"    /    "+hit.Against.Caption;
+                string name=first==null?hit.Check:PartPicker.PartFirst(first.Selection,first.Caption);
+                if(hit.Against!=null) name+="    /    "+PartPicker.PartFirst(hit.Against.Selection,hit.Against.Caption);
                 LineText(g,name,Font,Ink,x,mid-u,end-x,u);
                 LineText(g,hit.Detail,Font,Muted,x,mid,end-x,u);
             }

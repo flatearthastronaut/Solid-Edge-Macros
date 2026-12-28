@@ -31,6 +31,17 @@ namespace FixtureChecker
 
         public static void Run()
         {
+            var skipped = new List<PartChoice> {
+                new PartChoice { Name="Chuck:1 / Stop:1", SourceFile="Stop.par", UnsupportedSolid=true },
+                new PartChoice { Name="Chuck:2 / Stop:1", SourceFile="Stop.par", UnsupportedSolid=true },
+                new PartChoice { Name="Hidden:1 / Stop:1", SourceFile="Stop.par", UnsupportedSolid=true, Visible=false },
+                new PartChoice { Name="Chuck:1 / Plug:1", SourceFile="Plug.par", UnsupportedSolid=true }
+            };
+            var known = new List<IntegrityFinding> { new IntegrityFinding { InvalidSolidName=skipped[3].Name } };
+            var warning = CombinedScan.SkippedSolids(skipped,known).Single();
+            Require(warning.Status=="Review" && warning.Detail.Contains("2 occurrences") &&
+                warning.Detail.Contains("Chuck:1") && warning.Detail.Contains("Chuck:2") && !warning.Detail.Contains("Hidden"),
+                "Repeated unsupported solids should have one review per file. Exclude hidden and reported hardware.");
             var plate=Through("plate");
             var block=Through("block");
             var parts=new Dictionary<string,List<Surface>> {{"plate",plate},{"block",block}};

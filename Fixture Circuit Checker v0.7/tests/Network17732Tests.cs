@@ -57,7 +57,7 @@ namespace FixtureChecker
             CheckDocument();
             Console.WriteLine("17732 scanning all visible parts and hardware...");
             var elapsed=Stopwatch.StartNew();
-            var scan=WindowSmoke.Check17732Window(CheckDrills);
+            var scan=WindowSmoke.CheckAssemblyWindow("17732",CheckDrills);
             CheckDocument();
 
             var rows=scan.Integrity;

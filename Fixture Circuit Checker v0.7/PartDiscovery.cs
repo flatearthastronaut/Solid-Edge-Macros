@@ -13,7 +13,8 @@ namespace FixtureChecker
     // cylinder, not an inventory of all the colors found by the full scanner.
     internal sealed class PartChoice
     {
-        public string Name, Reason = "";
+        public string Name, Reason = "", SourceFile;
+        public bool UnsupportedSolid;
         public string[] Colors = new string[0];
         public bool Available, NeedsActivation, Standalone, ClampPorts;
         public bool Visible = true;
@@ -41,58 +42,11 @@ namespace FixtureChecker
                 else
                 {
                     var occurrences = Keep(scope, Assembly(doc).Occurrences);
-                    int count = occurrences.Count;
-                    var cache = new Dictionary<string,PartChoice>(StringComparer.OrdinalIgnoreCase);
-                    for (int i=1; i<=count; ++i)
-                    using (var item = new ComScope())
+                    using (var activation = new ActivationScope())
                     {
-                        Report(cancelled, progress, ScanStage.Components, i-1, count);
-                        var o = Keep(item, occurrences.Item(i));
-                        string name = o.Name;
-                        try
-                        {
-                            string path = o.OccurrenceFileName;
-                            if (String.IsNullOrWhiteSpace(path) || !path.EndsWith(".par", StringComparison.OrdinalIgnoreCase)) continue;
-                            // Never open hidden geometry just to populate the picker.
-                            // A manual tick may still request a hidden occurrence.
-                            bool visible = o.Visible;
-                            string reason = Excluded(o);
-                            if (reason != null)
-                            {
-                                result.Add(new PartChoice { Name = name, Visible = visible, Reason = reason });
-                                continue;
-                            }
-                            bool inactive = !o.Activate;
-                            bool clamp = Hardware.FamilyOf(path,name)=="Clamp";
-                            if (!visible || inactive)
-                            {
-                                result.Add(new PartChoice { Name=name, Available=true, Visible=visible,
-                                    ClampPorts=clamp, NeedsActivation=inactive, Reason=!visible ? "Hidden in Solid Edge" : "Activates on check" });
-                                continue;
-                            }
-                            PartChoice sample;
-                            if (!cache.TryGetValue(path, out sample))
-                            {
-                                var part = Keep(item, (object)o.OccurrenceDocument) as P.PartDocument;
-                                sample = ProbePart(part, name, cancelled);
-                                if (sample.Available) cache.Add(path, sample);
-                            }
-                            result.Add(new PartChoice {
-                                Name = name, Available = sample.Available, ClampPorts = clamp && sample.Available,
-                                Colors = clamp ? new string[0] : sample.Colors,
-                                Visible = true, Reason = sample.Reason
-                            });
-                        }
-                        catch (COMException)
-                        {
-                            // Broken library links may throw when asked for
-                            // metadata. Never let one prevent checking the rest.
-                            result.Add(new PartChoice { Name = name, Reason = "Unavailable in Solid Edge" });
-                        }
+                        var picker = new PickerInventory { Choices=result, Cancelled=cancelled, Progress=progress, Activation=activation };
+                        picker.Read(occurrences);
                     }
-                    Report(cancelled, progress, ScanStage.Components, count, count);
-                    if (occurrences.Count != count)
-                        throw new InvalidOperationException("The assembly changed. Reload the active file.");
                 }
                 if (!Object.ReferenceEquals(doc, Keep(scope, (object)application.ActiveDocument)))
                     throw new InvalidOperationException("The active document changed. Reload the active file.");
@@ -108,6 +62,120 @@ namespace FixtureChecker
             return result;
         }
 
+        // Each row identifies one occurrence in the active assembly. Only
+        // validated, part-local color samples can be shared between instances.
+        sealed class PickerInventory
+        {
+            public List<PartChoice> Choices;
+            public Func<bool> Cancelled;
+            public Action<ScanProgress> Progress;
+            public ActivationScope Activation;
+            readonly Dictionary<string,PartChoice> samples = new Dictionary<string,PartChoice>(StringComparer.OrdinalIgnoreCase);
+
+            public void Read(A.Occurrences root, A.SubOccurrences children=null, string parent=null,
+                bool parentVisible=true, bool needsParent=false)
+            {
+                int count = children==null ? root.Count : children.Count;
+                // Counts describe the current collection. Name the parent so
+                // the timeline keeps moving inside a large subassembly.
+                Action<ScanProgress> update = Progress;
+                if (parent!=null && Progress!=null)
+                    update = p => { p.Part=parent; Progress(p); };
+                for (int i=1; i<=count; ++i)
+                using (var item = new ComScope())
+                {
+                    Report(Cancelled,update,ScanStage.Components,i-1,count);
+                    string name = children==null ? "Component "+i : ChildName(parent,"Component "+i);
+                    bool visible = parentVisible;
+                    try
+                    {
+                        var top = children==null ? Keep(item,root.Item(i)) : null;
+                        var child = children==null ? null : Keep(item,children.Item(i));
+                        if (top==null && child==null)
+                        {
+                            Choices.Add(new PartChoice { Name=name, Visible=visible, Reason="Unresolved component" });
+                            continue;
+                        }
+                        string localName = child==null ? top.Name : child.Name;
+                        name = child==null ? localName : ChildName(parent,localName);
+                        visible = parentVisible && (child==null ? top.Visible : child.Visible);
+                        bool container = child==null ? top.Subassembly : child.Subassembly;
+                        string path = child==null ? top.OccurrenceFileName : child.SubOccurrenceFileName;
+                        if (!container && (String.IsNullOrWhiteSpace(path) ||
+                            !path.EndsWith(".par",StringComparison.OrdinalIgnoreCase))) continue;
+
+                        A.Occurrence local=top;
+                        string reason = child==null ? Excluded(top) : Excluded(child,item,out local);
+                        if (reason!=null)
+                        {
+                            Choices.Add(new PartChoice { Name=name, Visible=visible, Reason=reason });
+                            continue;
+                        }
+                        // ThisAsOccurrence belongs to the immediate assembly.
+                        // Visibility and descendants must use the active assembly
+                        // path, especially for repeated instances of that assembly.
+                        bool inactive = !local.Activate;
+                        if (container)
+                        {
+                            if (inactive && !visible)
+                            {
+                                Choices.Add(new PartChoice { Name=name, Visible=false,
+                                    Reason="Show this inactive subassembly to list its parts" });
+                                continue;
+                            }
+                            // Resolve only containers needed for traversal. The
+                            // scope restores them after releasing all descendants,
+                            // including when cancellation interrupts the walk.
+                            if (inactive)
+                            {
+                                try
+                                {
+                                    if (child==null) Activation.Resolve(root,top);
+                                    else Activation.Resolve(child);
+                                }
+                                catch (InvalidOperationException ex)
+                                {
+                                    Choices.Add(new PartChoice { Name=name, Visible=visible, Reason=ex.Message });
+                                    continue;
+                                }
+                            }
+                            var nested = Keep(item,child==null ? top.SubOccurrences : child.SubOccurrences);
+                            if (nested==null)
+                                Choices.Add(new PartChoice { Name=name, Visible=visible, Reason="Unavailable subassembly" });
+                            else Read(root,nested,name,visible,needsParent || inactive);
+                            continue;
+                        }
+
+                        bool clamp = Hardware.FamilyOf(path,localName)=="Clamp";
+                        if (!visible || inactive)
+                        {
+                            Choices.Add(new PartChoice { Name=name, SourceFile=path, Available=true, Visible=visible, ClampPorts=clamp,
+                                NeedsActivation=needsParent || inactive, Reason=!visible ? "Hidden in Solid Edge" : "Activates on check" });
+                            continue;
+                        }
+                        PartChoice sample;
+                        if (!samples.TryGetValue(path,out sample))
+                        {
+                            object doc = child==null ? (object)top.OccurrenceDocument : (object)child.SubOccurrenceDocument;
+                            sample = ProbePart(Keep(item,doc) as P.PartDocument,name,Cancelled);
+                            if (sample.Available) samples.Add(path,sample);
+                        }
+                        Choices.Add(new PartChoice { Name=name, SourceFile=path, Available=sample.Available,
+                            UnsupportedSolid=sample.UnsupportedSolid, NeedsActivation=needsParent,
+                            ClampPorts=clamp && sample.Available, Colors=clamp ? new string[0] : sample.Colors, Reason=sample.Reason });
+                    }
+                    catch (COMException)
+                    {
+                        // Broken components can fail even during metadata reads.
+                        Choices.Add(new PartChoice { Name=name, Visible=visible, Reason="Unavailable in Solid Edge" });
+                    }
+                }
+                Report(Cancelled,update,ScanStage.Components,count,count);
+                if ((children==null ? root.Count : children.Count)!=count)
+                    throw new InvalidOperationException("The assembly changed. Reload the active file.");
+            }
+        }
+
         static string Excluded(A.Occurrence o)
         {
             // Inactivity only defers the geometry read. Suppression and broken
@@ -118,14 +186,35 @@ namespace FixtureChecker
             if (o.HasSuppressionVariable())
                 using (var scope = new ComScope())
                     if (Keep(scope,o.GetSuppressionVariable()).Suppress) return "Suppressed component";
+            if (o.Subassembly) return o.UseSimplified ? "Simplified subassembly" : null;
             if (o.HasBodyOverride || o.IsAdjustablePart) return "Assembly-specific geometry";
             return null;
+        }
+
+        static string Excluded(A.SubOccurrence child)
+        {
+            A.Occurrence local;
+            using (var scope = new ComScope()) return Excluded(child,scope,out local);
+        }
+
+        static string Excluded(A.SubOccurrence child, ComScope scope, out A.Occurrence local)
+        {
+            local=null;
+            if (child.ExcludeFromReports || child.DisplayAsDraftReference) return "Reference or excluded from BOM";
+            if (child.FileMissing()) return "Missing file link";
+            if (child.UseSimplified) return "Simplified geometry";
+            if (!child.Subassembly && (child.HasBodyOverride || child.IsAdjustablePart)) return "Assembly-specific geometry";
+            // Suppression and non-graphic flags live on the local occurrence.
+            // Check these before resolving anything inactive.
+            local = Keep(scope,(A.Occurrence)child.ThisAsOccurrence);
+            return local==null ? "Unresolved component" : Excluded(local);
         }
 
         static PartChoice ProbePart(P.PartDocument part, string name, Func<bool> cancelled)
         {
             var choice = new PartChoice { Name = name, Reason = "No accessible single solid" };
             if (part == null) return choice;
+            choice.UnsupportedSolid = true;
             using (var scope = new ComScope())
             {
                 var models = Keep(scope, part.Models);
@@ -139,6 +228,7 @@ namespace FixtureChecker
                     return choice;
                 }
                 choice.Available = true;
+                choice.UnsupportedSolid = false;
                 choice.Reason = "";
                 var styles = new PartStyles(part,body);
                 string color = ProbeFeatures(model, styles, cancelled);

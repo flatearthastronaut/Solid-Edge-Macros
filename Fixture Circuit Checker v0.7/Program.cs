@@ -195,7 +195,7 @@ namespace FixtureChecker
             issues.Enabled = ready && CanFilterIssues;
             trace.Enabled = ready && showDetails && current==Page.Integrity && SelectedRoute()!=null;
             guidePrompt.Text = snapshot == null ? "Check circuits first. Include seals and plugs when the assembly is ready." :
-                "Click a result to zoom in. Restore view returns to your starting camera.";
+                "Click a result to zoom in. Reset view returns to your starting camera.";
         }
 
         void ResetData()

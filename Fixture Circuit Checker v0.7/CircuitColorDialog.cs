@@ -69,7 +69,7 @@ namespace FixtureChecker
             grid.Visible=list;
             layout.Controls.Add(grid,0,3);
 
-            restore=ButtonFor("RestoreColors","Restore view","restore",false);
+            restore=ButtonFor("RestoreColors","Reset view","restore",false);
             restore.Enabled=false;
             restore.Visible=list;
             restore.Click+=delegate { Restore(); };
@@ -233,6 +233,7 @@ namespace FixtureChecker
             {
                 var row=(DataGridViewRow)grid.RowTemplate.Clone();
                 row.CreateCells(grid,face.Selection,face.Feature,face.Id,2*face.Radius);
+                row.Cells[0].ToolTipText=face.Selection;
                 row.Tag=face;
                 rows.Add(row);
             }
@@ -264,7 +265,7 @@ namespace FixtureChecker
             try
             {
                 // Release the old activation lease before reopening this bore.
-                // Passing the first camera forward keeps Restore independent of
+                // Passing the first camera forward keeps Reset view independent of
                 // how many rows the operator has inspected or how they sorted.
                 var original=preview==null?null:preview.StartingView;
                 ReleasePreview();
@@ -304,7 +305,7 @@ namespace FixtureChecker
             {
                 ReleasePreview();
                 status.ForeColor=Teal;
-                status.Text="View restored. Click a row to inspect another drill.";
+                status.Text="View reset. Click a row to inspect another drill.";
             }
             catch(Exception ex) { status.ForeColor=Danger; status.Text=ex.Message; }
         }

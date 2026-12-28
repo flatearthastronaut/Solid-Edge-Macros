@@ -45,6 +45,11 @@ namespace FixtureChecker
                     Application.EnableVisualStyles();
                     using (new OleMessageFilter()) Network17732Tests.Run();
                 }
+                if (args.Contains("-Network17733", StringComparer.OrdinalIgnoreCase))
+                {
+                    Application.EnableVisualStyles();
+                    using (new OleMessageFilter()) WindowSmoke.Network17733();
+                }
                 if (args.Contains("-Activation", StringComparer.OrdinalIgnoreCase))
                     WindowSmoke.Activation();
                 bool allParts = args.Contains("-WindowAll", StringComparer.OrdinalIgnoreCase);
@@ -162,7 +167,7 @@ namespace FixtureChecker
         // links. Do not activate a document or make a change to satisfy a test.
         static void CheckLive()
         {
-            var name = SolidEdgeSource.ListParts().First(n =>
+            var name = SolidEdgeSource.Discover(null,null).Where(p=>p.Available).Select(p=>p.Name).First(n =>
                 n.StartsWith("mounting plate 17729.par:", StringComparison.OrdinalIgnoreCase));
             using (var source = new SolidEdgeSource(name))
             {

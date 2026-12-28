@@ -58,6 +58,8 @@ namespace FixtureChecker
             readonly Dictionary<string,ScanLocation> scans;
             readonly Dictionary<string,SolidEdgeSource> opened = new Dictionary<string,SolidEdgeSource>();
             readonly Dictionary<Tuple<string,int>,object> items = new Dictionary<Tuple<string,int>,object>();
+            readonly ActivationScope activation = new ActivationScope();
+            SolidEdgeSource mate;
             ScanLocation activeScan;
 
             public PreviewSources(Dictionary<string,ScanLocation> scans)
@@ -76,9 +78,8 @@ namespace FixtureChecker
                 scan.Verify(source.Location(scan.Selection));
                 var o = source.occurrence;
                 if (o == null) return;
-                if (!o.Visible || !o.Activate)
-                    throw new InvalidOperationException("Show " + scan.Selection + " in Solid Edge.");
-                if (o.Name != scan.Selection || o.HasBodyOverride || o.IsAdjustablePart)
+                if (!o.Activate || Excluded(o)!=null || source.locals.Exists(local => !local.Activate) ||
+                    source.nested.Exists(child => Excluded(child)!=null))
                     throw new InvalidOperationException("The selected component changed. Run checks again.");
             }
 
@@ -95,7 +96,7 @@ namespace FixtureChecker
                 if (activeScan == null) activeScan = scan;
                 if (scan.Window != activeScan.Window || scan.Document != activeScan.Document)
                     throw new InvalidOperationException("The results span different documents. Run checks again.");
-                source = new SolidEdgeSource(scan.Selection,null,true);
+                source = new SolidEdgeSource(scan.Selection,activation,true,true);
                 opened.Add(scan.Selection, source);
                 Verify(source, scan);
                 return source;
@@ -108,10 +109,24 @@ namespace FixtureChecker
                 if (items.TryGetValue(key, out item)) return item;
                 var source = For(member);
                 var face = source.Resolve(member);
-                item = source.occurrence == null ? (object)face :
-                    Keep(source.lifetime, (object)Assembly(source.active).CreateReference(source.occurrence, face));
+                item = source.FaceReference(face);
                 items.Add(key, item);
                 return item;
+            }
+
+            // A hardware mate can be outside the selected passage scans.
+            // Keep it active until its magenta highlight has been deleted.
+            public void AddMate(F.HighlightSet set, IntegrityFinding hit)
+            {
+                mate = new SolidEdgeSource(hit.Mate.Name,activation,true,true);
+                var location = mate.Location(hit.Mate.Name);
+                if (location.Document != activeScan.Document || location.Window != activeScan.Window ||
+                    !hit.Mate.Pose.SamePlacement(location.Placement))
+                    throw new InvalidOperationException("The mating component moved. Inspect again.");
+                set.Color = ColorTranslator.ToWin32(Color.Magenta);
+                set.AddItem(mate.FaceReference(mate.Resolve(hit.MateFace)));
+                if (set.Count != 1) throw new InvalidOperationException("Could not display the mating face.");
+                mate.VerifyCurrent();
             }
 
             public void AddFaces(F.HighlightSet set, Surface[] members, Color color)
@@ -129,6 +144,8 @@ namespace FixtureChecker
                 items.Clear();
                 foreach (var source in opened.Values) source.Dispose();
                 opened.Clear();
+                if (mate!=null) mate.Dispose();
+                activation.Dispose();
             }
         }
     }

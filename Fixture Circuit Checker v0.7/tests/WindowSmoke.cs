@@ -14,7 +14,7 @@ namespace FixtureChecker
     // Opt-in test against the four circuit parts or all visible parts in 21922.
     // Use the actual form, STA worker, grid events and CAD preview. Never open
     // a different file or clear another tool's highlight sets.
-    internal static class WindowSmoke
+    internal static partial class WindowSmoke
     {
         static void Require(bool ok, string message)
         {
@@ -189,7 +189,7 @@ namespace FixtureChecker
             Capture(dialog,"missing-drills-preview");
             Press(dialog,"RestoreColors");
             Require(!restore.Enabled && sets.Count==before && start.Matches(new Camera(view)),
-                "Restore view in the missing drill dialog left highlights or changed the camera.");
+                "Reset view in the missing drill dialog left highlights or changed the camera.");
             Console.WriteLine("PASS base plate drill 36548: one yellow face, zoom and restore.");
         }
 
@@ -535,10 +535,26 @@ namespace FixtureChecker
                 picker.LoadVisible(choices);
                 Require(picker.AllVisibleSelected && !picker.SelectedNames.Contains(choices[0].Name) &&
                     picker.SelectedNames.Contains(choices[4].Name), "A visibility change left a stale bulk selection.");
+                var nested=Enumerable.Range(1,3).Select(i=>new PartChoice {
+                    Name=SolidEdgeSource.ChildName("Chuck.asm:"+i,"Body.par:1"),
+                    Available=true, Visible=i!=3, NeedsActivation=true }).ToList();
+                picker.LoadVisible(nested);
+                Require(picker.SelectedNames.SequenceEqual(nested.Take(2).Select(p=>p.Name)),
+                    "All Visible Parts merged repeated subassemblies or included a hidden branch.");
+                WithChecklist(host,dialog=>{
+                    var search=Find<TextBox>(dialog,"SearchParts");
+                    var grid=Find<DataGridView>(dialog,"PartChoices");
+                    search.Text="Chuck.asm:2";
+                    Require(grid.RowCount==1 && ((PartChoice)grid.Rows[0].Tag).Name==nested[1].Name &&
+                        grid.Rows[0].Cells[1].FormattedValue.ToString().StartsWith("Body.par:1"),
+                        "Parent path search or nested part name display failed.");
+                    Press(dialog,"CancelParts");
+                });
                 using (var dialog = new CircuitColorDialog(new CircuitColorException("No color-coded passage bores were found.")))
                 {
                     dialog.Show(host);
                     Capture(dialog,"no-colors");
+                    Require(Find<Button>(dialog,"RestoreColors").Text.Trim()=="Reset view","Missing Reset view on the color dialog.");
                     Require(Find<Label>(dialog,"Required").Text==CircuitColorException.Required &&
                         !Find<DataGridView>(dialog,"MissingDrills").Visible &&
                         !Find<Button>(dialog,"RestoreColors").Visible, "A blank model needs the general color instruction.");
@@ -550,6 +566,7 @@ namespace FixtureChecker
             // Do not show the window. Shown would start the Solid Edge worker.
             using (var form = new CheckerWindow(false))
             {
+                Require(Find<Button>(form,"RestoreView").Text.Trim()=="Reset view","Missing Reset view on the main form.");
                 var toggle=Find<CheckBox>(form,"ViewToggle");
                 var basic=Find<Label>(form,"BasicLabel");
                 var detail=Find<Label>(form,"DetailedLabel");
@@ -691,7 +708,7 @@ namespace FixtureChecker
 
         // Exercise the same full scan and switch that the operator uses.
         // Expanding a heading does not zoom or disturb an existing CAD view.
-        internal static CombinedScan Check17732Window(Action<Surface[]> verifyDrills)
+        internal static CombinedScan CheckAssemblyWindow(string number, Action<Surface[]> verifyDrills, Action<Form,CombinedScan> inspect=null)
         {
             using (var form=new CheckerWindow(false,true))
             {
@@ -704,21 +721,27 @@ namespace FixtureChecker
                         Press(dialog,"ConfirmParts");
                     });
                     Require(Find<PartPicker>(form,"Part").AllVisibleSelected,"Expected All Visible Parts.");
-                    RunChecks(form,"17732-drills",null,true,verifyDrills);
+                    RunChecks(form,number+"-drills",null,true,verifyDrills);
                     var scan=form.TestSnapshot;
                     var list=Find<DataGridView>(form,"IssueList");
                     Require(scan!=null && list.Visible && list.RowCount>0,"Expected Basic View with results. "+Status(form));
                     Click(list,list.Rows[0]);
                     var count=list.RowCount;
-                    Capture(form,"17732-basic");
+                    Capture(form,number+"-basic");
                     SwitchView(form,true);
                     Press(form,"IntegrityTab");
                     Require(Find<DataGridView>(form,"IntegrityGrid").RowCount>0,"No details in the full check.");
-                    Capture(form,"17732-detailed");
+                    Capture(form,number+"-detailed");
                     SwitchView(form,false);
                     Require(list.Visible && list.RowCount==count && count>1 && !(list.Rows[1].Tag is Advice) &&
                         Object.ReferenceEquals(scan,form.TestSnapshot),"The switch lost the expanded group or repeated the scan.");
                     CheckHelp(form);
+                    if (inspect!=null)
+                    {
+                        SwitchView(form,true);
+                        Press(form,"IntegrityTab");
+                        inspect(form,scan);
+                    }
                     return scan;
                 }
                 finally { form.Close(); }

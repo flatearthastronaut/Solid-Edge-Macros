@@ -8,6 +8,19 @@ namespace FixtureChecker
 {
     internal sealed partial class CheckerWindow
     {
+        // Owner drawing keeps SelectedItem and FindStringExact bound to the
+        // full path, even when the closed control can show only the leaf.
+        void DrawPartFilter(object sender,DrawItemEventArgs e)
+        {
+            e.DrawBackground();
+            if(e.Index<0 || e.Index>=partFilter.Items.Count) return;
+            var name=(string)partFilter.Items[e.Index];
+            TextRenderer.DrawText(e.Graphics,PartPicker.PartFirst(name),partFilter.Font,e.Bounds,e.ForeColor,
+                TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|
+                TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis);
+            e.DrawFocusRectangle();
+        }
+
         void DrawFilter(object sender,DrawItemEventArgs e)
         {
             e.DrawBackground();

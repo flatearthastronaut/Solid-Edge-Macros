@@ -225,7 +225,7 @@ namespace FixtureChecker
             }
             else if(current==Page.Clearances)
                 Notice(cache==null?"review":"zoom",cache==null?"Run checks to update the limits":hits.Count+" clearance pairs",
-                    "Click a row to zoom to the closest points. Drag the slider for a temporary cutoff. Restore view returns to the two typed limits.");
+                    "Click a row to zoom to the closest points. Drag the slider for a temporary cutoff. Reset view returns to the two typed limits.");
             else if(current==Page.Integrity)
                 Notice("zoom",checks.RowCount==0?"No rows match these filters":"Select a result to inspect it in Solid Edge",
                     "Choose Connections to review mating ports and block-offs. Select a result and use Trace circuit to see the connected path.");
@@ -323,7 +323,7 @@ namespace FixtureChecker
                 tabs[1].Text=" Clearances  ("+rows.Count+")";
                 ShowGaps(rows);
                 Notice("highlight",rows.Count(r=>r.Gap.HasValue)+" measured pairs highlighted in magenta",
-                    "Both sides of each measured pair are highlighted. Restore view returns to the configured limits.");
+                    "Both sides of each measured pair are highlighted. Reset view returns to the configured limits.");
             }
             catch(Exception ex)
             {

@@ -10,6 +10,15 @@ using P = SolidEdge.Part.Interop;
 
 namespace FixtureChecker
 {
+    // Inactive occurrences are listed before Solid Edge exposes their
+    // solids. Only these specific eligibility failures can be isolated.
+    // Stale documents, changed visibility and other read failures still stop
+    // the run, as does an explicit request for an unsupported part.
+    internal sealed class UnsupportedSolidException : InvalidOperationException
+    {
+        public UnsupportedSolidException(string message) : base(message) { }
+    }
+
     // A scan owns its COM objects on one STA. All topology is part-local.
     // Only value snapshots of placements and results cross thread boundaries.
     internal sealed partial class SolidEdgeSource : IDisposable
@@ -51,48 +60,10 @@ namespace FixtureChecker
             return assembly;
         }
 
-        public static List<string> ListParts(Func<bool> cancelled = null, Action<ScanProgress> progress = null)
-        {
-            using (var scope = new ComScope())
-            {
-                object doc = Keep(scope, (object)Connect(scope).ActiveDocument);
-                var single = doc as P.PartDocument;
-                if (single != null)
-                {
-                    Report(cancelled, progress, ScanStage.Components, 1, 1);
-                    return new List<string> { single.Name };
-                }
-                var occurrences = Keep(scope, Assembly(doc).Occurrences);
-                var names = new List<string>();
-                // Do not resolve every library component or activate hidden parts.
-                int count = occurrences.Count;
-                for (int i = 1; i <= count; ++i)
-                using (var item = new ComScope())
-                {
-                    Report(cancelled, progress, ScanStage.Components, i - 1, count);
-                    var occurrence = Keep(item, occurrences.Item(i));
-                    // Unresolved library parts can throw E_FAIL for body
-                    // properties. Only query those for the chosen occurrence.
-                    string path;
-                    try { path = occurrence.OccurrenceFileName; }
-                    catch (COMException) { continue; }
-                    if (path != null && path.EndsWith(".par", StringComparison.OrdinalIgnoreCase))
-                        names.Add(occurrence.Name);
-                }
-                Report(cancelled, progress, ScanStage.Components, count, count);
-                names.Sort(delegate(string left, string right)
-                {
-                    bool a = left.IndexOf("mounting plate", StringComparison.OrdinalIgnoreCase) >= 0;
-                    bool b = right.IndexOf("mounting plate", StringComparison.OrdinalIgnoreCase) >= 0;
-                    return a == b ? StringComparer.OrdinalIgnoreCase.Compare(left, right) : (a ? -1 : 1);
-                });
-                return names;
-            }
-        }
-
-        public SolidEdgeSource(string selectedPart, ActivationScope session=null, bool visibleOnly=false)
+        public SolidEdgeSource(string selectedPart, ActivationScope session=null, bool visibleOnly=false, bool preview=false)
         {
             if (String.IsNullOrWhiteSpace(selectedPart)) throw new InvalidOperationException("Select a part first.");
+            selectionName = selectedPart;
             this.visibleOnly = visibleOnly;
             ownActivation = session == null;
             activation = session ?? new ActivationScope();
@@ -108,25 +79,25 @@ namespace FixtureChecker
                 else
                 {
                     var occurrences = Keep(lifetime, Assembly(active).Occurrences);
-                    occurrence = Keep(lifetime, occurrences.Item(selectedPart));
-                    if (occurrence == null || occurrence.Name != selectedPart || occurrence.Subassembly || occurrence.IsNongraphic)
+                    string[] path = selectedPart.Split(new[] { PathSeparator },StringSplitOptions.None);
+                    occurrence = Keep(lifetime, occurrences.Item(path[0]));
+                    if (occurrence == null || occurrence.Name != path[0] || occurrence.Subassembly != (path.Length>1))
                         throw new InvalidOperationException("The selected component changed. Refresh the part list.");
-                    if (visibleOnly && !occurrence.Visible)
-                        throw new InvalidOperationException("Visibility changed during the check. Run checks again.");
-                    string reason = Excluded(occurrence);
-                    if (reason != null) throw new InvalidOperationException(selectedPart + " - " + reason);
-                    var resolved = activation.Resolve(occurrences,occurrence,!ownActivation);
-                    platePose = Placement(occurrence);
+                    CheckStep(path[0],occurrence.Visible,Excluded(occurrence));
+                    bool reuse = !ownActivation && !preview;
+                    var resolved = path.Length==1 ? activation.Resolve(occurrences,occurrence,reuse) :
+                        ResolveBranch(occurrences,path,reuse);
+                    platePose = CurrentPlacement();
                     part = Keep(lifetime, resolved.OccurrenceDocument) as P.PartDocument;
                     if (part == null) throw new InvalidOperationException("Solid Edge could not resolve the selected part.");
                 }
                 Label = part.Name;
                 var models = Keep(lifetime, part.Models);
-                if (models.Count != 1) throw new InvalidOperationException("Choose a part with one solid body.");
+                if (models.Count != 1) throw new UnsupportedSolidException(selectedPart+" needs one solid body.");
                 model = Keep(lifetime, models.Item(1));
                 body = Keep(lifetime, model.Body) as G.Body;
                 if (body == null || !body.Valid || !body.IsSolid)
-                    throw new InvalidOperationException("The selected part has no valid solid body.");
+                    throw new UnsupportedSolidException(selectedPart+" has no valid solid body in Solid Edge.");
                 generation = body.UpdatesCounter;
             }
             catch { Dispose(); throw; }
@@ -140,8 +111,8 @@ namespace FixtureChecker
             {
                 if (!Object.ReferenceEquals(Keep(scope, app.ActiveDocument), active) ||
                     body.UpdatesCounter != generation || !body.Valid ||
-                    (platePose != null && ((visibleOnly && !occurrence.Visible) ||
-                        !platePose.SamePlacement(Placement(occurrence)))))
+                    (platePose != null && (!PathCurrent() ||
+                        !platePose.SamePlacement(CurrentPlacement()))))
                     throw new InvalidOperationException("The active model, plate or placement changed. Refresh and run the check again.");
             }
         }

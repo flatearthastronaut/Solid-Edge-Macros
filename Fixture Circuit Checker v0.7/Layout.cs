@@ -109,7 +109,7 @@ namespace FixtureChecker
             load=ActionButton("LoadParts","Load active file","load","Refresh after switching documents or changing visibility, placements or circuit colors.");
             run=ActionButton("Check","Run checks","scan","Check circuits on the selected parts. Include seals and plugs when the assembly is ready.",true);
             cancel=ActionButton("Cancel","Cancel","stop","Stop the scan after the current Solid Edge call.");
-            tips.SetToolTip(parts,"Select visible circuit parts or All Visible Parts. You can also check individual hidden parts manually.");
+            tips.SetToolTip(parts,"Choose parts at any assembly level. Search by part or subassembly and hover over a row for the full path.");
             tips.SetToolTip(includeHardware,"For the next scan, also check installed plugs, seals and mating components. Leave clear during circuit design.");
             includeHardware.CheckedChanged+=delegate {
                 if(!busy && !updating) StageChanged();
@@ -129,12 +129,18 @@ namespace FixtureChecker
                 tabs[i].FlatAppearance.MouseOverBackColor=Color.Empty;
                 tabs[i].Padding=new Padding(6,2,6,2);
             }
-            restore=ActionButton("RestoreView","Restore view","restore","Remove checker highlights and return to the original zoom and typed limits.");
+            restore=ActionButton("RestoreView","Reset view","restore","Remove checker highlights and return to the original zoom and typed limits.");
             circuits.DrawItem += DrawFilter;
             circuits.ItemHeight=Font.Height+5;
             tips.SetToolTip(circuits,"Filter by circuit. A clearance pair belongs to both of its circuit colors.");
             var filter=Picture(Glyph("filter",Muted));
-            tips.SetToolTip(partFilter,"Show checks involving this part. Traces still show every connected part in the path.");
+            partFilter.DrawMode=DrawMode.OwnerDrawFixed;
+            partFilter.ItemHeight=Font.Height+5;
+            partFilter.DrawItem+=DrawPartFilter;
+            partFilter.SelectedIndexChanged+=delegate {
+                tips.SetToolTip(partFilter,partFilter.SelectedIndex>0 ? (string)partFilter.SelectedItem :
+                    "Show checks involving this part. Traces still show every connected part in the path.");
+            };
             sectionButtons[0]=ActionButton("CircuitTab","Circuit Clearance && Connections","trace","Check drill clearances and trace paths through the selected parts.");
             sectionButtons[1]=ActionButton("HardwareTab","Sealing && Plugging","seal","Inspect plugs, O-rings, seal seats and mating surfaces.");
             var categories=new TableLayoutPanel {AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
@@ -321,7 +327,7 @@ namespace FixtureChecker
             highlight=ActionButton("HighlightAll","Highlight all","highlight","Highlight both holes of every measured pair below the slider value in magenta.");
             cutoff=Caption("",true,Color.FromArgb(147,24,119));
             cutoff.Name="CutoffLabel";
-            tips.SetToolTip(slider,"Drag to use one temporary limit. Left and right arrows change it by .001 inch. Restore view returns to your typed limits.");
+            tips.SetToolTip(slider,"Drag to use one temporary limit. Left and right arrows change it by .001 inch. Reset view returns to your typed limits.");
             slider.Height=42;
             var bar=Strip(3,highlight,cutoff,Caption("0.000"),slider,Caption("0.500"));
             bar.Margin=new Padding(0,4,0,0);
@@ -392,7 +398,7 @@ namespace FixtureChecker
                 Caption("Expand an issue to see its locations. Click a row to zoom in and highlight the features.",false,Muted));
             key.Margin=new Padding(4,7,4,4);
             guidePanel.Controls.Add(key,0,2);
-            guidePanel.Controls.Add(Caption("All Visible Parts checks visible hardware only. Run checks activates selected inactive parts. Check hidden parts manually.",false,Muted),0,3);
+            guidePanel.Controls.Add(Caption("All Visible Parts includes visible parts inside subassemblies. Show the required hardware before running a full check.",false,Muted),0,3);
             return guidePanel;
         }
     }

@@ -51,6 +51,17 @@ namespace FixtureChecker
 
         static bool Detected(PartChoice p) { return p.ClampPorts || (p.Colors!=null && p.Colors.Length>0); }
 
+        // Display the actual part and feature before long parent names in
+        // narrow controls. Keep the complete assembly path as the occurrence
+        // key for search, selection, filtering, copying and CAD previews.
+        internal static string PartFirst(string path,string feature=null)
+        {
+            string suffix=String.IsNullOrEmpty(feature) ? "" : "    /    "+feature;
+            string leaf=SolidEdgeSource.LeafName(path);
+            if (leaf==path) return path+suffix;
+            return leaf+suffix+"   in   "+path.Substring(0,path.Length-leaf.Length-SolidEdgeSource.PathSeparator.Length);
+        }
+
         public void LoadChoices(List<PartChoice> items)
         {
             LoadChoices(items,false);
@@ -92,7 +103,7 @@ namespace FixtureChecker
             int hidden=picked.Count(p=>!p.Visible);
             string summary=choices.Length==0 ? "Load an active file to choose parts" :
                 selected.Length==0 ? "No parts selected" : allVisible ? "All Visible Parts   /   "+selected.Length+" selected" :
-                selected.Length==1 ? selected[0] : selected.Length+" parts selected";
+                selected.Length==1 ? PartFirst(selected[0]) : selected.Length+" parts selected";
             if (hidden>0) summary+="   /   "+hidden+" hidden";
             if (activation>0) summary+="   /   "+activation+" to activate";
             Text=summary;
@@ -101,7 +112,7 @@ namespace FixtureChecker
             open.Enabled=choices.Length>0;
             open.Image=Glyph(selected.Length>1 ? "assembly" : "part",Teal);
             open.Padding=new Padding(8,0,34+16*dots.Length,0);
-            tips.SetToolTip(open,"Choose parts with F4. Run checks activates selected inactive parts as needed."+
+            tips.SetToolTip(open,"Press F4 to choose parts at any assembly level. Run checks activates selected inactive parts as needed."+
                 (selected.Length>0 ? Environment.NewLine+String.Join(Environment.NewLine,selected.Take(10)) : "")+
                 (selected.Length>10 ? Environment.NewLine+"And "+(selected.Length-10)+" more" : ""));
             open.Invalidate();
@@ -165,7 +176,7 @@ namespace FixtureChecker
             readonly PartPicker owner;
             readonly PartChoice[] ordered;
             readonly ToolTip hints=new ToolTip { InitialDelay=300, AutoPopDelay=12000 };
-            readonly TextBox search=new TextBox {Name="SearchParts",AccessibleName="Filter parts by name, color or status",
+            readonly TextBox search=new TextBox {Name="SearchParts",AccessibleName="Filter by part, subassembly, color or status",
                 Anchor=AnchorStyles.Left|AnchorStyles.Right, Margin=new Padding(3,3,12,3)};
             readonly Label count=new Label {Name="SelectionCount",AutoSize=true,Anchor=AnchorStyles.Left,ForeColor=Teal};
             readonly int visible;
@@ -214,9 +225,9 @@ namespace FixtureChecker
                     new RowStyle(SizeType.Percent,100) : new RowStyle(SizeType.AutoSize));
                 Controls.Add(panel);
                 panel.Controls.Add(new Label {Text="Choose parts to check",Font=heading,ForeColor=Teal,AutoSize=true},0,0);
-                panel.Controls.Add(new Label {Text="Dots show the first detected circuit color, including custom colors. Run checks activates selected inactive parts as needed."+
-                    Environment.NewLine+"Both selection buttons follow Solid Edge visibility, even during a search. Check a hidden part manually to include it."+
-                    Environment.NewLine+"Color each circuit drill. Counterbores, countersinks and spotfaces can stay uncolored.",
+                panel.Controls.Add(new Label {Text="Search by part or subassembly. Hover over a part name to see its full assembly path."+
+                    Environment.NewLine+"Both selection buttons respect Solid Edge visibility and ignore the search filter. Select hidden parts manually."+
+                    Environment.NewLine+"Dots show the first detected circuit color. Run checks activates selected inactive parts as needed.",
                     AutoSize=true,ForeColor=Muted,Margin=new Padding(3,4,3,8)},0,1);
                 var select=ActionButton("SelectCircuits","Select circuit parts","integrity",
                     "Select visible parts with detected circuit colors and supported clamp ports. Use All Visible Parts to include uncolored candidates and inactive parts with unknown colors.");
@@ -228,7 +239,7 @@ namespace FixtureChecker
                 clear=ActionButton("ClearParts","Clear","reset","Clear every checkmark, including parts hidden by the search.");
                 var filter=new Label {Text="     Search",Image=owner.Glyph("filter",Muted),ImageAlign=ContentAlignment.MiddleLeft,
                     Anchor=AnchorStyles.Left,AutoSize=true,Padding=new Padding(4,3,3,3)};
-                hints.SetToolTip(search,"Search names, colors or availability. Filtering keeps all checkmarks. Press Ctrl+F to search.");
+                hints.SetToolTip(search,"Search part names, parent assemblies, colors or availability. Filtering keeps all checkmarks. Press Ctrl+F to search.");
                 panel.Controls.Add(Row(filter,search,select,all,clear),0,2);
                 BuildGrid();
                 panel.Controls.Add(grid,0,3);
@@ -304,6 +315,9 @@ namespace FixtureChecker
                 grid.Columns[3].DefaultCellStyle.Padding=new Padding(24,0,0,0);
                 foreach (DataGridViewColumn col in grid.Columns) col.SortMode=DataGridViewColumnSortMode.NotSortable;
                 grid.CellPainting+=PaintCell;
+                grid.CellFormatting+=delegate(object sender,DataGridViewCellFormattingEventArgs e) {
+                    if(e.ColumnIndex==1 && e.Value is string) e.Value=PartFirst((string)e.Value);
+                };
                 // Commit native checkbox edits immediately. Clicking the rest
                 // of the row or pressing Space in a text column toggles it too.
                 grid.CurrentCellDirtyStateChanged+=delegate {

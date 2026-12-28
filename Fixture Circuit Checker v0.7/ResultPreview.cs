@@ -1,7 +1,6 @@
 using System;
 using System.Drawing;
 using System.Collections.Generic;
-using P = SolidEdge.Part.Interop;
 using System.Runtime.InteropServices;
 using Hammill.Automation;
 using F = SolidEdge.Framework.Interop;
@@ -13,14 +12,14 @@ namespace FixtureChecker
     // alone are unsafe after a recompute or when opening a different file.
     internal sealed class ScanLocation
     {
-        public string Document, Part, Selection;
+        public string Document, Part, Selection, Branch;
         public Pose Placement;
         public int Window, Occurrence, Generation;
-        public string Family { get { return Placement==null ? "" : Hardware.FamilyOf(Part,Selection); } }
+        public string Family { get { return Placement==null ? "" : Hardware.FamilyOf(Part,SolidEdgeSource.LeafName(Selection)); } }
 
         public void Verify(ScanLocation live)
         {
-            if (Window != live.Window || Occurrence != live.Occurrence || Generation != live.Generation ||
+            if (Window != live.Window || Occurrence != live.Occurrence || Generation != live.Generation || Branch != live.Branch ||
                 Document != live.Document || Part != live.Part || Selection != live.Selection ||
                 (Placement != null && !Placement.SamePlacement(live.Placement)))
                 throw new InvalidOperationException("The active view, part or geometry changed. Reload the file and check again.");
@@ -97,7 +96,7 @@ namespace FixtureChecker
                 return new ScanLocation {
                     Window = window.hWnd, Document = occurrence == null ? part.FullName : Assembly(active).FullName,
                     Part = part.FullName, Selection = selection, Generation = generation,
-                    Placement = occurrence == null ? null : Placement(occurrence),
+                    Placement = CurrentPlacement(), Branch = BranchIds(),
                     Occurrence = occurrence == null ? 0 : occurrence.OccurrenceID
                 };
             }
@@ -157,39 +156,7 @@ namespace FixtureChecker
         // TraceBounds, which has already applied every occurrence transform.
         private ZoomBox Box(double[] lo, double[] hi, double radius)
         {
-            Array matrix = null;
-            if (occurrence != null)
-            {
-                matrix = new double[16];
-                occurrence.GetMatrix(ref matrix);
-            }
-            return new ZoomBox(lo, hi, (double[])matrix, radius);
-        }
-
-        // Highlight the actual gland or feed in the specific mating occurrence.
-        // Selecting by filename alone would confuse two copies of one spacer.
-        private void AddMate(F.HighlightSet set, IntegrityFinding hit)
-        {
-            var assembly = Assembly(active);
-            var parts = Keep(lifetime, assembly.Occurrences);
-            var mate = Keep(lifetime, parts.Item(hit.Mate.Name));
-            if (mate == null || !mate.Visible || mate.FileMissing() ||
-                mate.HasBodyOverride || mate.IsAdjustablePart)
-                throw new InvalidOperationException("Show " + hit.Mate.Name + " and inspect again.");
-            activation.Resolve(parts,mate);
-            if (!hit.Mate.Pose.SamePlacement(Placement(mate)))
-                throw new InvalidOperationException("The mating component moved. Inspect again.");
-            var doc = (P.PartDocument)Keep(lifetime, mate.OccurrenceDocument);
-            var models = Keep(lifetime, doc.Models);
-            var model = Keep(lifetime, models.Item(1));
-            var solid = (G.Body)Keep(lifetime, model.Body);
-            var face = Keep(lifetime, (object)solid.GetEntityByID(hit.MateFace)) as G.Face;
-            if (face == null || face.ID != hit.MateFace)
-                throw new InvalidOperationException("The mating feature changed. Inspect again.");
-            var item = Keep(lifetime, (object)assembly.CreateReference(mate, face));
-            set.Color = ColorTranslator.ToWin32(Color.Magenta);
-            set.AddItem(item);
-            if (set.Count != 1) throw new InvalidOperationException("Could not display the mating face.");
+            return new ZoomBox(lo, hi, CurrentMatrix(), radius);
         }
 
         // A preview is created and destroyed entirely on the form STA. Never
@@ -267,7 +234,7 @@ namespace FixtureChecker
                         if (check.Mate != null)
                         {
                             other = Keep(source.lifetime, sets.Add());
-                            source.AddMate(other, check);
+                            sources.AddMate(other, check);
                         }
                     }
                     sources.Verify();

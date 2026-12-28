@@ -17,33 +17,78 @@ namespace FixtureChecker
             return new Pose((double[])matrix);
         }
 
+        // Only local model data is shared. A component repeated under two
+        // different subassemblies has a separate name, pose and set of mates.
+        sealed class HardwareModels
+        {
+            readonly Dictionary<string,List<Surface>> geometry = new Dictionary<string,List<Surface>>(StringComparer.OrdinalIgnoreCase);
+            readonly Dictionary<string,bool> invalidPlugs = new Dictionary<string,bool>(StringComparer.OrdinalIgnoreCase);
+
+            public void ReadBores(Hardware hardware, string path, Func<A.Occurrence> resolve, Func<bool> cancelled)
+            {
+                List<Surface> bores;
+                if (!geometry.TryGetValue(path,out bores))
+                using (var scope = new ComScope())
+                {
+                    var local = resolve();
+                    if (local == null) return;
+                    var doc = Keep(scope,(object)local.OccurrenceDocument) as P.PartDocument;
+                    bores = ReadCylinders(doc,cancelled);
+                    geometry.Add(path,bores);
+                }
+                hardware.Bores = bores;
+            }
+
+            // Placement can be readable even when Solid Edge rejects the
+            // imported solid. The caller can decline to open an inactive plug.
+            public void CheckPlug(Hardware hardware, string path, Func<A.Occurrence> resolve)
+            {
+                if (invalidPlugs.TryGetValue(path,out hardware.InvalidPlugBody)) return;
+                var local = resolve();
+                if (local == null) return;
+                using (var scope = new ComScope())
+                {
+                    var doc = Keep(scope,(object)local.OccurrenceDocument) as P.PartDocument;
+                    if (doc == null) return;
+                    var models = Keep(scope,doc.Models);
+                    if (models.Count != 1) return;
+                    var model = Keep(scope,models.Item(1));
+                    var body = Keep(scope,(object)model.Body) as G.Body;
+                    if (body == null) return;
+                    hardware.InvalidPlugBody = !body.Valid;
+                    invalidPlugs.Add(path,hardware.InvalidPlugBody);
+                }
+            }
+        }
+
         internal Inventory ReadHardware(Func<bool> cancelled, Action<ScanProgress> progress, ISet<string> selectedParts=null)
         {
-            if (occurrence == null) return null; // No negative assertions from a standalone plate.
-            var data = new Inventory { Plate = Placement(occurrence) };
+            if (platePose == null) return null; // No negative assertions from a standalone plate.
+            var data = new Inventory { Plate = CurrentPlacement() };
             var components = Keep(lifetime, Assembly(active).Occurrences);
             int count = components.Count;
-            string selected = occurrence.Name;
-            var geometry = new Dictionary<string,List<Surface>>(StringComparer.OrdinalIgnoreCase);
-            var invalidPlugs = new Dictionary<string,bool>(StringComparer.OrdinalIgnoreCase);
+            if (selectedParts == null) selectedParts = new HashSet<string> { selectionName };
+            var solids = new HardwareModels();
             for (int i = 1; i <= count; ++i)
             using (var item = new ComScope())
             {
                 Report(cancelled, progress, ScanStage.Hardware, i-1, count);
                 var o = Keep(item, components.Item(i));
                 string name = o.Name;
-                if ((selectedParts == null || selectedParts.Count == 1) && name == selected) continue;
+                if (selectedParts.Count == 1 && name == selectionName) continue;
                 try
                 {
-                    if (visibleOnly && !o.Visible) continue;
-                    if (!o.IncludeInBom || o.ReferenceOnly) continue;
+                    bool visible = o.Visible;
+                    if (visibleOnly && !visible) continue;
+                    if (!o.IncludeInBom || o.ReferenceOnly || o.DisplayAsReference) continue;
                     if (o.Subassembly)
                     {
-                        string fitting = Hardware.Identify(name);
+                        string reason = Excluded(o);
+                        string fitting = Hardware.FamilyOf(o.OccurrenceFileName,name);
                         if (fitting == "SAE #4 straight" || fitting == "SAE #4 angle")
                         {
                             var adapter = new Hardware { Name = name, Family = fitting, Pose = Placement(o) };
-                            if (o.FileMissing()) adapter.Problem = "missing file link";
+                            if (reason != null) adapter.Problem = reason;
                             else
                             {
                                 double x,y,z,u,v,w;
@@ -52,18 +97,24 @@ namespace FixtureChecker
                             }
                             data.Parts.Add(adapter);
                         }
-                        if (o.FileMissing() || (!o.Activate && !o.Visible))
-                            data.Warnings.Add(name + " is hidden and inactive or missing. Nested hardware was not checked.");
+                        if (reason != null || (!visible && !o.Activate))
+                            data.Warnings.Add(name + " - " + (reason ?? "Hidden and inactive") + ". Nested hardware was not checked.");
                         else
                         {
-                            activation.Resolve(components,o);
-                            ReadChildren(data, Keep(item, o.SubOccurrences), name, cancelled);
+                            try { activation.Resolve(components,o); }
+                            catch (InvalidOperationException ex)
+                            {
+                                data.Warnings.Add(name + " could not be checked. " + ex.Message);
+                                continue;
+                            }
+                            ReadChildren(data, Keep(item, o.SubOccurrences), name, visible, selectedParts, solids, cancelled);
                         }
                         continue;
                     }
-                    string file = System.IO.Path.GetFileName(o.OccurrenceFileName) ?? "";
+                    string path = o.OccurrenceFileName;
+                    string file = System.IO.Path.GetFileName(path) ?? "";
                     string family = Hardware.FamilyOf(file,name);
-                    bool unselected = selectedParts == null || !selectedParts.Contains(name);
+                    bool unselected = !selectedParts.Contains(name);
                     if (family == "" && !unselected) continue;
                     var h = new Hardware { Name = name, FileName = file, Family = family };
                     if (family != "")
@@ -83,46 +134,15 @@ namespace FixtureChecker
                         Bounds(h, x,y,z,u,v,w,unselected ? data : null);
                     }
                     if (family == "") continue;
-                    // An imported part may have readable placement and bounds
-                    // even when Solid Edge rejects the solid for face traversal.
-                    // Reuse the status per model without opening hidden parts.
-                    if (h.Valid && Hardware.IsPlug(family) && o.Activate && o.Visible)
-                    {
-                        string path = o.OccurrenceFileName;
-                        if (!invalidPlugs.TryGetValue(path,out h.InvalidPlugBody))
-                        {
-                            var doc = Keep(item, o.OccurrenceDocument) as P.PartDocument;
-                            if (doc != null)
-                            {
-                                var models = Keep(item,doc.Models);
-                                if (models.Count == 1)
-                                {
-                                    var model = Keep(item,models.Item(1));
-                                    var body = Keep(item,model.Body) as G.Body;
-                                    h.InvalidPlugBody = body != null && !body.Valid;
-                                }
-                            }
-                            invalidPlugs.Add(path,h.InvalidPlugBody);
-                        }
-                    }
+                    if (h.Valid && Hardware.IsPlug(family) && visible && o.Activate)
+                        solids.CheckPlug(h,path,()=>o);
                     if (!h.Valid || (family != "Transfer" && family != "Clamp")) continue;
-                    if ((!o.Activate && !o.Visible) || o.HasBodyOverride || o.IsAdjustablePart)
+                    if ((!visible && !o.Activate) || o.HasBodyOverride || o.IsAdjustablePart)
                     {
                         h.Problem = "show the original solid to inspect the bores";
                         continue;
                     }
-                    // Repeated spacers share a document, not a transform. Cache
-                    // local cylinders only, then place them for each occurrence.
-                    string key = o.OccurrenceFileName;
-                    List<Surface> bores;
-                    if (!geometry.TryGetValue(key, out bores))
-                    {
-                        var resolved = activation.Resolve(components,o,true);
-                        var doc = Keep(item, resolved.OccurrenceDocument) as P.PartDocument;
-                        bores = ReadCylinders(doc, cancelled);
-                        geometry.Add(key, bores);
-                    }
-                    h.Bores = bores;
+                    solids.ReadBores(h,path,()=>activation.Resolve(components,o,true),cancelled);
                 }
                 catch (COMException ex)
                 {
@@ -132,49 +152,125 @@ namespace FixtureChecker
                 }
             }
             Report(cancelled, progress, ScanStage.Hardware, count, count);
-            if (components.Count != count || !data.Plate.SamePlacement(Placement(occurrence)))
+            if (components.Count != count || !data.Plate.SamePlacement(CurrentPlacement()))
                 throw new InvalidOperationException("Assembly changed during inspection. Run it again.");
             return data;
         }
 
         // SubOccurrence.GetMatrix already returns the assembly-space pose.
         // Applying the parent transform again would move a seal off its seat.
-        void ReadChildren(Inventory data, A.SubOccurrences children, string parent, Func<bool> cancelled)
+        static Pose HardwarePose(A.SubOccurrence child)
         {
+            Array matrix = new double[16];
+            child.GetMatrix(ref matrix);
+            return new Pose((double[])matrix);
+        }
+
+        // An unavailable accessory should leave an explicit review and
+        // allow inspection of its siblings. Do not absorb cancellation or
+        // a structural change detected by the traversal itself.
+        A.Occurrence ResolveHardware(Inventory data, Hardware hardware, A.SubOccurrence child, bool reuse)
+        {
+            try { return activation.Resolve(child,reuse); }
+            catch (InvalidOperationException ex)
+            {
+                hardware.Problem = ex.Message;
+                data.Warnings.Add(hardware.Name + " could not be checked. " + ex.Message);
+                return null;
+            }
+        }
+
+        void ReadChildren(Inventory data, A.SubOccurrences children, string parent, bool parentVisible,
+            ISet<string> selectedParts, HardwareModels solids, Func<bool> cancelled)
+        {
+            if (children == null)
+            {
+                data.Warnings.Add(parent + " has no accessible component list. Nested hardware was not checked.");
+                return;
+            }
             int count = children.Count;
             for (int i=1; i<=count; ++i)
             using (var scope = new ComScope())
             {
                 if (cancelled != null && cancelled()) throw new OperationCanceledException();
-                var child = Keep(scope, children.Item(i));
-                if (visibleOnly && !child.Visible) continue;
-                string name = parent + " / " + child.Name;
-                if (child.ExcludeFromReports || child.DisplayAsDraftReference) continue;
-                if (child.Subassembly)
+                string name = ChildName(parent,"Component "+i);
+                Hardware h = null;
+                try
                 {
-                    ReadChildren(data, Keep(scope, child.SubOccurrences), name, cancelled);
-                    continue;
+                    var child = Keep(scope,children.Item(i));
+                    bool visible = parentVisible && child.Visible;
+                    if (visibleOnly && !visible) continue;
+                    if (child.ExcludeFromReports || child.DisplayAsDraftReference) continue;
+                    string localName = child.Name;
+                    name = ChildName(parent,localName);
+                    if (selectedParts.Count == 1 && name == selectionName) continue;
+                    bool unselected = !selectedParts.Contains(name);
+                    string path = child.SubOccurrenceFileName;
+                    string file = System.IO.Path.GetFileName(path) ?? "";
+                    // Match the leaf file or local display name, never an
+                    // ancestor's name. Keep the full path on every finding.
+                    string family = Hardware.FamilyOf(file,localName);
+                    bool container = child.Subassembly;
+                    if (container && family != "SAE #4 straight" && family != "SAE #4 angle") family = "";
+                    if (!container && family == "" && !unselected) continue;
+                    // Check the local suppression and reference flags before
+                    // counting a seal or using an unselected part as backing.
+                    A.Occurrence local;
+                    string reason = Excluded(child,scope,out local);
+                    if (reason != null || String.IsNullOrWhiteSpace(path))
+                    {
+                        data.Warnings.Add(name + " could not be checked. " + (reason ?? "Missing file link") + ".");
+                        continue;
+                    }
+                    h = new Hardware { Name = name, FileName = file, Family = family };
+                    if (family != "")
+                    {
+                        h.Pose = HardwarePose(child);
+                        data.Parts.Add(h);
+                    }
+                    if (!container || family != "")
+                    {
+                        double x,y,z,u,v,w;
+                        child.Range(out x,out y,out z,out u,out v,out w);
+                        // A selected solid already supplies exact mating
+                        // geometry. Its box cannot stand in for another mate.
+                        Bounds(h,x,y,z,u,v,w,!container && unselected ? data : null);
+                    }
+                    if (!container && (!h.Valid || (family != "Transfer" && family != "Clamp" &&
+                        !Hardware.IsPlug(family)))) continue;
+
+                    // Local occurrences provide activation and documents only.
+                    // Matrices, ranges and visibility come from this instance
+                    // of the complete path in the active assembly.
+                    if (container)
+                    {
+                        if (!local.Activate)
+                        {
+                            if (!visible)
+                            {
+                                data.Warnings.Add(name + " is hidden and inactive. Nested hardware was not checked.");
+                                continue;
+                            }
+                            if (ResolveHardware(data,h,child,false) == null) continue;
+                        }
+                        ReadChildren(data,Keep(scope,child.SubOccurrences),name,visible,selectedParts,solids,cancelled);
+                    }
+                    else if (Hardware.IsPlug(family))
+                    {
+                        if (visible) solids.CheckPlug(h,path,()=>local.Activate ? local :
+                            (unselected ? null : ResolveHardware(data,h,child,true)));
+                    }
+                    else if (!visible && !local.Activate) h.Problem = "show the original solid to inspect the bores";
+                    else solids.ReadBores(h,path,()=>local.Activate ? local : ResolveHardware(data,h,child,true),cancelled);
                 }
-                string file = System.IO.Path.GetFileName(child.SubOccurrenceFileName) ?? "";
-                string family = Hardware.Identify(file);
-                var h = new Hardware { Name = name, FileName = file, Family = family };
-                // Nested solids are outside the top-level passage selection.
-                // Keep their ranges, but do not add uninspected transfer bores.
-                if (family != "" && family != "Transfer" && family != "Clamp")
+                catch (COMException ex)
                 {
-                    Array m = new double[16];
-                    child.GetMatrix(ref m);
-                    h.Pose = new Pose((double[])m);
-                    data.Parts.Add(h);
-                }
-                if (child.FileMissing()) h.Problem = "missing file link";
-                else
-                {
-                    double x,y,z,u,v,w;
-                    child.Range(out x,out y,out z,out u,out v,out w);
-                    Bounds(h,x,y,z,u,v,w,data);
+                    if (h != null) h.Problem = "unreadable geometry";
+                    data.Warnings.Add(name + " could not be checked (" + ex.ErrorCode.ToString("X8") + ").");
                 }
             }
+            if (children.Count != count)
+                throw new InvalidOperationException("Assembly changed during inspection. Run it again.");
         }
 
         static void Bounds(Hardware h, double x,double y,double z,double u,double v,double w, Inventory unselected=null)

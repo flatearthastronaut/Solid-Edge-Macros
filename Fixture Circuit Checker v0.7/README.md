@@ -29,7 +29,7 @@ In a circuit-only run, an open port, including an SAE port, can be a future supp
 
 **Basic View** groups only errors and items for review. Each heading expands to show every location in that group. Keep several groups open to compare results on the same screen. Click a heading again to collapse just that group.
 
-Click an individual row to see its location. Solid Edge highlights a clearance pair in cyan and magenta or a circuit trace in yellow. **Restore view** clears the preview and returns to the starting camera. The checker respects subsequent manual camera changes.
+Click an individual row to see its location. Solid Edge highlights a clearance pair in cyan and magenta or a circuit trace in yellow. **Reset view** clears the preview and returns to the starting camera. The checker respects subsequent manual camera changes.
 
 **Detailed View** retains the original tables. On the circuit tab, choose a table and filter by part or circuit.
 
@@ -37,11 +37,19 @@ Click an individual row to see its location. Solid Edge highlights a clearance p
 - **Clearances** shows the closest pairs within each part. Click a row to see the two faces in cyan and magenta.
 - **All checks** lists the integrity results, including successful checks. Filter by **Connections** to inspect mating faces. Select an opening and click **Trace circuit** to follow the whole path. A joint and its O-ring have separate rows.
 
+## Parts inside subassemblies
+
+Open the main assembly. The parts list includes eligible parts at every level. Search for a part or any containing subassembly. For example, in 17733, search for `BODY 17733` or `SUB ASSY, CHUCK`. Hover over the part name to see the complete path, such as `SUB ASSY, CHUCK 17733.asm:1 / BODY 17733.par:1`.
+
+Check each occurrence you need along the circuit, including both sides of a joint. A part used in two subassemblies has a separate row for each placement. In Basic View, hover over a location to see the full path. Use **Detailed View** to filter by occurrence.
+
 ## All Visible Parts
 
-The picker shows each occurrence's visibility and availability. A dot shows the first detected circuit style. Inactive parts are marked for activation. **Run checks** refreshes which top-level parts are visible in Solid Edge when **All Visible Parts** is selected. Hidden parts and hidden connection hardware are excluded in this mode. Show the required plugs, fittings and rings before checking. A hidden seal can otherwise appear to be missing.
+The picker shows each occurrence's visibility and availability. A dot shows the first detected circuit style. Inactive parts are marked for activation. **Run checks** refreshes the visible selection at every assembly level when **All Visible Parts** is selected. Hidden parts, parts inside hidden subassemblies and hidden connection hardware are excluded in this mode. Show the required plugs, fittings and rings before checking. A hidden seal can otherwise appear to be missing.
 
-Manual selection allows hidden occurrences. Show them before previewing their faces. A full check with manual selection uses the assembly hardware inventory, including hidden installed items. Editing the checkmarks switches to manual selection. Reload the active file after a document change.
+If activation reveals a part without a valid single solid, **All Visible Parts** continues with the other parts. Review the component warning for the skipped file and its occurrences. The selected count updates to the parts actually scanned.
+
+Manual selection allows hidden occurrences. Show them before previewing their faces. Show hidden, inactive subassemblies and reload the list to see their parts. A full check with manual selection uses the assembly hardware inventory, including accessible hidden installed items. Editing the checkmarks switches to manual selection. Reload the active file after a document change.
 
 The checker temporarily activates components when it needs their geometry and returns them to their previous activation state after scanning or previewing. It can reuse one solid for repeated occurrences of the same file. Each occurrence keeps its own placement, connections and results. **Cancel** stops after the current Solid Edge operation and discards unfinished results.
 
@@ -65,7 +73,7 @@ The checker looks for uncolored branches on connected paths, including selected 
 - Gap distances display to three decimal places. The checker compares the full measurement with the limit before rounding. A gap exactly at its limit is acceptable. A slightly smaller gap can round to **0.250 in** and still appear for review at the **0.250 in** limit.
 - The table uses native minimum distances or a shared edge. **Contact** means touching or intersecting faces. Check for an intentional connection. **Review** means a positive gap below the target. **Unmeasured** means a candidate could not be measured. Hover for details.
 - Enter new limits to filter the measured results immediately. A target beyond the previously measured range requires **Run checks**. Each scan measures at least 0.500 in for both limits.
-- Drag the slider or use **Highlight all** for a temporary shared cutoff from 0.000 to 0.500 in. Both sides of each qualifying measured pair appear in magenta. **Restore view** returns to the two configured limits. The overview always uses the configured limits.
+- Drag the slider or use **Highlight all** for a temporary shared cutoff from 0.000 to 0.500 in. Both sides of each qualifying measured pair appear in magenta. **Reset view** returns to the two configured limits. The overview always uses the configured limits.
 - Either circuit filter shows a pair between two colors. The overall clearance total counts it once. Contacts and below-target gaps are separate from circuit integrity errors.
 
 ### Include or exclude counterbores
@@ -94,7 +102,7 @@ A broken file link can leave a name and placement in the assembly. Confirm file 
 
 ## Coverage and limits
 
-- The scanner supports single-solid top-level .par occurrences. Reference, excluded, suppressed, missing and assembly-specific components are outside this selection. Each occurrence keeps its own placement and face IDs. A full check can also read hardware inside accessible subassemblies. The macro does not trace through unselected subassembly internals.
+- The scanner supports single-solid .par occurrences at any depth in accessible assemblies. Reference, excluded, suppressed, missing and assembly-specific components are outside this selection. Each occurrence keeps its own placement and face IDs. Circuit paths use only selected parts. A full check also reads installed hardware inside accessible subassemblies.
 - Colored bore walls seed paths. Shared edges connect unpainted steps, tapers and drill points. Broad faces and shared spotface floors stop traversal. Independently drilled branches keep distinct traces even if they have the same color.
 - Opposing cylindrical mouths on flat faces are compared in assembly coordinates. Faces must be normal to a local part axis, but parts can be rotated in the assembly. Matching requires unique opposing openings with center separation at most .002 in and axes within the parallel check. Misaligned or ambiguous candidates stay separate. A blind pocket or a solid face found by a ray through a recognized gland is a possible block-off for review. Verify the whole sealing land.
 - Conflicting main-bore colors flag possible cross-feed. A different color confined to an access seat, tap or smaller fragment of the same cylinder gets a separate color review. A single trace never proves that every intended port was drilled.
@@ -108,6 +116,8 @@ A broken file link can leave a name and placement in the assembly. Confirm file 
 Run `Test.cmd -Network17729` with assembly 17729 active and its plate, two spacers, Y locator and three clamps visible. Both modes check the six feeds through to the clamp inlets and reject screw-hole traces and purchased clamp gaps. The test permits the two uncolored Hole_65 drills in the plate for that scan only.
 
 Run `Test.cmd -Network17732` on the original assembly 17732 to exercise the view switch on a full **All Visible Parts** scan. This test allows the three known uncolored mounting plate drills for the test run, verifies that the three visible M8 nuts generate no circuit findings and checks that all 11 SAE ports remain matched.
+
+Run `Test.cmd -Network17733` with the original Assembly 17733.asm active, both chucks visible and changeover E displayed. The test checks 125 solid occurrences, the four plate-to-body connections, four joint rings, four nested plugs and **Reset view**. It permits the five known uncolored faces per chuck for the test run only. The trace follows connected surfaces in each body and cannot establish fluid separation by moving pistons or internal seals.
 
 Run `Test.cmd -PlugAssembly -PlugWindow` with the original Circuit Checker Test Assembly.asm active. The test checks default selection and **All Visible Parts**, then exercises both stages, view switching, filters, zoom, highlight colors and camera restoration. Both stages detect 14 dead ends. The full check matches 16 plug placements and three rings, with 11 fully plugged paths, three blind face-seal paths and three missing mates. The original 2_HP5ON-S_1.par reports an invalid solid in Solid Edge. All 20 occurrences participate in the assembly check. The 19 valid solids are available for passage scanning. The local CAD specimen stays out of the release and repository.
 
