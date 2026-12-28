@@ -32,8 +32,7 @@ namespace FixtureChecker
                     // All Visible Parts may already include plugs, rings and
                     // spacers. Identify these from detached selected data,
                     // even if the display name differs from the library file.
-                    string family = Hardware.Identify(System.IO.Path.GetFileName(location.Part) ?? "");
-                    if (family=="") family = Hardware.Identify(pair.Key);
+                    string family = location.Family;
                     if (family!="" && (family!="Transfer" || pair.Value.Any(Gland)))
                         accessories.Add(pair.Key);
                     if (Hardware.IsPlug(family) || Hardware.IsRing(family)) closures.Add(pair.Key);
@@ -43,7 +42,9 @@ namespace FixtureChecker
                 var body = new TraceEngine(pair.Value,data) { selection=pair.Key, placement=pose,
                     claimed=used, inspectedGlands=inspected, circuit="Assembly" };
                 bodies.Add(body);
-                if (!accessories.Contains(pair.Key) || pair.Value.Any(s => s.Kind==Surface.Cylinder && s.Circuit!=""))
+                if (location.Family=="Clamp")
+                    paths.AddRange(body.ClampInlets(cancel));
+                else if (!accessories.Contains(pair.Key) || pair.Value.Any(s => s.Kind==Surface.Cylinder && s.Circuit!=""))
                     paths.AddRange(body.Paths(cancel));
             }
             // A ring or plug can itself have flat faces. Never use those
@@ -114,7 +115,9 @@ namespace FixtureChecker
             var root = paths[0].Body;
             var main = new List<Surface>();
             var odd = new List<Surface>();
-            foreach (var p in paths)
+            // Preserve the physical port faces for highlighting. Supplier
+            // face finishes never supply a fixture circuit name.
+            foreach (var p in paths.Where(p=>!p.ClampPort))
             {
                 var cylinders = p.Faces.Where(f => f.Kind == Surface.Cylinder && f.Circuit != "").ToList();
                 foreach (var s in cylinders)
@@ -149,6 +152,15 @@ namespace FixtureChecker
             int crossings=0, terminals=0, supplies=0, plugs=0, unknown=0, exposed=0, stops=0;
             foreach (var m in paths.SelectMany(p => p.Ends))
             {
+                // The fixture side owns the joint and any associated ring.
+                // A confirmed inlet is a delivery, not a through passage.
+                if (m.Path.ClampPort)
+                {
+                    ++crossings;
+                    if (m.Path.Feed!=null) ++terminals;
+                    else ++unknown;
+                    continue;
+                }
                 var body = m.Path.Body;
                 if (m.Peer != null || m.Backing != null)
                 {
@@ -196,7 +208,7 @@ namespace FixtureChecker
             // Count only external flow ports. A joint continues a path, a plug
             // stops it and an exposed gland cannot deliver to another part.
             // A single known inlet or outlet cannot form a through path.
-            bool closed = paths.All(p => p.Ends.All(m => m.OpenJoin));
+            bool closed = paths.All(p => !p.ClampPort && p.Ends.All(m => m.OpenJoin));
             bool dead = (!includeHardware || root.assembly != null) && unknown == 0 && (terminals == 0 || terminals+supplies < 2)
                 && (!paths.All(p => p.Cap) || exposed != 0);
             if (closed) issues.Add("Dead end. No external openings.");

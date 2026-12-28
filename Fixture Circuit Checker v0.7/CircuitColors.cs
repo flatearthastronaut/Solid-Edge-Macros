@@ -79,7 +79,7 @@ namespace FixtureChecker
             foreach (var path in paths)
             {
                 if (cancel != null && cancel()) throw new OperationCanceledException();
-                if (path.Cap) continue;
+                if (path.Cap || path.ClampPort) continue;
                 var body = path.Body;
                 var walls = path.Faces.Where(f => f.Kind==Surface.Cylinder).ToList();
                 // Leave unrelated unpainted holes and hardware alone. A path

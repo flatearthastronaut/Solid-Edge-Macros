@@ -16,6 +16,7 @@ namespace FixtureChecker
         public string Document, Part, Selection;
         public Pose Placement;
         public int Window, Occurrence, Generation;
+        public string Family { get { return Placement==null ? "" : Hardware.FamilyOf(Part,Selection); } }
 
         public void Verify(ScanLocation live)
         {

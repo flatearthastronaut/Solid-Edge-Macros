@@ -20,8 +20,66 @@ namespace FixtureChecker
                 Low=new[]{-r,-r,bottom}, High=new[]{r,r,top} };
         }
 
+        // Model an imported clamp with a decorative finish on a mounting
+        // bore that aligns with an ordinary screw hole through the spacer.
+        // The other opening is the supplier's two-piece hydraulic inlet.
+        static void ClampEndpoints()
+        {
+            var port=Wall("support",2,.094,0,1,10,11);
+            port.Color="Yellow";
+            var screw=Wall("support",3,.260,0,1,20,21);
+            screw.Color="";
+            var inlet=Wall("actuator",2,.438,0,.105,10,11);
+            var feed=Wall("actuator",3,.125,.005,.418,40,41);
+            var mount=Wall("actuator",4,.281,0,.75,20,21);
+            mount.Color="Chrome";
+            foreach (var f in new[]{screw,mount})
+            {
+                f.Origin[0]+=.45;
+                f.Low[0]+=.45;
+                f.High[0]+=.45;
+            }
+            var bodies=new Dictionary<string,List<Surface>> {
+                {"actuator",new List<Surface> {Wall("actuator",1,0,0,0,10,20,30),inlet,feed,mount}},
+                {"support",new List<Surface> {Wall("support",1,0,0,0,10,20,30),port,screw,
+                    Wall("support",4,0,1,1,11,21,31)}}
+            };
+            var locations=new Dictionary<string,ScanLocation> {
+                {"support",new ScanLocation { Selection="support", Placement=new Pose() }},
+                {"actuator",new ScanLocation { Selection="actuator", Part="14-6209-01-L.par",
+                    Placement=new Pose { Offset=new V(0,0,1) }}}
+            };
+            Func<List<IntegrityFinding>> scan=()=>TraceEngine.CheckAssembly(bodies,locations,null,null,null,
+                requireColors:true,includeHardware:false);
+            var rows=scan();
+            var trace=rows.Single(r=>r.Check=="Trace");
+            Require(trace.Circuit=="Yellow" && !trace.DeadEnd && trace.Detail.Contains("1 joint") &&
+                new HashSet<Surface>(trace.Members).SetEquals(new[]{port,inlet,feed}) &&
+                rows.Single(r=>r.Check=="Connection").Against==inlet,
+                "Trace must stop at the verified clamp inlet and ignore supplier finishes.");
+            // The same screw remains an obstacle if a real passage is close.
+            var gap=Scan.Run(bodies["support"],new Targets(.3,.3),(x,y)=>.273,()=>false,p=>{}).Single();
+            Require(gap.First==port && gap.Second==screw && gap.Other=="Other",
+                "A fixture passage still needs clearance to a screw hole.");
+            var joint=TraceEngine.CheckAssembly(bodies,locations,new Inventory(),null,null)
+                .Single(r=>r.Check=="Connection");
+            Require(joint.ClampSealReview && Advice.TabFor(joint)==1 &&
+                Advice.Groups(new[]{joint},new Finding[0]).Single().Key=="clampSeal.review",
+                "Only the seal needs review at an aligned clamp inlet.");
+            feed.Low[2]=.015;
+            rows=scan();
+            Require(rows.Single(r=>r.Check=="Connection").Status=="Review" &&
+                !rows.Single(r=>r.Check=="Trace").Members.Contains(feed),
+                "A displaced internal feed must not prove an actuator connection.");
+            feed.Low[2]=.005;
+            locations["actuator"].Placement.Offset=new V(.01,0,1);
+            Require(scan().Single(r=>r.Check=="Connection").Status=="Error",
+                "An offset clamp must still flag misalignment.");
+        }
+
         public static void Run()
         {
+            ClampEndpoints();
             // Identical local IDs on independent, rotated occurrences.
             var origin = new V(3,2,10);
             var a = new Pose { X=new V(0,1,0), Y=new V(0,0,1), Z=new V(1,0,0), Offset=origin };

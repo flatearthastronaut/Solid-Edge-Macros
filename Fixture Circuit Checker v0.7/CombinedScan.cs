@@ -22,6 +22,7 @@ namespace FixtureChecker
         public List<PartChoice> VisibleChoices;
         public readonly SortedSet<string> Circuits = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         public readonly HashSet<string> Uncolored = new HashSet<string>();
+        public readonly HashSet<string> ClampPorts = new HashSet<string>();
 
         // The cache lives for one run. Identical native solids share local
         // measurements only. Every occurrence keeps a separate world pose,
@@ -154,9 +155,14 @@ namespace FixtureChecker
                         hardware = source.ReadHardware(cancel,update,new HashSet<string>(selections));
                     if (!String.IsNullOrWhiteSpace(location.Part)) cache.Add(key,local);
                 }
-                var colors = local.Faces.Where(f => f.Kind==Surface.Cylinder && f.Circuit!="").Select(f=>f.Circuit).Distinct().ToArray();
+                // A purchased clamp contains moving parts and decorative
+                // finishes. Its interfaces belong in the assembly trace, but
+                // its internal machining never enters either clearance cache.
+                bool clamp = location.Family=="Clamp";
+                var colors = clamp ? new string[0] : local.Faces.Where(f => f.Kind==Surface.Cylinder && f.Circuit!="").Select(f=>f.Circuit).Distinct().ToArray();
                 if (allVisible) byName[selection].Colors=colors.Take(1).ToArray();
-                if (colors.Length==0) snapshot.Uncolored.Add(selection);
+                if (clamp) snapshot.ClampPorts.Add(selection);
+                else if (colors.Length==0) snapshot.Uncolored.Add(selection);
                 snapshot.Circuits.UnionWith(colors);
                 bodies.Add(selection,local.Faces);
                 snapshot.FaceCount += local.Faces.Count;
@@ -187,7 +193,7 @@ namespace FixtureChecker
                 .ThenBy(x => x.Circuit).ThenBy(x => x.Check).ToList();
             // Do not measure until color validation or explicit confirmation.
             cache.Clear();
-            foreach (var pair in bodies.Where(b=>!snapshot.Uncolored.Contains(b.Key)))
+            foreach (var pair in bodies.Where(b=>!snapshot.Uncolored.Contains(b.Key) && !snapshot.ClampPorts.Contains(b.Key)))
             {
                 var where = snapshot.Locations[pair.Key];
                 var key = Tuple.Create(where.Part,where.Generation);

@@ -337,7 +337,7 @@ namespace FixtureChecker
             Press(dialog, "SelectCircuits");
             Require(grid.Rows.Cast<DataGridViewRow>().All(row => {
                 var p = (PartChoice)row.Tag;
-                return Convert.ToBoolean(row.Cells[0].Value) == (p.Available && p.Visible && p.Colors.Length > 0);
+                return Convert.ToBoolean(row.Cells[0].Value) == (p.Available && p.Visible && (p.ClampPorts || p.Colors.Length>0));
             }), "Select circuit parts did not restore exactly the detected subset.");
             Press(dialog, "ClearParts");
             Require(!Find<Button>(dialog,"ConfirmParts").Enabled &&
@@ -437,13 +437,14 @@ namespace FixtureChecker
                 var choices = new System.Collections.Generic.List<PartChoice> {
                     new PartChoice { Name="plate-A.par:1", Available=true, Colors=new[] {"Green"} },
                     new PartChoice { Name="plate-A.par:2", Available=true, Colors=new[] {"Hydraulic Amber"} },
+                    new PartChoice { Name="actuator.par:1", Available=true, ClampPorts=true },
                     new PartChoice { Name="block-B.par:1", Available=true },
                     new PartChoice { Name="inactive.par:1", Available=true, Visible=true, NeedsActivation=true },
                     new PartChoice { Name="hidden.par:1", Available=true, Visible=false, Colors=new[] {"Blue"} },
                     new PartChoice { Name="missing.par:1", Available=false, Colors=new[] {"Red"} }
                 };
-                var detected = new[] {"plate-A.par:1","plate-A.par:2"};
-                var visible = new[] {"plate-A.par:1","plate-A.par:2","block-B.par:1","inactive.par:1"};
+                var detected = new[] {"plate-A.par:1","plate-A.par:2","actuator.par:1"};
+                var visible = new[] {"plate-A.par:1","plate-A.par:2","actuator.par:1","block-B.par:1","inactive.par:1"};
                 picker.LoadChoices(choices);
                 Require(!picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(detected),
                     "Loading choices must select the visible circuit parts, including custom colors.");
@@ -455,6 +456,9 @@ namespace FixtureChecker
                     Require(grid.RowCount==1 && ((PartChoice)grid.Rows[0].Tag).Name==detected[1] &&
                         Convert.ToString(grid.Rows[0].Cells["Colors"].Value).Contains(search.Text),
                         "Custom circuit color is missing from the picker or search.");
+                    search.Text="Clamp ports only";
+                    Require(grid.RowCount==1 && ((PartChoice)grid.Rows[0].Tag).Name==detected[2] &&
+                        Convert.ToBoolean(grid.Rows[0].Cells[0].Value),"A preselected clamp must identify its limited scope.");
                     search.Clear();
                     CheckSelectAll(dialog,"plate-A.par:1",false);
                     Press(dialog,"SelectAllVisibleParts");

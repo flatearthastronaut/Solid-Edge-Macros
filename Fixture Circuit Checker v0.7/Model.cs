@@ -115,6 +115,14 @@ namespace FixtureChecker
             return IsSaePlug(family) || (family != null && family.StartsWith("Koenig ",StringComparison.Ordinal));
         }
 
+        // Use the same file-first identification for the parts picker,
+        // circuits-only mode and hardware inventory, even on renamed instances.
+        public static string FamilyOf(string part, string occurrence)
+        {
+            string family = Identify(System.IO.Path.GetFileName(part) ?? "");
+            return family != "" ? family : Identify(occurrence ?? "");
+        }
+
         // These are library families with specific datum conventions. Do not
         // infer an O-ring size or plug type from an arbitrary occurrence suffix.
         public static string Identify(string name)
@@ -200,7 +208,7 @@ namespace FixtureChecker
     internal sealed class IntegrityFinding
     {
         public string Status, Circuit, Check, Detail;
-        public bool DeadEnd, MissingMate;
+        public bool DeadEnd, MissingMate, ClampSealReview;
         public Surface First, Against;
         public Surface[] Members;
         public V Focus;

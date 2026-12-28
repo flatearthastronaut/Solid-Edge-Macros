@@ -21,7 +21,7 @@ namespace FixtureChecker
         // design check, which can report a geometric stop as a Connection.
         public static int TabFor(IntegrityFinding row)
         {
-            if (row.MissingMate || IsPlug(row) || InvalidPlug(row)) return 1;
+            if (row.MissingMate || row.ClampSealReview || IsPlug(row) || InvalidPlug(row)) return 1;
             switch (row.Check)
             {
                 case "O-ring": case "Transfer": case "Block-off":
@@ -53,6 +53,7 @@ namespace FixtureChecker
         static string Kind(IntegrityFinding row)
         {
             if (row.MissingMate) return "mate";
+            if (row.ClampSealReview) return "clampSeal";
             if (InvalidPlug(row)) return "invalidPlug";
             if (IsPlug(row))
             {
@@ -198,6 +199,11 @@ namespace FixtureChecker
                     Set("connection",Count(n,"opening has","openings have")+" multiple possible mates",
                         "Confirm which ports should connect.",
                         "Compare the overlapping openings on both parts and check the intended port centers.");
+                    break;
+                case "clampSeal":
+                    Set("transfer",Count(n,"clamp seal needs","clamp seals need")+" verification",
+                        "The clamp inlet lines up with the passage.",
+                        "Check the seal at the clamp inlet against the supplier drawing. The checker cannot verify the internal clamp seal.");
                     break;
                 case "connection":
                     Set("connection",Count(n,"joint needs","joints need")+" verification",

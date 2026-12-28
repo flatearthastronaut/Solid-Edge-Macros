@@ -15,7 +15,7 @@ namespace FixtureChecker
     {
         public string Name, Reason = "";
         public string[] Colors = new string[0];
-        public bool Available, NeedsActivation, Standalone;
+        public bool Available, NeedsActivation, Standalone, ClampPorts;
         public bool Visible = true;
         public override string ToString() { return Name; }
     }
@@ -63,10 +63,11 @@ namespace FixtureChecker
                                 continue;
                             }
                             bool inactive = !o.Activate;
+                            bool clamp = Hardware.FamilyOf(path,name)=="Clamp";
                             if (!visible || inactive)
                             {
                                 result.Add(new PartChoice { Name=name, Available=true, Visible=visible,
-                                    NeedsActivation=inactive, Reason=!visible ? "Hidden in Solid Edge" : "Activates on check" });
+                                    ClampPorts=clamp, NeedsActivation=inactive, Reason=!visible ? "Hidden in Solid Edge" : "Activates on check" });
                                 continue;
                             }
                             PartChoice sample;
@@ -77,7 +78,8 @@ namespace FixtureChecker
                                 if (sample.Available) cache.Add(path, sample);
                             }
                             result.Add(new PartChoice {
-                                Name = name, Available = sample.Available, Colors = sample.Colors,
+                                Name = name, Available = sample.Available, ClampPorts = clamp && sample.Available,
+                                Colors = clamp ? new string[0] : sample.Colors,
                                 Visible = true, Reason = sample.Reason
                             });
                         }
@@ -95,8 +97,8 @@ namespace FixtureChecker
                 if (!Object.ReferenceEquals(doc, Keep(scope, (object)application.ActiveDocument)))
                     throw new InvalidOperationException("The active document changed. Reload the active file.");
             }
-            // Put detected candidates first. A filename is never evidence of
-            // a passage. Unpainted solids remain available for manual selection.
+            // The clamp family nominates a possible endpoint only. Its inlet
+            // geometry and mating position must still agree during the scan.
             result.Sort(delegate(PartChoice a, PartChoice b) {
                 int availability = b.Available.CompareTo(a.Available);
                 if (availability != 0) return availability;

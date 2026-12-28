@@ -14,6 +14,8 @@ namespace FixtureChecker
             public List<Surface> Faces = new List<Surface>();
             public List<Mouth> Ends = new List<Mouth>();
             public bool Painted, Cap;
+            public bool ClampPort;
+            public Surface Feed;
         }
 
         sealed class Mouth
@@ -60,6 +62,31 @@ namespace FixtureChecker
                 return true;
             }
             return false;
+        }
+
+        // A purchased clamp is a consumer. Keep each inlet independent and
+        // reachable only from the fixture side. Walking the imported solid's
+        // edges would connect rod finishes to mounting holes and tapped holes
+        // in the next part. A seat without its feed still needs joint review.
+        IEnumerable<Path> ClampInlets(Func<bool> cancel)
+        {
+            var clamp = new Hardware { Pose=placement, Bores=adjacent.Keys.Where(s=>s.Kind==Surface.Cylinder).ToList() };
+            foreach (var seat in clamp.Bores.Where(s=>s.Diameter(.438)))
+            {
+                if (cancel!=null && cancel()) throw new OperationCanceledException();
+                foreach (var deck in adjacent[seat].Where(Boundary))
+                {
+                    V local, axis;
+                    if (!EndPlane(deck,seat,out local,out axis)) continue;
+                    V point=placement.World(local), inward=placement.Rotate(axis);
+                    var feed=ClampFeed(clamp,point,inward);
+                    var path=new Path { Body=this, ClampPort=true, Feed=feed };
+                    path.Faces.Add(seat);
+                    if (feed!=null) path.Faces.Add(feed);
+                    path.Ends.Add(new Mouth { Path=path, Face=seat, Local=local, Point=point, Inward=inward, Flat=true });
+                    yield return path;
+                }
+            }
         }
 
         List<Path> Paths(Func<bool> cancel)
@@ -161,6 +188,15 @@ namespace FixtureChecker
             string status = cap ? "Review" : "Matched";
             string reason = other == null ? "Possible flat backing. Verify a blocked end is intended." :
                 cap ? "Blind seal pocket. Verify the intended stop." : "Opposing openings aligned.";
+            if (!cap && other.Path.ClampPort)
+            {
+                if (other.Path.Feed==null)
+                {
+                    status="Review";
+                    reason="Clamp opening aligned. Verify the missing or ambiguous internal feed.";
+                }
+                else reason="Clamp inlet and feed aligned.";
+            }
             // Aligned mouths prove a geometric continuation, independent
             // of the seal design. Report actual stops on the circuit tab
             // during early design without asking for rings or seal recesses.
@@ -181,14 +217,22 @@ namespace FixtureChecker
             else if (seat != null && seat.Ring == null)
             {
                 status = "Review";
-                reason += " No recognized seal recess. Verify how this joint seals.";
+                reason += other!=null && other.Path.ClampPort ? " Verify the clamp seal separately." :
+                    " No recognized seal recess. Verify how this joint seals.";
                 seat = null;
             }
             var row = Add(status,cap ? "Block-off" : "Connection",m.Face,reason + "  /  " + target);
+            row.ClampSealReview = !cap && other.Path.ClampPort && other.Path.Feed!=null && seat==null;
             row.Focus = m.Local;
             row.Against = face;
             if (seat != null && assembly != null)
             {
+                // The inventory and the selected solid are separate reads.
+                // Match this exact occurrence and face so the reverse check
+                // does not also report the same connected pocket as unfed.
+                foreach (var part in assembly.Parts.Where(h => h.Family=="Transfer" && h.Name==seat.Face.Selection))
+                    foreach (var gland in part.Bores.Where(b => b.Id==seat.Face.Id && Gland(b)))
+                        inspectedGlands.Add(Tuple.Create(part,gland));
                 var ring = Seal(m.Face,seat.Point,seat.Inward,seat.Ring,target);
                 ring.Against = face;
                 ring.Focus = m.Local;

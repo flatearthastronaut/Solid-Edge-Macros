@@ -5,7 +5,7 @@ Check hydraulic and air passages while designing the fixture. Once the hardware 
 ## Start here
 
 1. Open the assembly and finish any in-place edit. Run **Compiled Executables\Fixture Circuit Checker v0.7.exe**.
-2. Open the parts list. **Select circuit parts** picks visible occurrences with a detected circuit color. **All Visible Parts** includes inactive parts and uncolored mates. Both buttons apply to the whole list even when search hides rows. Check individual rows for a manual selection. Click **OK**.
+2. Open the parts list. **Select circuit parts** picks visible occurrences with a detected circuit color and supported clamp ports. **All Visible Parts** includes inactive parts and uncolored mates. Both buttons apply to the whole list even when search hides rows. Check individual rows for a manual selection. Click **OK**.
 3. Leave **Include seals and plugs** off for the default circuit check. Click **Run checks**. In **Basic View**, open **Circuit Clearance & Connections** to review gaps, paths and joints.
 4. Click an issue heading to expand it. Click a location underneath to zoom to the affected features in Solid Edge. Switch to **Detailed View** to see the same finding in the table. Switching views or tabs reuses the completed scan.
 5. When the hardware is ready, open **Sealing & Plugging** and click **Run full check**. This starts a new assembly scan. You can also select **Include seals and plugs** before **Run checks**. Changing the checkbox alone only changes the next run.
@@ -22,6 +22,8 @@ The checker makes no geometry edits and never requests a save. Solid Edge can ma
 | Full assembly check | Repeats the circuit checks and accounts for installed closures and connections when evaluating dead ends. | Checks modeled plugs, rings, fittings, exposed face seals and related hardware. |
 
 In a circuit-only run, an open port, including an SAE port, can be a future supply or delivery point. A recognized Koenig (CV) seat with a native counterdrill counts as access for a plug, even before installation. It cannot supply a circuit. A path with two possible connections may become a dead end once the full check identifies installed plugs.
+
+**Clamp ports only** marks purchased 14-6209-01 clamps in an assembly. A fixture passage must line up with the .438 in opening and the checker looks for a single coaxial .125 in feed starting .005 in behind the face. The trace ends at that inlet. Check the clamp seal separately. Supplier finishes, mounting holes and internal machining on these clamps do not start circuits or generate local clearance checks. In the fixture itself, a real passage still needs clearance to a nearby screw hole.
 
 ## Review results
 
@@ -100,6 +102,8 @@ A broken file link can leave a name and placement in the assembly. Confirm file 
 - Compare with the fixture schematic. Check unrecognized openings, external components, nonstandard seats, interrupted faces, banjo screws, and downstream seals manually. The software does not certify seal compression, leak tightness, pressure capability or valve operation.
 
 ## Build and test
+
+Run `Test.cmd -Network17729` with assembly 17729 active and its plate, two spacers, Y locator and three clamps visible. Both modes check the six feeds through to the clamp inlets and reject screw-hole traces and purchased clamp gaps. The test permits the two uncolored Hole_65 drills in the plate for that scan only.
 
 Run `Test.cmd -PlugAssembly -PlugWindow` with the original Circuit Checker Test Assembly.asm active. The test checks default selection and **All Visible Parts**, then exercises both stages, view switching, filters, zoom, highlight colors and camera restoration. Both stages detect 14 dead ends. The full check matches 16 plug placements and three rings, with 11 fully plugged paths, three blind face-seal paths and three missing mates. The original 2_HP5ON-S_1.par reports an invalid solid in Solid Edge. All 20 occurrences participate in the assembly check. The 19 valid solids are available for passage scanning. The local CAD specimen stays out of the release and repository.
 

@@ -209,6 +209,8 @@ namespace FixtureChecker
             else if(guideOpen) Notice("info","Quick guide","Click Back to return to your results. Filter by part or circuit to narrow both checks.");
             else if (snapshot.AllowedUncoloredDrills.HasValue && snapshot.Circuits.Count==0)
                 Notice("review","No colored passages to check","No circuit traces or passage clearances were calculated. Color the passage walls and run again.");
+            else if (PartFilter!=null && snapshot.ClampPorts.Contains(PartFilter))
+                Notice("info","Clamp ports only","Traces stop at the clamp inlets. Check internal seals separately. Clamp internals and mounting holes are excluded from local gap checks.");
             else if (PartFilter!=null && snapshot.Uncolored.Contains(PartFilter))
                 Notice("info","No colored bores in this part","Included in the assembly check. Local clearances require a colored passage.");
             else if(PendingHardware)
@@ -233,8 +235,8 @@ namespace FixtureChecker
                         snapshot.HardwareChecked ? plugs+" plugs matched" : "Seals and plugs not checked",
                         cache!=null ? contacts+" contacts" : "Run checks to update clearances"),
                     snapshot.AllowedUncoloredDrills.HasValue ? "Uncolored holes allowed for this run. Check any untraced branches and unmeasured passages manually." :
-                    snapshot.Uncolored.Count>0 ? String.Format("{0} parts scanned. {1} with colored passages checked for clearances. {2} uncolored parts included for connections or hardware.",
-                        snapshot.Locations.Count,snapshot.Locations.Count-snapshot.Uncolored.Count,snapshot.Uncolored.Count) :
+                    snapshot.Uncolored.Count+snapshot.ClampPorts.Count>0 ? String.Format("{0} parts scanned. {1} checked for clearances. {2} included for connections or hardware only.",
+                        snapshot.Locations.Count,snapshot.Locations.Count-snapshot.Uncolored.Count-snapshot.ClampPorts.Count,snapshot.Uncolored.Count+snapshot.ClampPorts.Count) :
                     snapshot.Assembly?"Select a total to open its results. Contact can indicate an intentional connection. Check each one against the design.":
                     "Part only. Open the fixture assembly to check plugs, transfers and seals.");
         }

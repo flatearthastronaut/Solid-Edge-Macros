@@ -62,8 +62,7 @@ namespace FixtureChecker
                         continue;
                     }
                     string file = System.IO.Path.GetFileName(o.OccurrenceFileName) ?? "";
-                    string family = Hardware.Identify(file);
-                    if (family == "") family = Hardware.Identify(name);
+                    string family = Hardware.FamilyOf(file,name);
                     bool unselected = selectedParts == null || !selectedParts.Contains(name);
                     if (family == "" && !unselected) continue;
                     var h = new Hardware { Name = name, FileName = file, Family = family };

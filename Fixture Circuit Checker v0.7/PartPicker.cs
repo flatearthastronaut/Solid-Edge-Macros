@@ -49,7 +49,7 @@ namespace FixtureChecker
             SetSelection(new HashSet<string>(Names),false);
         }
 
-        static bool Detected(PartChoice p) { return p.Colors!=null && p.Colors.Length>0; }
+        static bool Detected(PartChoice p) { return p.ClampPorts || (p.Colors!=null && p.Colors.Length>0); }
 
         public void LoadChoices(List<PartChoice> items)
         {
@@ -219,7 +219,7 @@ namespace FixtureChecker
                     Environment.NewLine+"Color each circuit drill. Counterbores, countersinks and spotfaces can stay uncolored.",
                     AutoSize=true,ForeColor=Muted,Margin=new Padding(3,4,3,8)},0,1);
                 var select=ActionButton("SelectCircuits","Select circuit parts","integrity",
-                    "Select visible parts with detected circuit colors. Use All Visible Parts to include uncolored candidates and inactive parts with unknown colors.");
+                    "Select visible parts with detected circuit colors and supported clamp ports. Use All Visible Parts to include uncolored candidates and inactive parts with unknown colors.");
                 select.Enabled=ordered.Any(p => p.Available && p.Visible && Detected(p));
                 all=ActionButton("SelectAllVisibleParts","All Visible Parts","assembly",
                     "Check eligible parts visible in Solid Edge, including uncolored parts and rows outside this search. Only visible connection hardware counts in this mode.");
@@ -343,7 +343,7 @@ namespace FixtureChecker
                     var rows=new List<DataGridViewRow>();
                     foreach (var p in ordered)
                     {
-                        string colors=Detected(p) ? String.Join(", ",p.Colors) : !p.Available ? "Not checked" :
+                        string colors=p.ClampPorts ? "Clamp ports only" : Detected(p) ? String.Join(", ",p.Colors) : !p.Available ? "Not checked" :
                             p.NeedsActivation ? "Check on activation" : "No colors detected";
                         string state=!p.Available ? (String.IsNullOrWhiteSpace(p.Reason) ? "Unavailable" : p.Reason) :
                             !p.Visible ? (p.NeedsActivation ? "Hidden, will activate" : "Hidden, manual") :
@@ -357,7 +357,9 @@ namespace FixtureChecker
                         row.Tag=p;
                         row.Cells[0].ReadOnly=!p.Available;
                         row.Cells[1].ToolTipText=p.Name+Environment.NewLine+hint;
-                        row.Cells[2].ToolTipText=colors;
+                        row.Cells[2].ToolTipText=p.ClampPorts ?
+                            "Trace to the clamp inlets. Skip the clamp's finishes, mounting holes and internal clearances." : colors;
+                        if (p.ClampPorts) row.Cells[2].Style.Padding=new Padding(24,0,0,0);
                         row.Cells[3].ToolTipText=hint;
                         if (!p.Available)
                         {
@@ -401,6 +403,11 @@ namespace FixtureChecker
                     e.Paint(e.ClipBounds,e.PaintParts & ~DataGridViewPaintParts.ContentForeground);
                     var size=CheckBoxRenderer.GetGlyphSize(g,CheckBoxState.UncheckedDisabled);
                     CheckBoxRenderer.DrawCheckBox(g,new Point(box.X+(box.Width-size.Width)/2,mid-size.Height/2),CheckBoxState.UncheckedDisabled);
+                }
+                else if (e.ColumnIndex==2 && part.ClampPorts)
+                {
+                    e.Paint(e.ClipBounds,e.PaintParts);
+                    g.DrawImageUnscaled(owner.Glyph("integrity",Teal),box.X+3,mid-9);
                 }
                 else if (e.ColumnIndex==2 && Detected(part))
                 {

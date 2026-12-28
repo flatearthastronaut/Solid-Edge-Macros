@@ -126,13 +126,22 @@ namespace FixtureChecker
             var end = point + axis * height;
             var clamps = assembly.Parts.Where(h => h.Family == "Clamp" && h.Valid &&
                 h.Bores.Any(b => b.Diameter(.438) && Aligned(h,b,end,axis) && Touches(h,b,end,axis)) &&
-                h.Bores.Any(b => b.Diameter(.125) && Aligned(h,b,end,axis) &&
-                    Touches(h,b,end+axis*.005,axis))).ToList();
+                ClampFeed(h,end,axis)!=null).ToList();
             var line = Add(clamps.Count == 1 ? "Matched" : "Review", "Transfer", f,
                 part.Name + (clamps.Count == 1 ? " to " + clamps[0].Name + ". Feed aligned. Internal clamp seals unchecked." :
                 " has no unique aligned clamp port. Verify the upper joint."));
             line.Mate = part;
             line.MateFace = feed.Id;
+        }
+
+        // The library clamp has a .438 opening with its .125 feed starting
+        // .005 behind the mating face. The supplier solid models these as
+        // separate shells. Require one coaxial feed at the correct station.
+        static Surface ClampFeed(Hardware h, V point, V axis)
+        {
+            var feeds = h.Bores.Where(b => b.Diameter(.125) && Aligned(h,b,point,axis) &&
+                Touches(h,b,point+axis*.005,axis)).Take(2).ToList();
+            return feeds.Count==1 ? feeds[0] : null;
         }
 
         static bool Touches(Hardware h, Surface b, V plane, V axis)
