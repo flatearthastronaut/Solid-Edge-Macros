@@ -50,25 +50,7 @@ namespace FixtureChecker
                 if (cancel()) throw new OperationCanceledException();
                 try
                 {
-                    using (var source=new SolidEdgeSource(name,session,true))
-                    {
-                        var where=source.Location(name);
-                        if (first.Window!=where.Window || first.Document!=where.Document)
-                            throw new InvalidOperationException("The assembly changed while checking external lines.");
-                        var key=Tuple.Create(where.Part,where.Generation);
-                        LocalPart part;
-                        if (!cache.TryGetValue(key,out part))
-                        {
-                            part=new LocalPart { Faces=source.Read(cancel,p=>{
-                                p.Part="Checking fittings  /  "+name;
-                                if (progress!=null) progress(p);
-                            }) };
-                            cache.Add(key,part);
-                        }
-                        where.Verify(source.Location(name));
-                        PreviewLocations.Add(name,where);
-                        data.Extra.Add(name,part.Faces.Select(f=>f.ForOccurrence(name)).ToList());
-                    }
+                    data.Extra.Add(name,ReadSupplement(first,name,"Checking fittings",true,cache,session,cancel,progress));
                 }
                 catch (UnsupportedSolidException) { data.Warnings.Add(name+"  Fitting geometry unavailable."); }
             }

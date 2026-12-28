@@ -10,7 +10,8 @@ namespace FixtureChecker
             Dictionary<string,ScanLocation> locations, Inventory hardware, Func<bool> cancel, Action<ScanProgress> progress,
             Func<Surface,V,V,bool> hasFace = null, bool requireColors = false,
             Func<CircuitColorException,bool> allowUncolored = null, bool includeHardware = true,
-            List<PortRecess> recesses = null, ExternalInventory external = null)
+            List<PortRecess> recesses = null, ExternalInventory external = null,
+            Func<string,Tuple<ScanLocation,List<Surface>>> readMate = null)
         {
             var bodies = new List<TraceEngine>();
             var used = new HashSet<Hardware>();
@@ -73,6 +74,10 @@ namespace FixtureChecker
                         if (seen.Add(end.Peer.Path)) network.Add(end.Peer.Path);
                 networks.Add(network);
             }
+            // Inspect only reachable, unclaimed ends. A mating component that
+            // was not selected can prove an interface, never bridge two paths.
+            if (includeHardware && hardware!=null && readMate!=null)
+                PairSealMates(networks.SelectMany(n=>n),hardware,accessories,readMate,cancel);
             if (requireColors) RequireColors(paths,networks,locations,cancel,allowUncolored);
             // Continuing without a colored seed cannot establish a route.
             // Keep this lack of coverage explicit even with no other findings.
@@ -187,9 +192,12 @@ namespace FixtureChecker
                     ExternalJoint(m,handled,includeHardware);
                     continue;
                 }
-                if (m.Peer != null || m.Backing != null)
+                if (m.Peer != null || m.Backing != null || m.SealMate != null)
                 {
-                    if (m.OpenJoin) ++crossings;
+                    if (m.SealMate!=null && m.SealMate.Path.Cap) ++stops;
+                    else if (m.UnverifiedFeed) ++unknown;
+                    else if (m.SealMate!=null) ++terminals;
+                    else if (m.OpenJoin) ++crossings;
                     else ++stops;
                     body.Joint(m,handled,includeHardware,alternateInlet);
                     continue;

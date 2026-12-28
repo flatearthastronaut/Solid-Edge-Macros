@@ -64,24 +64,14 @@ namespace FixtureChecker
 
         public void LoadChoices(List<PartChoice> items)
         {
-            LoadChoices(items,false);
-        }
-
-        public void LoadVisible(List<PartChoice> items)
-        {
-            // Publish the new occurrence snapshot and visible selection in one
-            // step. A temporary default selection would discard scan results.
-            LoadChoices(items,true);
-        }
-
-        void LoadChoices(List<PartChoice> items,bool allVisible)
-        {
             choices=(items ?? new List<PartChoice>()).Where(p => p!=null && !String.IsNullOrWhiteSpace(p.Name))
                 .GroupBy(p => p.Name,Names).Select(group => group.First()).ToArray();
-            var available=choices.Where(p => p.Available && p.Visible).ToArray();
-            var defaults=new HashSet<string>(available.Where(p=>allVisible || Detected(p)).Select(p => p.Name),Names);
-            if (defaults.Count==0 && available.Length>0) defaults.Add(available[0].Name);
-            SetSelection(defaults,false,allVisible);
+            // A plain mating part can carry the only seal recess. Start every
+            // assembly in the visibility-aware scan mode, even if it has just
+            // one eligible occurrence. Standalone files keep their own name.
+            bool assembly=choices.Length>0 && !(choices.Length==1 && choices[0].Standalone);
+            var visible=choices.Where(p=>p.Available && p.Visible).Select(p=>p.Name);
+            SetSelection(new HashSet<string>(visible,Names),false,assembly);
         }
 
         public void SelectNames(params string[] names)
@@ -95,7 +85,8 @@ namespace FixtureChecker
             // components cannot be selected even by a programmatic request.
             var picked=choices.Where(p => p.Available && wanted.Contains(p.Name)).ToArray();
             var next=picked.Select(p => p.Name).ToArray();
-            bool changed=AllVisibleSelected!=allVisible || (notify && !next.SequenceEqual(selected,Names));
+            // Publishing a refreshed scan snapshot must not clear its results.
+            bool changed=notify && (AllVisibleSelected!=allVisible || !next.SequenceEqual(selected,Names));
             AllVisibleSelected=allVisible;
             selected=next;
             dots=picked.Where(Detected).SelectMany(p => p.Colors).Distinct(Names).Take(5).ToArray();

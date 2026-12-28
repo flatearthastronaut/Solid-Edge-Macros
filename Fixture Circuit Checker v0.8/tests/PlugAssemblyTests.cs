@@ -146,7 +146,7 @@ namespace FixtureChecker
                     choices.Any(p=>p.Name==ImportedPlug && !p.Available && p.Reason.Contains("Invalid solid")),
                     "Expected 19 eligible solids and the imported #2 with invalid body.");
                 var defaults=visible.Where(p=>p.Colors.Length>0).Select(p=>p.Name).ToArray();
-                Require(SameNames(defaults,new[] {Plate}),"Only the test plate should be selected by default.");
+                Require(SameNames(defaults,new[] {Plate}),"Only the test plate should have detected circuit colors.");
                 foreach (bool allVisible in new[] {false,true})
                 {
                     CheckDocument(app);

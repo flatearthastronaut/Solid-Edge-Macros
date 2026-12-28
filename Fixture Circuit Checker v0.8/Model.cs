@@ -92,10 +92,23 @@ namespace FixtureChecker
         public string Name, FileName, Family, Problem;
         public bool InvalidPlugBody;
         public Pose Pose;
-        public V? Center, Span;
+        public V? Center, LocalRingSpan;
         public List<Surface> Bores = new List<Surface>();
         public bool Valid { get { return String.IsNullOrEmpty(Problem) && Pose != null; } }
         public bool Ring { get { return IsRing(Family); } }
+        // The two older files have no material suffix. Their face-seal
+        // identity needs independent size evidence. Keep the .500 model's
+        // normal air-plunger classification for all other checks.
+        public string LegacyFaceFamily
+        {
+            get
+            {
+                if (String.Equals(FileName,"O-RING .500 OD.par",StringComparison.OrdinalIgnoreCase)) return "P4300 500";
+                if (String.Equals(FileName,"O-RING 438 OD.par",StringComparison.OrdinalIgnoreCase)) return "P4300 438";
+                return null;
+            }
+        }
+
         public static bool IsRing(string family)
         {
             return family!=null && (family.StartsWith("P4300") || family=="Other ring" ||

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 
 namespace FixtureChecker
 {
@@ -217,8 +218,33 @@ namespace FixtureChecker
                 SolidEdgeSource.ReadPortRecesses(choices,first,session,cancel,progress) : null;
             snapshot.ExternalChecked=includeExternal && snapshot.Assembly;
             var external=snapshot.ExternalChecked ? snapshot.ReadLines(first,bodies,cache,session,cancel,progress) : null;
-            var traceLocations=snapshot.ExternalChecked ? snapshot.PreviewLocations : snapshot.Locations;
-            snapshot.Integrity = TraceEngine.CheckAssembly(bodies,traceLocations,hardware,cancel,progress,
+            Func<string,Tuple<ScanLocation,List<Surface>>> readMate=null;
+            if (!allVisible && snapshot.HardwareChecked)
+            {
+                // Supplemental faces need their own preview poses. They must
+                // never enter the selected list, paint checks or gap scan.
+                if (snapshot.PreviewLocations==snapshot.Locations)
+                    snapshot.PreviewLocations=new Dictionary<string,ScanLocation>(snapshot.Locations);
+                readMate=name=>{
+                    List<Surface> faces;
+                    if (external!=null && external.Extra.TryGetValue(name,out faces))
+                        return Tuple.Create(snapshot.PreviewLocations[name],faces);
+                    if (hardware.SupportLocations.ContainsKey(name))
+                    {
+                        faces=hardware.SupportParts.FirstOrDefault(p=>p.Count>0 && p[0].Selection==name);
+                        return faces==null ? null : Tuple.Create(hardware.SupportLocations[name],faces);
+                    }
+                    try
+                    {
+                        faces=snapshot.ReadSupplement(first,name,"Checking face seals",false,cache,session,cancel,progress);
+                        return Tuple.Create(snapshot.PreviewLocations[name],faces);
+                    }
+                    catch (UnsupportedSolidException ex) { hardware.Warnings.Add(ex.Message+" Face seal not checked."); }
+                    catch (COMException ex) { hardware.Warnings.Add(name+"  Cannot read mating port ("+ex.ErrorCode.ToString("X8")+")."); }
+                    return null;
+                };
+            }
+            snapshot.Integrity = TraceEngine.CheckAssembly(bodies,snapshot.PreviewLocations,hardware,cancel,progress,
                 (face,p,d) => {
                     if (cancel()) throw new OperationCanceledException();
                     using (var source = new SolidEdgeSource(face.Selection,session,allVisible))
@@ -235,7 +261,7 @@ namespace FixtureChecker
                     if (!allowUncolored(error)) return false;
                     snapshot.AllowedUncoloredDrills=error.Missing.Length;
                     return true;
-                },snapshot.HardwareChecked,recesses,external)
+                },snapshot.HardwareChecked,recesses,external,readMate)
                 .OrderBy(x => x.Status == "Error" ? 0 : x.Status == "Review" ? 1 : 2)
                 .ThenBy(x => x.Circuit).ThenBy(x => x.Check).ToList();
             // A side port can be the only place a conflicting style appears.
@@ -287,6 +313,33 @@ namespace FixtureChecker
                     kv.Value.Verify(source.Location(kv.Key));
                 }
             return snapshot;
+        }
+
+        // Reuse only detached local geometry. Even when two occurrences use
+        // the same solid their assembly transforms and highlight IDs differ.
+        List<Surface> ReadSupplement(ScanLocation first,string name,string label,bool visibleOnly,
+            Dictionary<Tuple<string,int>,LocalPart> cache,ActivationScope session,Func<bool> cancel,Action<ScanProgress> progress)
+        {
+            using (var source=new SolidEdgeSource(name,session,visibleOnly))
+            {
+                var where=source.Location(name);
+                if (first.Window!=where.Window || first.Document!=where.Document || where.Placement==null)
+                    throw new InvalidOperationException("The assembly changed. Run checks again.");
+                var key=Tuple.Create(where.Part,where.Generation);
+                LocalPart part;
+                if (String.IsNullOrWhiteSpace(where.Part) || !cache.TryGetValue(key,out part))
+                {
+                    part=new LocalPart { Faces=source.Read(cancel,p=>{
+                        p.Part=label+"  /  "+name;
+                        if (progress!=null) progress(p);
+                    }) };
+                    if (!String.IsNullOrWhiteSpace(where.Part)) cache.Add(key,part);
+                }
+                source.VerifyCurrent();
+                where.Verify(source.Location(name));
+                PreviewLocations.Add(name,where);
+                return part.Faces.Select(f=>f.ForOccurrence(name)).ToList();
+            }
         }
 
         // One warning per model, including repeated instances. The hardware

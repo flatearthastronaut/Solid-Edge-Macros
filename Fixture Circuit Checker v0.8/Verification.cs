@@ -159,25 +159,16 @@ namespace FixtureChecker
             return Math.Abs((h.Pose.World(b.Mid)-plane).Dot(axis) - half) <= Position;
         }
 
-        // Older ring models omit the material suffix. Accept these two
-        // specific files at a face seal only when their actual extents agree.
-        // Keep the .500 model's existing air-plunger classification elsewhere.
+        // The ring is modeled around local Z. Rotation in the assembly can
+        // inflate an occurrence's range even when the seal axis stays fixed.
+        // Only use exact dimensions measured in the ring's own part here.
         static bool LegacyFaceRing(Hardware ring, string family)
         {
-            if (ring.FileName == null || !ring.Span.HasValue) return false;
-            double od;
-            if (family == "P4300 500" && ring.FileName.Equals("O-RING .500 OD.par",StringComparison.OrdinalIgnoreCase))
-                od = .500;
-            else if (family == "P4300 438" && ring.FileName.Equals("O-RING 438 OD.par",StringComparison.OrdinalIgnoreCase))
-                od = .4375;
-            else return false;
-            // Only axis-aligned ranges give the OD and thickness directly.
-            // A rotated bounding box cannot positively identify a ring.
-            V span = ring.Span.Value, axis = ring.Pose.Z;
-            return Math.Max(Math.Abs(axis.X),Math.Max(Math.Abs(axis.Y),Math.Abs(axis.Z))) >= Parallel &&
-                Math.Abs(span.X-(Math.Abs(axis.X)>=Parallel ? .052 : od)) <= Position &&
-                Math.Abs(span.Y-(Math.Abs(axis.Y)>=Parallel ? .052 : od)) <= Position &&
-                Math.Abs(span.Z-(Math.Abs(axis.Z)>=Parallel ? .052 : od)) <= Position;
+            if (!ring.LocalRingSpan.HasValue || ring.LegacyFaceFamily != family) return false;
+            double od = family == "P4300 500" ? .500 : .4375;
+            V span = ring.LocalRingSpan.Value;
+            return Math.Abs(span.X-od) <= Position && Math.Abs(span.Y-od) <= Position &&
+                Math.Abs(span.Z-.052) <= Position;
         }
 
         IntegrityFinding Seal(Surface f, V point, V axis, string family, string location)

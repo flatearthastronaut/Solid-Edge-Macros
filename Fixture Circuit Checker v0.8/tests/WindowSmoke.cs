@@ -492,8 +492,9 @@ namespace FixtureChecker
                 var detected = new[] {"plate-A.par:1","plate-A.par:2","actuator.par:1"};
                 var visible = new[] {"plate-A.par:1","plate-A.par:2","actuator.par:1","block-B.par:1","inactive.par:1"};
                 picker.LoadChoices(choices);
-                Require(!picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(detected),
-                    "Loading choices must select the visible circuit parts, including custom colors.");
+                Require(picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(visible) &&
+                    picker.Text.StartsWith("All Visible Parts"),
+                    "Assembly load must select every eligible visible occurrence, including uncolored and inactive parts.");
                 host.Show();
                 WithChecklist(host, dialog => {
                     var search = Find<TextBox>(dialog,"SearchParts");
@@ -557,19 +558,26 @@ namespace FixtureChecker
                     "Explicit selection of identical names did not clear bulk mode.");
                 selectVisible();
                 Require(changes==2 && picker.AllVisibleSelected, "Bulk mode change was not reported.");
+                picker.SelectNames(detected);
                 picker.LoadChoices(choices);
-                Require(!picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(detected),
-                    "Reload left the previous bulk selection active.");
+                Require(picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(visible) && changes==3,
+                    "Reload must replace the previous subset with All Visible Parts without reporting a manual edit.");
                 choices[0].Visible=false;
                 choices[4].Visible=true;
-                picker.LoadVisible(choices);
+                picker.LoadChoices(choices);
                 Require(picker.AllVisibleSelected && !picker.SelectedNames.Contains(choices[0].Name) &&
                     picker.SelectedNames.Contains(choices[4].Name), "A visibility change left a stale bulk selection.");
+                picker.LoadChoices(choices.Skip(3).Take(1).ToList());
+                Require(picker.AllVisibleSelected && picker.SelectedNames.Single()==choices[3].Name,
+                    "A one-part assembly still needs the visible occurrence refresh.");
+                picker.LoadChoices(new[] { new PartChoice { Name="plate.par", Available=true, Standalone=true } }.ToList());
+                Require(!picker.AllVisibleSelected && picker.SelectedNames.Single()=="plate.par" && picker.Text=="plate.par",
+                    "A standalone file must retain its filename and single-part mode.");
                 var nested=Enumerable.Range(1,3).Select(i=>new PartChoice {
                     Name=SolidEdgeSource.ChildName("Chuck.asm:"+i,"Body.par:1"),
                     Available=true, Visible=i!=3, NeedsActivation=true }).ToList();
-                picker.LoadVisible(nested);
-                Require(picker.SelectedNames.SequenceEqual(nested.Take(2).Select(p=>p.Name)),
+                picker.LoadChoices(nested);
+                Require(picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(nested.Take(2).Select(p=>p.Name)),
                     "All Visible Parts merged repeated subassemblies or included a hidden branch.");
                 WithChecklist(host,dialog=>{
                     var search=Find<TextBox>(dialog,"SearchParts");
@@ -619,7 +627,8 @@ namespace FixtureChecker
                     new PartChoice { Name="c", Available=true },
                     new PartChoice { Name="d", Available=false, Colors=new[] {"Green"} }
                 });
-                Require(picker.SelectedNames.SequenceEqual(new[] { "a", "b" }), "Incorrect automatic detection.");
+                Require(picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(new[] { "a", "b", "c" }),
+                    "Assembly default omitted an available visible part or included an unavailable one.");
                 CheckExternalOption(form);
                 picker.SelectNames("C","d","c");
                 Require(picker.SelectedNames.SequenceEqual(new[] { "c" }), "Manual selection included an unavailable part.");
@@ -748,11 +757,7 @@ namespace FixtureChecker
                 try
                 {
                     WaitForWork(form);
-                    WithChecklist(form,dialog=>{
-                        Press(dialog,"SelectAllVisibleParts");
-                        Press(dialog,"ConfirmParts");
-                    });
-                    Require(Find<PartPicker>(form,"Part").AllVisibleSelected,"Expected All Visible Parts.");
+                    Require(Find<PartPicker>(form,"Part").AllVisibleSelected,"Assembly must start in All Visible Parts.");
                     if (includeExternal) Find<CheckBox>(form,"IncludeExternal").Checked=true;
                     RunChecks(form,number+"-drills",null,true,verifyDrills);
                     var scan=form.TestSnapshot;
@@ -803,8 +808,9 @@ namespace FixtureChecker
                         var hardware=Find<CheckBox>(form,"IncludeHardware");
                         var label=Find<Label>(form,"ScanLabel");
                         var hardwareTab=Find<Button>(form,"HardwareTab");
-                        Require(!hardware.Checked && !Find<CheckBox>(form,"ViewToggle").Checked,
-                            "New window must start in Basic View with the hardware deferred.");
+                        Require(Find<PartPicker>(form,"Part").AllVisibleSelected &&
+                            !hardware.Checked && !Find<CheckBox>(form,"ViewToggle").Checked,
+                            "New assembly window must start in Basic View with All Visible Parts and hardware deferred.");
                         Capture(form,"start");
                         CheckHelp(form);
                         Require(RunChecks(form,"plug-colors")==null,"Unexpected color warning.");
@@ -818,8 +824,11 @@ namespace FixtureChecker
                         Console.WriteLine("Circuit stage: "+dead.Title);
                         Require(dead.Items.Length==14 && dead.Items.Cast<IntegrityFinding>().All(x=>x.DeadEnd),
                             "Circuit checks must retain dead-end detection.");
+                        // All Visible Parts can also show a component review
+                        // for the imported plug during the early scan.
+                        int collapsed=list.RowCount;
                         Click(list,list.Rows[0]);
-                        Require(list.RowCount==15 && list.Rows[2].Tag==dead.Items[1] && sets.Count==before &&
+                        Require(list.RowCount==collapsed+14 && list.Rows[2].Tag==dead.Items[1] && sets.Count==before &&
                             start.Matches(new Camera(view)),"Expansion must list all 14 locations without changing the view.");
                         Click(list,list.Rows[2]);
                         Require(sets.Count==before+1 && !start.Matches(new Camera(view)),"Missing guided trace.");
@@ -838,7 +847,7 @@ namespace FixtureChecker
                         Press(form,"RestoreView");
                         Require(sets.Count==before && start.Matches(new Camera(view)),"Guided inspection failed to restore.");
                         Click(list,list.Rows[0]);
-                        Require(list.RowCount==1 && list.Rows[0].Tag is Advice,"A second click should collapse the issue.");
+                        Require(list.RowCount==collapsed && list.Rows[0].Tag is Advice,"A second click should collapse the issue.");
                         Press(form,"HardwareTab");
                         hardware.Checked=true;
                         Require(hardwareTab.Text.Contains("Not checked") && label.Text.Contains("Run 1"),"Checkbox rewrote earlier results.");
@@ -922,7 +931,7 @@ namespace FixtureChecker
                         SwitchView(form,true);
                         Press(form,"OverviewTab");
                         var picker=Find<PartPicker>(form,"Part");
-                        Require(!picker.AllVisibleSelected,"Loaded file retained bulk mode.");
+                        Require(picker.AllVisibleSelected,"Assembly did not default to All Visible Parts.");
                         Choose(form,false);
                         Choose(form,true);
                         var selectedParts=Expected;

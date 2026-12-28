@@ -77,8 +77,82 @@ namespace FixtureChecker
                 "An offset clamp must still flag misalignment.");
         }
 
+        static void UnselectedMate()
+        {
+            var drill=Wall("base",2,.250,-1,0,10,11);
+            drill.Inside=true;
+            var plate=new List<Surface>{Wall("base",1,0,0,0,10,20,30),drill};
+            var parts=new Dictionary<string,List<Surface>> {{"base",plate}};
+            var poses=new Dictionary<string,ScanLocation> {{"base",new ScanLocation {Placement=new Pose()}}};
+            var seat=Wall("mate",2,.500,0,.052,10,11);
+            var feed=Wall("mate",4,.190,.052,1,12,13);
+            seat.Inside=feed.Inside=true;
+            seat.Color=feed.Color="";
+            var mate=new List<Surface>{Wall("mate",1,0,0,0,10,20,30),seat,
+                Wall("mate",3,0,.052,.052,11,12),feed,Wall("mate",5,0,1,1,13,21,31)};
+            var where=new ScanLocation {Selection="mate",Placement=new Pose()};
+            var hw=new Inventory();
+            hw.SupportRanges.Add(new MateRange {Name="mate",Low=new V(-1,-1,0),High=new V(1,1,1)});
+            hw.SupportRanges.Add(new MateRange {Name="far",Low=new V(1,1,1),High=new V(2,2,2)});
+            Func<List<IntegrityFinding>> run=()=>TraceEngine.CheckAssembly(parts,poses,hw,null,null,
+                requireColors:true,readMate:name=>{
+                    Require(name!="far","Do not read a remote solid.");
+                    return Tuple.Create(where,mate);
+                });
+            var rows=run();
+            Require(rows.Single(r=>r.Check=="Connection" && r.Status=="Matched").Against==seat &&
+                rows.Single(r=>r.Check=="O-ring").Detail.Contains("Missing O-ring") &&
+                !rows.Single(r=>r.Check=="Trace").Members.Contains(feed),
+                "A missing ring must fail without adding the mate to the color check or internal trace.");
+            var ring=new Hardware {Name="seal",Family="P4300 500",Pose=new Pose {Offset=new V(0,0,.052)},
+                Center=new V(0,0,.026)};
+            hw.Parts.Add(ring);
+            Require(run().Single(r=>r.Check=="O-ring").Status=="Matched","Mating seal was missed.");
+            ring.Family="P4300 438";
+            Require(run().Single(r=>r.Check=="O-ring").Status=="Error","Wrong mating seal passed.");
+            ring.Family="P4300 500";
+            feed.Origin[0]=.01;
+            Require(run().Single(r=>r.Check=="Connection").Status=="Review","Offset feed was accepted.");
+            feed.Origin[0]=0;
+            where.Placement.Offset=new V(.003,0,0);
+            Require(run().Single(r=>r.Check=="Connection").Status=="Error","Offset seat was accepted.");
+            where.Placement.Offset=new V();
+            seat.High[2]=.060;
+            Require(run().Any(r=>r.Check=="Open end"),"A loose ring near an ordinary counterbore passed.");
+            seat.High[2]=.052;
+            hw.SupportRanges.Add(new MateRange {Name="duplicate",Low=new V(-1,-1,0),High=new V(1,1,1)});
+            rows=run();
+            Require(rows.Single(r=>r.Check=="Connection").Status=="Review" && !rows.Any(r=>r.Check=="O-ring"),
+                "Two competing seats must not claim the same passage.");
+            Console.WriteLine("PASS unselected face-seal port, feed, missing or wrong ring, offset and competing seats.");
+        }
+
+        static void ChamferedOutlet()
+        {
+            var bore=Wall("nose",1,.080,0,1,10,11);
+            bore.Inside=true;
+            var face=Wall("nose",2,0,1,1,11,12);
+            var taper=Wall("nose",3,0,.85,1,12,13);
+            taper.Kind=Surface.Cone;
+            var outside=Wall("nose",4,.65,0,.85,13,14);
+            outside.Color="";
+            var shapes=new List<Surface>{bore,face,taper,outside};
+            Func<Surface[]> trace=()=>TraceEngine.Check(shapes,null).Single(r=>r.Check=="Trace").Members;
+            Require(trace().SequenceEqual(new[]{bore}),"The trace followed the outer chamfer at an annular outlet.");
+            // A step with its taper on the other side leads farther into
+            // the part. Do not break a genuine connection at this shoulder.
+            taper.Low[2]=1;
+            taper.High[2]=1.15;
+            outside.Inside=true;
+            outside.Low[2]=1.15;
+            outside.High[2]=2;
+            Require(trace().Contains(outside),"A two-edge internal step interrupted the trace.");
+        }
+
         public static void Run()
         {
+            ChamferedOutlet();
+            UnselectedMate();
             ClampEndpoints();
             // Identical local IDs on independent, rotated occurrences.
             var origin = new V(3,2,10);
@@ -152,17 +226,31 @@ namespace FixtureChecker
             // Verify the two legacy models by file and actual dimensions.
             ring.FileName="O-RING 438 OD.par";
             ring.Family=Hardware.Identify(ring.FileName);
-            ring.Span=new V(.052,.4375,.4375);
+            ring.LocalRingSpan=new V(.4375,.4375,.052);
             Require(check().Single(x=>x.Check=="O-ring").Status=="Matched","Legacy ring in rotated pocket");
-            ring.Span=new V(.052,.5,.5);
+            ring.LocalRingSpan=new V(.5,.5,.052);
             Require(check().Single(x=>x.Check=="O-ring").Status=="Error","Incorrect OD on named ring");
             ring.FileName="O-RING .500 OD.par";
             ring.Family=Hardware.Identify(ring.FileName);
             Require(check().Single(x=>x.Check=="O-ring").Status=="Error","Wrong family in .440 recess");
             gland.Radius=.25;
             Require(check().Single(x=>x.Check=="O-ring").Status=="Matched","Legacy .500 ring");
-            ring.Span=new V(.0625,.5,.5);
+            // A 30-degree spin of the .500 ring in 18722 makes its assembly
+            // box .683 wide. The native size and placement checks are separate.
+            var originalPose=ring.Pose;
+            double c=Math.Sqrt(.75);
+            ring.Pose=new Pose { X=new V(0,c,.5), Y=new V(0,-.5,c), Z=a.Z, Offset=originalPose.Offset };
+            Require(check().Single(x=>x.Check=="O-ring").Status=="Matched","Rotated .500 ring with exact local size");
+            ring.LocalRingSpan=null;
+            Require(check().Single(x=>x.Check=="O-ring").Status=="Error","Legacy name alone cannot prove size");
+            ring.LocalRingSpan=new V(.5,.49,.052);
+            Require(check().Single(x=>x.Check=="O-ring").Status=="Error","Both local diameters must match");
+            ring.LocalRingSpan=new V(.5,.5,.0625);
             Require(check().Single(x=>x.Check=="O-ring").Status=="Error","Wrong ring thickness");
+            ring.LocalRingSpan=new V(.5,.5,.052);
+            ring.Pose=new Pose { Offset=originalPose.Offset };
+            Require(check().Single(x=>x.Check=="O-ring").Status=="Error","Correct dimensions cannot excuse tilt");
+            ring.Pose=originalPose;
             gland.Radius=.22;
             ring.Family="P4300 438";
             ring.FileName=null;

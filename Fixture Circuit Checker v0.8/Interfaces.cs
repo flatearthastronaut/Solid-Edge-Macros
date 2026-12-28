@@ -28,6 +28,8 @@ namespace FixtureChecker
             public V Local, Point, Inward;
             public string Ring;
             public Mouth Peer;
+            public Mouth SealMate;
+            public bool UnverifiedFeed;
             public PortRecess AlignedRecess;
             public List<Mouth> Nearby = new List<Mouth>();
             public bool Flat;
@@ -197,7 +199,7 @@ namespace FixtureChecker
         void Joint(Mouth m, HashSet<Mouth> handled, bool includeHardware, bool alternateInlet=false)
         {
             if (!handled.Add(m)) return;
-            var other = m.Peer;
+            var other = m.Peer ?? m.SealMate;
             if (other != null) handled.Add(other);
             bool cap = other == null || m.Path.Cap || other.Path.Cap;
             var face = other == null ? m.Backing : other.Face;
@@ -205,6 +207,12 @@ namespace FixtureChecker
             string status = cap ? "Review" : "Matched";
             string reason = other == null ? "Possible flat backing. Verify a blocked end is intended." :
                 cap ? "Blind seal pocket. Verify the intended stop." : "Opposing openings aligned.";
+            if (m.SealMate!=null && !cap)
+            {
+                if (m.UnverifiedFeed) status="Review";
+                reason=(m.UnverifiedFeed ? "Face-seal recess aligned. Verify the feed and opening sizes." :
+                    "Face-seal port and feed aligned.")+" Trace stops at this unselected part.";
+            }
             bool backedInlet=alternateInlet && other==null && m.Backing!=null && m.Ring!=null;
             if (backedInlet)
             {

@@ -258,7 +258,7 @@ namespace FixtureChecker
                             if (colors.VisibleChoices!=null)
                             {
                                 updating=true;
-                                parts.LoadVisible(colors.VisibleChoices);
+                                parts.LoadChoices(colors.VisibleChoices);
                                 updating=false;
                             }
                             Notice("error","Circuit colors required",CircuitColorException.Required);
@@ -340,7 +340,7 @@ namespace FixtureChecker
                         "Uncolored drills allowed   /   "+data.AllowedUncoloredDrills.Value;
                 cache = snapshot.At(limits,excludeCounterbores.Checked);
                 updating = true;
-                if (allVisible) parts.LoadVisible(snapshot.VisibleChoices);
+                if (allVisible) parts.LoadChoices(snapshot.VisibleChoices);
                 foreach (string part in snapshot.Locations.Keys) partFilter.Items.Add(part);
                 if (snapshot.ExternalChecked)
                     foreach (string part in snapshot.Integrity.Where(r=>r.Check=="Trace").SelectMany(r=>r.Members)

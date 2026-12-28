@@ -23,6 +23,33 @@ namespace FixtureChecker
         {
             readonly Dictionary<string,List<Surface>> geometry = new Dictionary<string,List<Surface>>(StringComparer.OrdinalIgnoreCase);
             readonly Dictionary<string,bool> invalidPlugs = new Dictionary<string,bool>(StringComparer.OrdinalIgnoreCase);
+            readonly Dictionary<string,V> ringSpans = new Dictionary<string,V>(StringComparer.OrdinalIgnoreCase);
+
+            // The same part can be clocked differently in each occurrence.
+            // Read the original solid once per file and share only its local
+            // dimensions. The center and axis still belong to each placement.
+            public void ReadRingSpan(Hardware ring, string path, Func<A.Occurrence> resolve)
+            {
+                V span;
+                if (!ringSpans.TryGetValue(path,out span))
+                using (var scope = new ComScope())
+                {
+                    var local = resolve();
+                    if (local == null) return;
+                    var doc = Keep(scope,(object)local.OccurrenceDocument) as P.PartDocument;
+                    if (doc == null) return;
+                    var models = Keep(scope,doc.Models);
+                    if (models.Count != 1) return;
+                    var model = Keep(scope,models.Item(1));
+                    var body = Keep(scope,(object)model.Body) as G.Body;
+                    if (body == null || !body.IsSolid || !body.Valid) return;
+                    Array low = new double[3], high = new double[3];
+                    body.GetExactRange(ref low,ref high);
+                    span = (new V((double[])high) - new V((double[])low)) * (1/MetresPerInch);
+                    ringSpans.Add(path,span);
+                }
+                ring.LocalRingSpan = span;
+            }
 
             public void ReadBores(Hardware hardware, string path, Func<A.Occurrence> resolve, Func<bool> cancelled)
             {
@@ -135,6 +162,8 @@ namespace FixtureChecker
                             !visibleOnly && unselected && file.EndsWith(".par",StringComparison.OrdinalIgnoreCase) && Excluded(o)==null);
                     }
                     if (family == "") continue;
+                    if (h.Valid && h.LegacyFaceFamily != null && (visible || o.Activate) && Excluded(o)==null)
+                        solids.ReadRingSpan(h,path,()=>activation.Resolve(components,o,true));
                     if (h.Valid && Hardware.IsPlug(family) && visible && o.Activate)
                         solids.CheckPlug(h,path,()=>o);
                     if (!h.Valid || (family != "Transfer" && family != "Clamp")) continue;
@@ -238,6 +267,8 @@ namespace FixtureChecker
                         Bounds(h,x,y,z,u,v,w,!container && unselected ? data : null,
                             !visibleOnly && !container && unselected && file.EndsWith(".par",StringComparison.OrdinalIgnoreCase));
                     }
+                    if (!container && h.Valid && h.LegacyFaceFamily != null && (visible || local.Activate))
+                        solids.ReadRingSpan(h,path,()=>local.Activate ? local : ResolveHardware(data,h,child,true));
                     if (!container && (!h.Valid || (family != "Transfer" && family != "Clamp" &&
                         !Hardware.IsPlug(family)))) continue;
 
@@ -288,7 +319,6 @@ namespace FixtureChecker
                 // Check the actual ring center, not just a surviving assembly
                 // constraint. Bounding boxes can be larger than the true OD.
                 h.Center = new V(x+u,y+v,z+w) * (.5/MetresPerInch);
-                h.Span = new V(u-x,v-y,w-z) * (1/MetresPerInch);
             }
             if (unselected==null || Hardware.IsPlug(h.Family) || (h.Ring && !pistonCandidate)) return;
             var box=new MateRange { Name=h.Name, Low=new V(x,y,z)*(1/MetresPerInch), High=new V(u,v,w)*(1/MetresPerInch) };

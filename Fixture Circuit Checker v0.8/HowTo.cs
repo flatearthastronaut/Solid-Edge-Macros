@@ -86,7 +86,7 @@ namespace FixtureChecker
                     "assembly","1   Open the assembly in Solid Edge",
                     "Finish editing in place. The checker can trace selected parts inside subassemblies at any depth. A single part supports clearances and tracing. Use an assembly for joints, seals and plugs.",
                     "load","2   Choose parts beside Load active file",
-                    "Search by part or subassembly. Hover over a part for its full path. Select circuit parts picks visible colored passages and supported clamp ports. All Visible Parts also includes visible uncolored mates.",
+                    "Assemblies start with All Visible Parts, including visible parts inside subassemblies. Choose Select circuit parts for colored passages and supported clamp ports, or check individual parts.",
                     "external","3   Choose what to check",
                     "Start with both boxes clear for drilled passages. Select Include external lines to trace color-coded plumbing. Select Include seals and plugs when the hardware is installed. You can use either option or both.",
                     "scan","4   Click Run checks",
@@ -124,13 +124,13 @@ namespace FixtureChecker
 
                 sections[4]=Topic("Check connections between parts",
                     "assembly","Use actual assembly positions",
-                    "Select both mating parts, even across subassemblies. The checker uses each occurrence's position and a .002 in matching limit. Use the drawing for manufacturing tolerances.",
+                    "Select both parts to trace through a joint. A full check also looks for a matching face seal and feed in an unselected part. The trace stops at that interface. Port centers must align within .002 in.",
                     "integrity","Check the mating faces",
                     "In All Visible Parts, a port can align even on an invalid solid. In Detailed View, filter All checks by Connections. Click the row to see the passage. Verify internal flow and sealing separately.",
                     "review","Review a possible block-off",
                     "A flat face covering a port or a blind pocket can indicate a deliberate closure. The trace stops there. Verify the intended block-off, the mating faces and the seal before accepting it.",
                     "seal","Find an exposed face seal",
-                    "After a full check, choose Missing mates. Even a correctly seated O-ring needs an opposing component. A possible mate outside the selection needs review. Show all required parts before using All Visible Parts.");
+                    "After a full check, choose Missing mates. A seated O-ring needs an opposing component. A nearby part alone cannot prove a match. Show all required components when using All Visible Parts.");
 
                 sections[5]=Topic("Verify plugs and seals",
                     "scan","Start a full assembly check",

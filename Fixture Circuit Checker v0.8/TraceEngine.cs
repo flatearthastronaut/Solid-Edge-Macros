@@ -25,6 +25,22 @@ namespace FixtureChecker
             return (s.Kind == Surface.Plane && s.Edges.Length > 2) || exterior.Contains(s);
         }
 
+        // A drilled, chamfered nose can have only two edges on its end
+        // face, just like an internal counterbore floor. At an outlet the
+        // outside chamfer recedes on the same side as the bore and leads
+        // to a larger, coaxial outer wall. Stop before following the skin
+        // into the mounting holes. Keep the actual opening in the trace.
+        bool OutletFace(Surface plane)
+        {
+            if (plane.Kind!=Surface.Plane || plane.Edges.Length!=2 || adjacent[plane].Count!=2) return false;
+            var bore=adjacent[plane].FirstOrDefault(f=>f.Kind==Surface.Cylinder && f.Inside);
+            var chamfer=adjacent[plane].FirstOrDefault(f=>f.Kind==Surface.Cone);
+            V point,inward;
+            return bore!=null && chamfer!=null && EndPlane(plane,bore,out point,out inward) &&
+                (chamfer.Mid-point).Dot(inward)>0 &&
+                adjacent[chamfer].Any(f=>!f.Inside && f.Radius>bore.Radius && bore.Coaxial(f));
+        }
+
         TraceEngine(List<Surface> part, Inventory assembly)
         {
             this.assembly = assembly;
@@ -45,6 +61,8 @@ namespace FixtureChecker
                     owners.Add(s);
                 }
             }
+
+            foreach (var face in part.Where(OutletFace)) exterior.Add(face);
 
             // Rounded external corners may carry a drilled plug seat. Never
             // walk along that outside wall into another access opening.

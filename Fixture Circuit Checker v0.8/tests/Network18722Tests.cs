@@ -11,6 +11,69 @@ namespace FixtureChecker
 {
     internal static partial class WindowSmoke
     {
+        // Hole_70 is plain on the plate. Each matching recess belongs to a
+        // different, unpainted stop. All six use the same legacy ring file.
+        static IntegrityFinding CheckBlueSeals(CombinedScan scan,bool manual)
+        {
+            var rows=scan.Integrity.Where(r=>r.First!=null && r.First.Feature=="Hole_70" &&
+                r.First.Selection.StartsWith("MTG PLATE") && r.Circuit=="Blue").ToList();
+            var joints=rows.Where(r=>r.Check=="Connection").ToArray();
+            var seals=rows.Where(r=>r.Check=="O-ring").ToArray();
+            Console.WriteLine("18722 {0} parts. Blue joints={1}, rings={2}, open ends={3}.",
+                scan.Locations.Count,joints.Length,seals.Count(r=>r.Status=="Matched"),rows.Count(r=>r.Check=="Open end"));
+            foreach (var row in rows.Where(r=>r.Check!="Trace"))
+                Console.WriteLine(row.First.Caption+" "+row.Status+" "+row.Check+" "+row.Detail);
+            Require(!rows.Any(r=>r.Check=="Open end") && joints.Length==6 && seals.Length==6 &&
+                joints.All(j=>j.Status=="Matched" && j.Against!=null && j.Against.Feature=="Hole_18" &&
+                    j.Against.Selection.Contains("PART STOP_18722.par") && j.Against.Diameter(.500) &&
+                    scan.PreviewLocations.ContainsKey(j.Against.Selection) &&
+                    scan.Locations.ContainsKey(j.Against.Selection)!=manual &&
+                    seals.Count(s=>s.First==j.First && s.Status=="Matched" && s.Against==j.Against)==1) &&
+                joints.Select(j=>j.Against.Selection).Distinct().Count()==6,
+                "All six blue openings need unique matching part stops and seated rings, including rotated instances.");
+            return joints.Single(j=>j.First.Id==4567);
+        }
+
+        static void Manual18722(F.HighlightSets sets,int before,F.View view,Camera start)
+        {
+            using (var form=new CheckerWindow(false,true,true))
+            {
+                form.Show();
+                try
+                {
+                    WaitForWork(form);
+                    var picker=Find<PartPicker>(form,"Part");
+                    WithChecklist(form,dialog=>{
+                        Press(dialog,"SelectCircuits");
+                        Press(dialog,"ConfirmParts");
+                    });
+                    Require(!picker.AllVisibleSelected && picker.SelectedNames.Length==13,
+                        "Expected only the plate, six clamps and six spacers.");
+                    RunChecks(form,"18722-selected-drills",null,true,missing=>Require(
+                        missing.All(s=>!s.Selection.Contains("PART STOP_18722.par")),
+                        "The mating component is not a selected circuit part."));
+                    var scan=form.TestSnapshot;
+                    Require(scan!=null && scan.Locations.Count==13 && scan.TubeCount==15 && scan.HardwareChecked &&
+                        !scan.Measurements.Any(g=>g.First.Selection.Contains("PART STOP_18722.par")),
+                        "Checking the seal must not change the selection or add clearance parts. "+Status(form));
+                    var target=CheckBlueSeals(scan,true);
+                    SwitchView(form,true);
+                    Press(form,"IntegrityTab");
+                    Find<CheckBox>(form,"IssuesOnly").Checked=false;
+                    var filter=Find<ComboBox>(form,"CheckType");
+                    filter.SelectedIndex=filter.FindStringExact("Connections");
+                    var grid=Find<DataGridView>(form,"IntegrityGrid");
+                    Click(grid,grid.Rows.Cast<DataGridViewRow>().Single(r=>r.Tag==target));
+                    Require(sets.Count==before+2,"Preview must include the unselected, nested seat. "+Status(form));
+                    CheckSet(sets,before+1,1,Color.Cyan);
+                    CheckSet(sets,before+2,1,Color.Magenta);
+                    Press(form,"RestoreView");
+                    Require(sets.Count==before && start.Matches(new Camera(view)),"Mating port preview cleanup failed.");
+                }
+                finally { form.Close(); }
+            }
+        }
+
         static void Check18722Recesses(CheckerWindow form,F.HighlightSets sets,int before,F.View view)
         {
             Press(form,"ClearancesTab");
@@ -63,10 +126,14 @@ namespace FixtureChecker
                 var view=(F.View)scope.Own(window.View);
                 int before=sets.Count;
                 var start=new Camera(view);
-                CheckAssemblyWindow("18722",missing=>Require(missing.All(s=>s.Feature!="External tube"),
-                    "Every external line has an occurrence color."),(form,scan)=>{
+                Manual18722(sets,before,view,start);
+                Require(states.SequenceEqual(ComponentStates(doc)),"Manual check did not restore activation.");
+                CheckAssemblyWindow("18722",missing=>Require(missing.All(s=>s.Feature!="External tube" &&
+                    s.Feature!="Hole_16" && s.Feature!="Pattern_3" && s.Feature!="Round_5"),
+                    "Unrelated mounting holes or external tubes were flagged for color."),(form,scan)=>{
                     Require(scan.HardwareChecked && scan.ExternalChecked && scan.TubeCount==15,
                         "The full run should find all 15 visible tubes.");
+                    CheckBlueSeals(scan,false);
                     var rows=scan.Integrity;
                     var sockets=rows.Where(r=>r.Detail.StartsWith("External tube end aligns")).ToList();
                     var stems=rows.Where(r=>r.Detail.StartsWith("Fitting reaches")).ToList();
@@ -88,6 +155,10 @@ namespace FixtureChecker
                     Press(form,"RestoreView");
                     filter.SelectedIndex=filter.FindStringExact("Trace");
                     var blue=routes.Single(r=>r.Circuit=="Blue");
+                    var stops=blue.Members.Where(s=>s.Selection.Contains("PART STOP_18722.par")).ToArray();
+                    Require(stops.Count(s=>s.Feature=="Hole_19" && s.Diameter(.040))==6 &&
+                        stops.All(s=>s.Feature=="Hole_18" || s.Feature=="Hole_19"),
+                        "The blue trace must reach all six outlets without following the outside chamfer into screw holes.");
                     Click(grid,grid.Rows.Cast<DataGridViewRow>().Single(r=>r.Tag==blue));
                     Require(sets.Count==before+1,"Combined trace failed. "+Status(form));
                     Capture(form,"18722-trace");
