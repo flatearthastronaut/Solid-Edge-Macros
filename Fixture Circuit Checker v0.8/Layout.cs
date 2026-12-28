@@ -107,7 +107,7 @@ namespace FixtureChecker
                 BuildViewToggle(),guide,manual),0,0);
 
             load=ActionButton("LoadParts","Load active file","load","Refresh after switching documents or changing visibility, placements or circuit colors.");
-            run=ActionButton("Check","Run checks","scan","Check the selected parts with the options shown. Run again after changing either option.",true);
+            run=ActionButton("Check","Run checks","scan","Check the selected parts. Run again after changing the assembly options or maximum air sensing diameter.",true);
             cancel=ActionButton("Cancel","Cancel","stop","Stop the scan after the current Solid Edge call.");
             tips.SetToolTip(parts,"Choose parts at any assembly level. Search by part or subassembly and hover over a row for the full path.");
             includeExternal.AccessibleDescription="Add visible color-coded tubes and adjoining fittings to the selected parts on the next scan. Seals and plugs are optional.";
@@ -121,7 +121,7 @@ namespace FixtureChecker
             layout.Controls.Add(source,0,1);
 
             tabs[0]=ActionButton("OverviewTab","Overview","overview","See totals by circuit. Click a circuit to highlight its route.");
-            tabs[1]=ActionButton("ClearancesTab","Clearances","clearance","Adjust gap limits, inspect individual pairs or highlight a group.");
+            tabs[1]=ActionButton("ClearancesTab","Clearances","clearance","Adjust gap limits and the maximum air sensing diameter. Inspect individual pairs or highlight a group.");
             tabs[2]=ActionButton("IntegrityTab","All checks","integrity","Show the complete integrity table with filters for each kind of check.");
             for(int i=0;i<tabs.Length;i++)
             {
@@ -318,14 +318,27 @@ namespace FixtureChecker
         Control ClearancePage()
         {
             var panel=Stack(4,3);
-            reset=ActionButton("Reset","Restore defaults","reset","Reset both limits and the slider to 0.250 in and exclude face-seal and SAE port counterbores.");
+            reset=ActionButton("Reset","Restore defaults","reset","Reset minimum gaps and the slider to .250 in, air sensing to .0625 in and exclude face-seal and SAE port counterbores.");
             var first=Caption("Between circuits (in)");
             var second=Caption("To other holes (in)");
-            passages.Anchor=holes.Anchor=AnchorStyles.Left;
+            passages.Anchor=holes.Anchor=sensing.Anchor=AnchorStyles.Left;
             tips.SetToolTip(passages,"Minimum wall between two different circuits. Same-color pairs are excluded.");
             tips.SetToolTip(holes,"Minimum wall from a passage to an unclassified bore, pilot, counterbore or screw hole.");
-            panel.Controls.Add(Strip(6,Picture(Glyph("clearance",Teal)),first,passages,
-                second,holes,reset,new Label {AutoSize=true}),0,0);
+            // Reverse a private copy of the inlet symbol to show air escaping
+            // through the tip. Keep the shared glyph intact for the other views.
+            var outlet=new Bitmap(Glyph("inlet",Teal));
+            outlet.RotateFlip(RotateFlipType.Rotate180FlipNone);
+            images.Add("sensingOutlet",outlet);
+            var symbol=Picture(outlet);
+            symbol.Margin=new Padding(15,4,0,4);
+            var diameter=Caption("Max air sensing \u00D8 (in)");
+            sensingHint=Caption("Next run",false,Muted,9);
+            sensingHint.Name="SensingHint";
+            sensing.AccessibleDescription="Maximum outlet diameter for a straight or stepped air sensing passage with a fixture-side face seal. Run checks to apply.";
+            foreach (Control field in new Control[]{symbol,diameter,sensing,sensingHint})
+                tips.SetToolTip(field,sensing.AccessibleDescription);
+            panel.Controls.Add(Strip(9,Picture(Glyph("clearance",Teal)),first,passages,
+                second,holes,symbol,diameter,sensing,sensingHint,new Label {AutoSize=true},reset),0,0);
             highlight=ActionButton("HighlightAll","Highlight all","highlight","Highlight both holes of every measured pair below the slider value in magenta.");
             cutoff=Caption("",true,Color.FromArgb(147,24,119));
             cutoff.Name="CutoffLabel";

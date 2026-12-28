@@ -87,6 +87,16 @@ To continue the current scan, click **Allow Un-colored Holes**. **No** and closi
 
 The checker looks for uncolored branches on connected paths, including selected mates, and independent paths with a recognized fluid opening. Ordinary screw holes and uncolored hardware do not require paint. A completely uncolored isolated drilling without identifiable port, plug or seal geometry can be indistinguishable from an ordinary hole. Compare with the circuit schematic.
 
+## Air sensing outlets
+
+Use **All Visible Parts** or select both the part stop and its fixture feed. Open **Clearance settings** from Basic View or **Clearances** in Detailed View. **Max air sensing Ø (in)** starts at **.0625 in**. Enter a positive value and click **Run checks** to apply it. **Restore defaults** resets the diameter along with the two gap limits.
+
+- The checker compares the actual diameter at the open tip with the maximum, including an exact match. The passage may step down to the tip or run straight through a short stop.
+- A sensing path needs one aligned fixture connection with a recognized face-seal recess on either side and an open outlet opposite it. The checker follows a single coaxial bore through its steps. Branches, threads, conflicting openings and unsupported geometry keep their ordinary checks. Diameter alone cannot establish the purpose of a hole.
+- A bare sensing tip with one unambiguous colored fixture feed uses that circuit for clearance checks. This leaves the model unchanged. Color other drilled passages as usual.
+- A circuits-only run identifies the geometry. **Include seals and plugs** also requires a matching O-ring at the fixture joint. Missing or incorrect rings remain errors. The outlet counts as a delivery point. The checker still reports unresolved feeds.
+- In **Detailed View**, open **All checks**, choose **Connections** and clear **Issues only**. Click an **Air sensing outlet** row to highlight the tip. Verify the intended sensing points against the circuit schematic.
+
 ## Review clearances
 
 - Both limits default to **0.250 in**. Each part is measured independently. One limit applies to different recognized circuits, the other to passages near other bores. Holes of the same circuit color are exempt.
@@ -155,7 +165,7 @@ Run `Test.cmd -Network17733` with the original Assembly 17733.asm active, both c
 
 Run `Test.cmd -Network17734` with Assembly 17734.asm active and both clamps visible. The test checks the red and green alignment reviews, the invalid-solid warning, the existing valid clamp connections, separate circuit traces and plate-only zoom and reset.
 
-Run `Test.cmd -Network18722` with ASSEMBLY_18722.asm active. This opt-in UI test checks all six blue Hole_70 connections and O-rings with **Select circuit parts** and the **All Visible Parts** default. It permits the original uncolored drills during testing. It also checks the 15 tubes, 30 socket matches, 22 fitting outlets, two possible cross-feeds between dull and plastic styles, joint and full-path previews, view reset and activation cleanup.
+Run `Test.cmd -Network18722` with ASSEMBLY_18722.asm active. This opt-in UI test checks all six blue Hole_70 connections and O-rings with **Select circuit parts** and the **All Visible Parts** default. It verifies the six .040 in Hole_19 outlets at the .0625 in limit, then lowers the limit to .039 in and checks that the same tips require color again. It also checks the 15 tubes, 30 socket matches, 22 fitting outlets, two possible cross-feeds between dull and plastic styles, joint and full-path previews, view reset and activation cleanup.
 
 Run `Test.cmd -Piston17733` on that same assembly to test each missing ring separately. The test omits one occurrence at a time from the in-memory copy, verifies the failing groove and the five remaining matches, previews the empty middle groove on both chucks and checks a manual selection of the two bodies. It never changes component visibility or removes a CAD part.
 

@@ -111,6 +111,32 @@ namespace FixtureChecker
                 r.First.Id==6294 && r.Second.Id==3775),"Basic View failed to restore the drill without rescanning.");
         }
 
+        static void CheckSensing18722(Form form,CombinedScan scan,DataGridView grid,ComboBox filter,
+            F.HighlightSets sets,int before)
+        {
+            var tips=scan.Integrity.Where(r=>r.Check==TraceEngine.SensingCheck).ToArray();
+            var blue=scan.Integrity.Single(r=>r.Check=="Trace" && r.Circuit=="Blue" &&
+                r.Members.Any(f=>f.Feature=="External tube"));
+            Console.WriteLine("Sensing limit {0:0.0000}, outlets {1}. {2}",scan.MaxSensingDiameter,tips.Length,blue.Detail);
+            foreach (var r in scan.Integrity.Where(r=>r.Circuit=="Blue" && r.Check=="Open end"))
+                Console.WriteLine("Remaining opening: "+r.First.Selection+" "+r.First.Caption);
+            Require(scan.MaxSensingDiameter==.0625 && !scan.AllowedUncoloredDrills.HasValue &&
+                tips.Length==6 && tips.Select(t=>t.First.Selection).Distinct().Count()==6 &&
+                tips.All(t=>t.Status=="Matched" && t.Circuit=="Blue" && t.First.Feature=="Hole_19" &&
+                    t.First.Diameter(.040) && t.First.Circuit=="" && t.First.ClearanceCircuit=="Blue" &&
+                    !scan.Uncolored.Contains(t.First.Selection) && blue.Members.Contains(t.First)) &&
+                !blue.DeadEnd && !scan.Integrity.Any(r=>r.Check=="Open end" && r.First.Feature=="Hole_19"),
+                "Six sensing tips should inherit only their fixture feed and remain in the blue trace and gap checks.");
+            filter.SelectedIndex=filter.FindStringExact("Connections");
+            var displayed=Findings<IntegrityFinding>(grid);
+            Require(tips.All(displayed.Contains),"Matched sensing outlets are missing from Connections.");
+            Click(grid,grid.Rows.Cast<DataGridViewRow>().Single(r=>r.Tag==tips[0]));
+            Require(sets.Count==before+1,"Sensing outlet preview failed. "+Status(form));
+            CheckSet(sets,before+1,1,Color.Cyan);
+            Capture(form,"18722-sensing");
+            Press(form,"RestoreView");
+        }
+
         // Run only against the open example, never as part of offline tests.
         public static void Network18722()
         {
@@ -144,6 +170,7 @@ namespace FixtureChecker
                     var grid=Find<DataGridView>(form,"IntegrityGrid");
                     var filter=Find<ComboBox>(form,"CheckType");
                     Find<CheckBox>(form,"IssuesOnly").Checked=false;
+                    CheckSensing18722(form,scan,grid,filter,sets,before);
                     filter.SelectedIndex=filter.FindStringExact("External lines");
                     Require(filter.SelectedIndex>0 && Findings<IntegrityFinding>(grid).Length==rows.Count(r=>r.External),
                         "The external lines filter should include every tube and fitting result.");
@@ -188,6 +215,15 @@ namespace FixtureChecker
                     Require(routes.Count(r=>r.Status=="Review" && r.Detail.Contains("Only clamp ports"))==2,
                         "Check the source of both green clamp-to-clamp lines.");
                     Check18722Recesses((CheckerWindow)form,sets,before,view);
+                    Capture(form,"18722-limits");
+                    // Lower the limit below the actual tips. They should
+                    // again require paint. Close the prompt without override.
+                    Find<TextBox>(form,"MaxSensingDiameter").Text=".039";
+                    var missingTips=RunChecks(form,"18722-below-limit");
+                    Require(missingTips!=null && missingTips.Length==6 &&
+                        missingTips.All(f=>f.Feature=="Hole_19" && f.Diameter(.040)),
+                        "A smaller maximum must stop recognizing the six .040 tips on the next scan.");
+                    Console.WriteLine("PASS 18722 six .040 sensing tips at .0625, six ordinary tips at .039.");
                 },true);
                 Require(states.SequenceEqual(ComponentStates(doc)) && sets.Count==before && start.Matches(new Camera(view)),
                     "Assembly activation, camera or highlight state changed.");

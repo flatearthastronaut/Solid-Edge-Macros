@@ -49,6 +49,9 @@ namespace FixtureChecker
             Anchor=AnchorStyles.Right, DrawMode=DrawMode.OwnerDrawFixed, AccessibleName="Filter both checks by circuit" };
         readonly TextBox passages = new TextBox {Name="Passages",Width=76,AccessibleName="Minimum between circuits in inches"};
         readonly TextBox holes = new TextBox {Name="Holes",Width=76,AccessibleName="Minimum to another hole in inches"};
+        readonly TextBox sensing = new TextBox {Name="MaxSensingDiameter",Width=76,
+            AccessibleName="Maximum air sensing hole diameter in inches"};
+        Label sensingHint;
         readonly CheckBox issues = new CheckBox {Name="IssuesOnly", Text="Issues only", AutoSize=true, Anchor=AnchorStyles.Left};
         readonly ComboBox type = new ComboBox {Name="CheckType",Width=158,DropDownStyle=ComboBoxStyle.DropDownList,Anchor=AnchorStyles.Left};
         readonly TrackBar slider = new TrackBar {Name="Cutoff", Minimum=0, Maximum=ClearanceResults.Maximum,
@@ -117,6 +120,7 @@ namespace FixtureChecker
             issues.CheckedChanged += delegate { if (!updating) { ClearPreview(false); RefreshResults(); } };
             passages.TextChanged += delegate { if (!updating) ApplyLimits(); };
             holes.TextChanged += delegate { if (!updating) ApplyLimits(); };
+            sensing.TextChanged += delegate { if (!updating) UpdateSensingHint(true); };
             reset.Click += delegate { SetDefaults(); ApplyLimits(); };
             highlight.Click += delegate { HighlightBelow(); };
             slider.ValueChanged += delegate {
@@ -191,7 +195,8 @@ namespace FixtureChecker
             restore.Enabled = preview!=null || highlights!=null || temporary;
             circuits.Enabled = ready && !showGuide;
             partFilter.Enabled=ready && !showGuide && partFilter.Items.Count>2;
-            passages.Enabled = holes.Enabled = reset.Enabled = !busy;
+            passages.Enabled = holes.Enabled = sensing.Enabled = reset.Enabled = !busy;
+            if (!busy) UpdateSensingHint(false);
             slider.Enabled = highlight.Enabled = ready && cache!=null;
             type.Enabled = ready;
             issues.Enabled = ready && CanFilterIssues;
@@ -316,6 +321,19 @@ namespace FixtureChecker
         {
             string[] selection=parts.SelectedNames;
             if (selection.Length==0) return;
+            // Capture the full-precision threshold before entering the scan
+            // worker. A cached gap change cannot reclassify a traced outlet.
+            double maxSensingDiameter;
+            try { maxSensingDiameter=ReadSensingDiameter(); }
+            catch (ArgumentException ex)
+            {
+                detailed=true;
+                ShowPage(Page.Clearances);
+                sensing.Focus();
+                sensing.SelectAll();
+                Notice("error","Check the air sensing diameter",ex.Message);
+                return;
+            }
             Targets limits;
             try { limits = Targets.Parse(passages.Text,holes.Text); }
             catch (ArgumentException ex)
@@ -332,7 +350,7 @@ namespace FixtureChecker
             bool hardware=includeHardware.Checked, external=includeExternal.Checked;
             if (!hardware) section=0;
             Run(allVisible ? "All Visible Parts" : label, () => CombinedScan.Read(selection,limits,
-                ()=>cancelled,timeline.Report,allVisible,AskAboutColors,hardware,external), data => {
+                ()=>cancelled,timeline.Report,allVisible,AskAboutColors,hardware,external,maxSensingDiameter), data => {
                 snapshot = data;
                 ++scanNumber;
                 if (data.AllowedUncoloredDrills.HasValue)

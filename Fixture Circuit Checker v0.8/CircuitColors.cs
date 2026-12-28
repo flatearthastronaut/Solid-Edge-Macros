@@ -105,7 +105,10 @@ namespace FixtureChecker
                             if (!grouped.Contains(other) && body.SameDrill(run[i],other) && grouped.Add(other))
                                 run.Add(other);
                     if (run.Any(f => f.Circuit.Length>0)) painted = true;
-                    else missing.Add(drill);
+                    // An unpainted sensing tip has just one possible circuit
+                    // when the aligned feed is painted. No other drilling or
+                    // independent path inherits this exception.
+                    else if (path.SensingColor==null || !run.Contains(path.SensingExit.Face)) missing.Add(drill);
                 }
             }
             if (!painted || missing.Count!=0)

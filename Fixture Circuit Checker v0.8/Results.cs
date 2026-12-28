@@ -73,10 +73,40 @@ namespace FixtureChecker
         {
             updating=true;
             passages.Text=holes.Text=Targets.DefaultInches.ToString("0.000");
+            sensing.Text=TraceEngine.DefaultSensingDiameter.ToString("0.0000");
             basicExclusion.Checked=excludeCounterbores.Checked=true;
             slider.Value=ClearanceResults.Initial;
             SetCutoffLabel();
             updating=false;
+        }
+
+        double ReadSensingDiameter()
+        {
+            return Targets.Inches(sensing.Text,"the maximum air sensing diameter",".0625");
+        }
+
+        // Unlike the live gap filters, sensing changes which ends the trace
+        // counts as deliveries. Keep the previous results until the next run.
+        void UpdateSensingHint(bool edited)
+        {
+            try
+            {
+                double diameter=ReadSensingDiameter();
+                bool pending=snapshot!=null && snapshot.MaxSensingDiameter!=diameter;
+                sensing.BackColor=pending ? Color.FromArgb(255,247,226) : Color.White;
+                sensingHint.Text=pending ? "Run again" : "Next run";
+                sensingHint.ForeColor=pending ? Amber : Muted;
+                if (edited) Notice("info","Air sensing diameter",
+                    pending ? "Click Run checks to apply this limit. The current results use "+snapshot.MaxSensingDiameter+" in." :
+                    "The maximum applies to the open end of a straight or stepped sensing passage.");
+            }
+            catch (ArgumentException ex)
+            {
+                sensing.BackColor=Color.MistyRose;
+                sensingHint.Text="Check size";
+                sensingHint.ForeColor=Danger;
+                if (edited) Notice("review","Check the air sensing diameter",ex.Message);
+            }
         }
 
         void ApplyLimits()

@@ -23,7 +23,7 @@ namespace FixtureChecker
             container.Name="BasicPage";
             listTitle=Caption("",true,Ink,12);
             listTitle.Name="ListTitle";
-            limits=ActionButton("EditLimits","Clearance settings","slider","Open Detailed View to adjust both minimums and the temporary slider.");
+            limits=ActionButton("EditLimits","Clearance settings","slider","Adjust minimum gaps, the temporary slider and the maximum air sensing hole diameter.");
             limits.Click+=delegate { detailed=true; ShowPage(Page.Clearances); };
             traceIssue=ActionButton("TraceIssue","Trace circuit","trace","Select a row belonging to one circuit to see its path in yellow.");
             traceIssue.Click+=delegate { ShowHit(TraceFor(selected[section])); };

@@ -452,6 +452,34 @@ namespace FixtureChecker
                 "A pending checkbox change replaced or relabeled an existing scan.");
         }
 
+        static void CheckSensingOption(CheckerWindow form)
+        {
+            var input=Find<TextBox>(form,"MaxSensingDiameter");
+            var hint=Find<Label>(form,"SensingHint");
+            Require(input.Text==.0625.ToString("0.0000") && input.Enabled && input.TabStop &&
+                input.AccessibleName.Contains("diameter"),"Missing default air sensing diameter.");
+            var click=typeof(Control).GetMethod("OnClick",BindingFlags.Instance|BindingFlags.NonPublic);
+            foreach (var invalid in new[]{"","0","-0.010","NaN","Infinity","1,234.5"})
+            {
+                input.Text=invalid;
+                Require(input.BackColor==Color.MistyRose && hint.Text=="Check size",
+                    "Invalid sensing diameter did not produce a warning.");
+            }
+            // Force the same button event on the hidden offline form. Validation
+            // must return before the worker or any connection to Solid Edge.
+            click.Invoke(Find<Button>(form,"Check"),new object[]{EventArgs.Empty});
+            Require(Find<CheckBox>(form,"ViewToggle").Checked && Status(form).Contains("positive inch") &&
+                form.TestSnapshot==null,"Invalid sensing diameter did not block the scan.");
+            input.Text=" .0395 ";
+            Require(input.BackColor==Color.White && hint.Text=="Next run" &&
+                Targets.Inches(input.Text,"test")==.0395,"A valid limit lost precision.");
+            click.Invoke(Find<Button>(form,"Reset"),new object[]{EventArgs.Empty});
+            Require(input.Text==.0625.ToString("0.0000") && hint.Text=="Next run",
+                "Restore defaults did not restore the sensing diameter.");
+            SwitchView(form,false);
+            Console.WriteLine("PASS air sensing diameter validation, next-run guidance and restore defaults.");
+        }
+
         static void CheckHelp(Form form)
         {
             Press(form,"HowTo");
@@ -459,13 +487,14 @@ namespace FixtureChecker
             Require(help.Visible && form.Enabled, "Help should leave the checker available.");
             Press(form,"HowTo");
             Require(form.OwnedForms.Single(f=>f.Name=="MacroHelp")==help,"Duplicate help window.");
-            for(int i=0;i<8;i++)
+            for(int i=0;i<9;i++)
             {
                 if (i>0) Press(help,"Next");
                 Require(Find<Button>(help,"Topic"+i).ForeColor==Color.White,"Wrong help topic");
                 Capture(help,"help-"+i);
             }
             Require(Find<Button>(help,"Topic7").Text.Trim()=="External lines","Missing external line guide.");
+            Require(Find<Button>(help,"Topic8").Text.Trim()=="Air sensing","Missing sensing outlet guide.");
             Press(help,"Previous");
             Press(help,"Topic0");
             Press(help,"CloseHelp");
@@ -630,6 +659,7 @@ namespace FixtureChecker
                 Require(picker.AllVisibleSelected && picker.SelectedNames.SequenceEqual(new[] { "a", "b", "c" }),
                     "Assembly default omitted an available visible part or included an unavailable one.");
                 CheckExternalOption(form);
+                CheckSensingOption(form);
                 picker.SelectNames("C","d","c");
                 Require(picker.SelectedNames.SequenceEqual(new[] { "c" }), "Manual selection included an unavailable part.");
                 var slider = Find<TrackBar>(form, "Cutoff");
@@ -774,6 +804,14 @@ namespace FixtureChecker
                     Require(list.Visible && list.RowCount==count && count>1 && !(list.Rows[1].Tag is Advice) &&
                         Object.ReferenceEquals(scan,form.TestSnapshot),"The switch lost the expanded group or repeated the scan.");
                     CheckHelp(form);
+                    var diameter=Find<TextBox>(form,"MaxSensingDiameter");
+                    diameter.Text=".03125";
+                    Require(Find<Label>(form,"SensingHint").Text=="Run again" &&
+                        form.TestSnapshot==scan && scan.MaxSensingDiameter==.0625,
+                        "Editing a future sensing limit changed the completed results.");
+                    diameter.Text=".0625";
+                    Require(Find<Label>(form,"SensingHint").Text=="Next run" && form.TestSnapshot==scan,
+                        "Returning to the original diameter left a stale pending setting.");
                     if (inspect!=null)
                     {
                         SwitchView(form,true);

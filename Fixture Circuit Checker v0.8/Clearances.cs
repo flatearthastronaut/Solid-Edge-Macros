@@ -27,7 +27,7 @@ namespace FixtureChecker
             return value > 0 && !double.IsInfinity(value);
         }
 
-        private static double Inches(string text, string label)
+        internal static double Inches(string text, string label, string example=".250")
         {
             double value;
             const NumberStyles styles = NumberStyles.AllowDecimalPoint |
@@ -35,7 +35,7 @@ namespace FixtureChecker
             // Do not treat a local decimal separator as a thousands separator.
             if ((!double.TryParse(text, styles, CultureInfo.CurrentCulture, out value) &&
                  !double.TryParse(text, styles, CultureInfo.InvariantCulture, out value)) || !Valid(value))
-                throw new ArgumentException("Enter a positive inch value for " + label + ", such as .250.");
+                throw new ArgumentException("Enter a positive inch value for " + label + ", such as " + example + ".");
             return value;
         }
 

@@ -25,9 +25,9 @@ namespace FixtureChecker
         sealed class HelpWindow : Form
         {
             readonly CheckerWindow owner;
-            static readonly string[] names={"Starting a check","Basic and Detailed","Clearance rules","Circuit tracing","Connections","Plugs and seals","Piston chambers","External lines"};
-            static readonly string[] icons={"assembly","filter","clearance","trace","integrity","seal","seal","external"};
-            static readonly string[] diagrams={"picker","views","counterbores","path","joint","plug","piston","external"};
+            static readonly string[] names={"Starting a check","Basic and Detailed","Clearance rules","Circuit tracing","Connections","Plugs and seals","Piston chambers","External lines","Air sensing"};
+            static readonly string[] icons={"assembly","filter","clearance","trace","integrity","seal","seal","external","inlet"};
+            static readonly string[] diagrams={"picker","views","counterbores","path","joint","plug","piston","external","sensing"};
             readonly Button[] links=new Button[names.Length];
             readonly Control[] sections=new Control[names.Length];
             readonly Button previous,next;
@@ -104,7 +104,7 @@ namespace FixtureChecker
 
                 sections[2]=Topic("Check wall thickness within each part",
                     "clearance","Set limits in Detailed View under Clearances",
-                    "Both limits start at .250 in. Between circuits compares different colors. To other holes compares passages with other bores, including pilots and screw holes. Same-color pairs are exempt from gap checks.",
+                    "Both minimum gaps start at .250 in. Compare different circuits or check passages against other holes. Same-color pairs are exempt. The air sensing limit applies separately to outlet diameter.",
                     "seal","Exclude face-seal and SAE port counterbores",
                     "On by default. A pair can still appear if the drills or taps are close. Click it to see the measured faces. Clear the box to include recess walls and floors without rescanning. Tracing and hardware checks stay the same.",
                     "review","Gaps display to three decimal places",
@@ -159,6 +159,15 @@ namespace FixtureChecker
                     "In Detailed View, choose External lines. Clear Issues only to see matches. Tube and passage styles must match, including the finish. A connection between Red and Red (dull) flags a possible cross-feed.",
                     "review","Check the installation separately",
                     "The clearance limits apply to drilled passages. Check hose routing clearances, seals at tube joints and pressure ratings separately.");
+                sections[8]=Topic("Recognize open air sensing holes",
+                    "inlet","Check the tip and the fixture side",
+                    "An air sensing hole opens at the part stop and has a face seal at the fixture. The passage can step down to a smaller tip or run straight through a short stop.",
+                    "slider","Set the maximum outlet diameter",
+                    "Open Detailed View and choose Clearances. Max air sensing \u00D8 starts at .0625 in. Enter the largest allowed tip diameter in inches and click Run checks. Restore defaults returns it to .0625 in.",
+                    "trace","Follow one circuit to the outlet",
+                    "An unpainted sensing tip can take its circuit from one unambiguous colored feed. Check openings with uncertain routing against the schematic.",
+                    "integrity","Inspect the result",
+                    "In Detailed View, open All checks and choose Connections. Clear Issues only to see recognized outlets. Select Include seals and plugs and run again to check the fixture-side O-ring.");
                 foreach(var section in sections) content.Controls.Add(section);
                 previous=NavButton("Previous","Previous");
                 next=NavButton("Next","Next");
@@ -289,6 +298,7 @@ namespace FixtureChecker
                     else if(diagrams[page]=="path") DrawPath(g,bold,ink);
                     else if(diagrams[page]=="joint") DrawJoint(g,bold,ink);
                     else if(diagrams[page]=="external") DrawExternal(g,bold,ink);
+                    else if(diagrams[page]=="sensing") DrawSensing(g,bold,ink);
                     else if(diagrams[page]=="piston")
                     {
                         g.DrawString("Piston O-ring",bold,ink,72,2);
@@ -299,6 +309,34 @@ namespace FixtureChecker
                     }
                 }
                 g.Restore(saved);
+            }
+
+            // Both sections have the same fixture-side O-ring and the same
+            // outlet diameter. Only the taller stop has a larger feed bore.
+            static void DrawSensing(Graphics g,Font label,Brush ink)
+            {
+                using(var metal=new SolidBrush(Color.FromArgb(209,225,231)))
+                using(var air=new SolidBrush(Color.FromArgb(134,223,235)))
+                using(var arrow=new Pen(Teal,3) {EndCap=LineCap.ArrowAnchor})
+                {
+                    for (int i=0;i<2;i++)
+                    {
+                        int x=56+114*i, top=i==0?21:48;
+                        g.FillRectangle(metal,x-41,top,82,104-top);
+                        g.DrawRectangle(Pens.SlateGray,x-41,top,82,104-top);
+                        g.DrawLine(Pens.SlateGray,x-41,84,x+41,84);
+                        g.FillRectangle(air,x-12,74,24,30);
+                        if (i==0) g.FillRectangle(air,x-12,46,24,29);
+                        g.FillRectangle(air,x-4,top,8,74-top);
+                        foreach (int at in new[]{x-25,x+12})
+                        {
+                            g.FillEllipse(Brushes.Orange,at,74,13,10);
+                            g.DrawEllipse(Pens.SlateGray,at,74,13,10);
+                        }
+                        g.DrawLine(arrow,x,68,x,top-17);
+                        g.DrawString(i==0?"Stepped":"Straight",label,ink,x-25,111);
+                    }
+                }
             }
 
             static void DrawExternal(Graphics g,Font label,Brush ink)

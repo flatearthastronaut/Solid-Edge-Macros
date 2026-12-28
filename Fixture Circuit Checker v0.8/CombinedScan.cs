@@ -19,6 +19,7 @@ namespace FixtureChecker
         // A circuit-only run still has assembly poses and joints. Keep the
         // scope of the actual scan independent of the current UI selection.
         public bool HardwareChecked;
+        public double MaxSensingDiameter=TraceEngine.DefaultSensingDiameter;
         public bool ExternalChecked;
         public int TubeCount;
         public int FaceCount;
@@ -46,10 +47,15 @@ namespace FixtureChecker
                     (ChamberOpenings!=null && openings!=null && ChamberOpenings.SetEquals(openings));
             }
 
-            public void Measure(Targets envelope,Func<int,int,double> distance,Func<bool> cancel,Action<ScanProgress> progress)
+            public void Measure(Targets envelope,Func<int,int,double> distance,Func<bool> cancel,Action<ScanProgress> progress,
+                IEnumerable<IntegrityFinding> sensing=null)
             {
                 List<Surface> complete;
                 var drilled=TraceEngine.ClearanceFaces(Faces,cancel,out complete);
+                // Both clearance lists share these exact tip faces. Apply the
+                // feed color only after the local entrance rules reset them.
+                if (sensing!=null)
+                    foreach (var tip in sensing) tip.First.InferredCircuit=tip.SensingFeedColor;
                 Pairs=Scan.Run(drilled,complete,envelope,distance,cancel,progress,out WithCounterbores,ChamberOpenings);
             }
 
@@ -99,7 +105,8 @@ namespace FixtureChecker
         }
 
         public static CombinedScan Read(string[] selections, Targets limits, Func<bool> cancel, Action<ScanProgress> progress,
-            bool allVisible=false, Func<CircuitColorException,bool> allowUncolored=null, bool includeHardware=true, bool includeExternal=false)
+            bool allVisible=false, Func<CircuitColorException,bool> allowUncolored=null, bool includeHardware=true, bool includeExternal=false,
+            double maxSensingDiameter=TraceEngine.DefaultSensingDiameter)
         {
             // Visibility can change while the picker is open. Take a fresh
             // occurrence inventory on this STA before activating any part.
@@ -109,7 +116,7 @@ namespace FixtureChecker
             {
                 try
                 {
-                    var result = Inspect(selections,limits,cancel,progress,session,choices,allowUncolored,includeHardware,includeExternal);
+                    var result = Inspect(selections,limits,cancel,progress,session,choices,allowUncolored,includeHardware,includeExternal,maxSensingDiameter);
                     result.VisibleChoices = choices;
                     return result;
                 }
@@ -141,13 +148,13 @@ namespace FixtureChecker
 
         static CombinedScan Inspect(string[] selections, Targets limits, Func<bool> cancel,
             Action<ScanProgress> progress, ActivationScope session, List<PartChoice> choices,
-            Func<CircuitColorException,bool> allowUncolored, bool includeHardware, bool includeExternal)
+            Func<CircuitColorException,bool> allowUncolored, bool includeHardware, bool includeExternal,double maxSensingDiameter)
         {
             bool allVisible = choices!=null;
             var byName = allVisible ? choices.Where(p=>p.Visible && p.Available).ToDictionary(p=>p.Name) : null;
             if (selections == null || selections.Length == 0)
                 throw new InvalidOperationException(allVisible ? "No eligible visible parts. Show the parts to check and reload." : "Choose at least one part.");
-            var snapshot = new CombinedScan { Envelope = ClearanceResults.Envelope(limits),
+            var snapshot = new CombinedScan { Envelope = ClearanceResults.Envelope(limits), MaxSensingDiameter=maxSensingDiameter,
                 Measurements = new List<Finding>(), WithCounterbores=new List<Finding>() };
             var bodies = new Dictionary<string,List<Surface>>();
             var cache = new Dictionary<Tuple<string,int>,LocalPart>();
@@ -261,7 +268,7 @@ namespace FixtureChecker
                     if (!allowUncolored(error)) return false;
                     snapshot.AllowedUncoloredDrills=error.Missing.Length;
                     return true;
-                },snapshot.HardwareChecked,recesses,external,readMate)
+                },snapshot.HardwareChecked,recesses,external,readMate,maxSensingDiameter)
                 .OrderBy(x => x.Status == "Error" ? 0 : x.Status == "Review" ? 1 : 2)
                 .ThenBy(x => x.Circuit).ThenBy(x => x.Check).ToList();
             // A side port can be the only place a conflicting style appears.
@@ -274,6 +281,10 @@ namespace FixtureChecker
             // Do not measure until color validation or explicit confirmation.
             var entrances=snapshot.Integrity.Where(r=>r.ChamberOpenings!=null).GroupBy(r=>r.First.Selection)
                 .ToDictionary(g=>g.Key,g=>new HashSet<long>(g.SelectMany(r=>r.ChamberOpenings)));
+            // The same stop file can be fed by different circuits or have
+            // no mate. Inferred clearance colors belong to this instance only.
+            var sensing=snapshot.Integrity.Where(r=>r.SensingFeedColor!=null).ToLookup(r=>r.First.Selection);
+            foreach (var group in sensing) snapshot.Uncolored.Remove(group.Key);
             cache.Clear();
             foreach (var pair in bodies.Where(b=>!snapshot.Uncolored.Contains(b.Key) && !snapshot.ClampPorts.Contains(b.Key)))
             {
@@ -282,7 +293,8 @@ namespace FixtureChecker
                 HashSet<long> openings;
                 entrances.TryGetValue(pair.Key,out openings);
                 LocalPart local;
-                if (!String.IsNullOrWhiteSpace(where.Part) && cache.TryGetValue(key,out local) && local.SameOpenings(openings))
+                bool reusable=!sensing.Contains(pair.Key) && !String.IsNullOrWhiteSpace(where.Part);
+                if (reusable && cache.TryGetValue(key,out local) && local.SameOpenings(openings))
                     local = local.CopyFor(pair.Key,cancel,pair.Value);
                 else
                 using (var source = new SolidEdgeSource(pair.Key,session,allVisible))
@@ -292,9 +304,9 @@ namespace FixtureChecker
                     local.Measure(snapshot.Envelope,source.Distance,cancel,p => {
                             p.Part=pair.Key;
                             if (progress!=null) progress(p);
-                        });
+                        },sensing[pair.Key]);
                     source.VerifyCurrent();
-                    if (!String.IsNullOrWhiteSpace(where.Part)) cache[key]=local;
+                    if (reusable) cache[key]=local;
                 }
                 snapshot.Measurements.AddRange(local.Pairs);
                 snapshot.WithCounterbores.AddRange(local.WithCounterbores);

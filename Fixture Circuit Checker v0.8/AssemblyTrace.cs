@@ -11,8 +11,10 @@ namespace FixtureChecker
             Func<Surface,V,V,bool> hasFace = null, bool requireColors = false,
             Func<CircuitColorException,bool> allowUncolored = null, bool includeHardware = true,
             List<PortRecess> recesses = null, ExternalInventory external = null,
-            Func<string,Tuple<ScanLocation,List<Surface>>> readMate = null)
+            Func<string,Tuple<ScanLocation,List<Surface>>> readMate = null, double maxSensingDiameter=DefaultSensingDiameter)
         {
+            if (!(maxSensingDiameter>0) || Double.IsInfinity(maxSensingDiameter))
+                throw new ArgumentOutOfRangeException("maxSensingDiameter");
             var bodies = new List<TraceEngine>();
             var used = new HashSet<Hardware>();
             var inspected = new HashSet<Tuple<Hardware,Surface>>();
@@ -56,7 +58,8 @@ namespace FixtureChecker
             }
             // A ring or plug can itself have flat faces. Never use those
             // faces as the component opposing a seal recess.
-            Join(paths,bodies.Where(b => !closures.Contains(b.selection)).ToList(),cancel,hasFace);
+            var solids=bodies.Where(b => !closures.Contains(b.selection)).ToList();
+            Join(paths,solids,cancel,hasFace);
             PairRecesses(paths,recesses,cancel);
             if (external!=null) ConnectExternal(paths,bodies,locations,external,cancel);
 
@@ -78,6 +81,8 @@ namespace FixtureChecker
             // was not selected can prove an interface, never bridge two paths.
             if (includeHardware && hardware!=null && readMate!=null)
                 PairSealMates(networks.SelectMany(n=>n),hardware,accessories,readMate,cancel);
+            foreach (var network in networks)
+                IdentifySensingOutlets(network,solids,maxSensingDiameter,hasFace,cancel);
             if (requireColors) RequireColors(paths,networks,locations,cancel,allowUncolored);
             // Continuing without a colored seed cannot establish a route.
             // Keep this lack of coverage explicit even with no other findings.
@@ -214,6 +219,10 @@ namespace FixtureChecker
                     ++unknown;
                     continue;
                 }
+                // The same cylindrical face can serve both ends of a short
+                // through drill. Defer only its outlet until Joint has had
+                // a chance to check the opposite seal in either walk order.
+                if (m==m.Path.SensingExit) continue;
                 if (includeHardware)
                     body.Endpoint(m,ref terminals,ref supplies,ref plugs,ref unknown,ref exposed,ref aligned);
                 else
@@ -240,6 +249,12 @@ namespace FixtureChecker
                     }
                 }
             }
+            int sensing=0;
+            foreach (var path in paths.Where(p=>p.SensingExit!=null))
+            {
+                if (ReportSensingOutlet(path,includeHardware)) { ++terminals; ++sensing; }
+                else ++unknown;
+            }
             var issues = new List<string>();
             bool mixed = label.Contains(" + ");
             if (mixed) issues.Add("Different passage colors meet. Verify possible cross-feed.");
@@ -261,6 +276,8 @@ namespace FixtureChecker
                 issues.Add("Dead end. All external openings are plugged.");
             else if (dead) issues.Add("Dead end. No path from a supply to a delivery point.");
             else if (!externalStop && includeHardware && supplies == 0 && terminals < 2) issues.Add("No confirmed supply and delivery pair.");
+            else if (sensing>0 && terminals==sensing && supplies==0)
+                issues.Add("Verify the supply to the air sensing outlets.");
             if (exposed != 0) issues.Add(Quantity(exposed,"face-seal port")+" without a mate.");
             if (supplies > 1) issues.Add("Multiple supplies.");
             if (includeHardware && !dead && supplies != 0 && terminals == 0) issues.Add("No delivery found.");
@@ -270,6 +287,7 @@ namespace FixtureChecker
                 Quantity(crossings/2,"joint"),Quantity(terminals+supplies-chambers,includeHardware ? "external port" : "possible flow opening"),
                 Quantity(plugs,includeHardware ? "matched plug" : "access seat"))+".";
             if (chambers>0) summary+=" "+Quantity(chambers,"piston chamber")+".";
+            if (sensing>0) summary+=" "+Quantity(sensing,"air sensing outlet")+".";
             if (externalStop) summary="Externally plumbed component. Alternate inlet. "+summary;
             if (tubes>0) summary+=" "+Quantity(tubes,"external line")+", "+Quantity(paths.Count(p=>p.Fitting),"fitting")+".";
             if (!includeHardware) summary += " Geometry only. Hardware not checked.";

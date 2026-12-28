@@ -19,6 +19,8 @@ namespace FixtureChecker
             public bool Tube, Fitting, SidePort;
             public bool ExternallyPlumbed;
             public Surface Feed;
+            public Mouth SensingExit;
+            public string SensingColor;
         }
 
         sealed class Mouth
@@ -30,6 +32,7 @@ namespace FixtureChecker
             public Mouth Peer;
             public Mouth SealMate;
             public bool UnverifiedFeed;
+            public bool SealMatched;
             public PortRecess AlignedRecess;
             public List<Mouth> Nearby = new List<Mouth>();
             public bool Flat;
@@ -267,6 +270,7 @@ namespace FixtureChecker
                     foreach (var gland in part.Bores.Where(b => b.Id==seat.Face.Id && Gland(b)))
                         inspectedGlands.Add(Tuple.Create(part,gland));
                 var ring = Seal(m.Face,seat.Point,seat.Inward,seat.Ring,target);
+                seat.SealMatched=ring.Status=="Matched";
                 if (backedInlet && ring.Status=="Matched") row.Status="Matched";
                 ring.Against = face;
                 ring.Focus = m.Local;

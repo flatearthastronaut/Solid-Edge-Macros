@@ -137,7 +137,7 @@ namespace FixtureChecker
                 }
             }
             if(key=="Check") icon=text.Contains("plug")?"plug":text=="O-ring" || text=="Piston O-ring"?"seal":text=="Trace"?"trace":
-                text=="Color"?"review":text.Contains("inlet") || text=="Fitting"?"inlet":
+                text=="Color"?"review":text.Contains("inlet") || text=="Fitting" || text==TraceEngine.SensingCheck?"inlet":
                 text=="Transfer" || text=="Connection" || text=="Piston chamber"?"integrity":text=="Block-off"?"plug":"part";
             if(key=="Action") icon="trace";
             if(icon==null && !dot) return;
@@ -216,7 +216,7 @@ namespace FixtureChecker
                 case 6: rows=rows.Where(x=>x.Status=="Error"); break;
                 case 7: rows=rows.Where(x=>x.Status=="Review"); break;
                 case 8: rows=rows.Where(x=>CombinedScan.IsPlug(x) && x.Status=="Matched"); break;
-                case 9: rows=rows.Where(x=>x.Check=="Connection" || x.Check=="Piston chamber" || x.Check=="Block-off" || x.MissingMate ||
+                case 9: rows=rows.Where(x=>x.Check=="Connection" || x.Check==TraceEngine.SensingCheck || x.Check=="Piston chamber" || x.Check=="Block-off" || x.MissingMate ||
                     (x.Check=="O-ring" && x.Against!=null)); break;
                 case 10: rows=rows.Where(x=>x.Check=="Color" ||
                     (x.Check=="Trace" && x.Circuit.Contains(" + "))); break;
