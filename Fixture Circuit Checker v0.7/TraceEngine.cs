@@ -76,18 +76,62 @@ namespace FixtureChecker
             return null;
         }
 
-        // Keep actual feature colors intact for cross-feed checks. A copied
-        // SAE port sometimes loses paint on the whole coaxial feed. Infer
-        // that feed's clearance color only when the port shape and a single
-        // connected color agree. Never propagate it to an unrelated hole.
-        public static List<Surface> ClearanceFaces(List<Surface> faces, Func<bool> cancel)
+        // Only the clearance solver sees these subsets. Trace, color validation
+        // and the physical hardware checks still use the original topology.
+        public static List<Surface> ClearanceFaces(List<Surface> faces, Func<bool> cancel, bool excludeCounterbores=true)
         {
+            List<Surface> all;
+            var drilled=ClearanceFaces(faces,cancel,out all);
+            return excludeCounterbores ? drilled : all;
+        }
+
+        public static List<Surface> ClearanceFaces(List<Surface> faces, Func<bool> cancel, out List<Surface> all)
+        {
+            foreach(var face in faces)
+            {
+                face.InferredCircuit=null;
+                face.ClearanceTapId=null;
+            }
             var graph = new TraceEngine(faces,null) { placement=new Pose() };
             var skip = graph.SaeEntrances(cancel);
-            // Exclude these faces before finding the closest pair. Filtering
-            // a completed result would also hide the next closest drilled wall.
-            return faces.Where(f => !graph.exterior.Contains(f) && !skip.Contains(f) &&
-                (!graph.relief.Contains(f) || SaeLip(f))).ToList();
+            graph.FaceSealRecesses(skip,cancel);
+            // Always retain the previous exclusions for exterior rounds and
+            // dry access reliefs. Include SAE collars only in the complete set.
+            // Interrupted SAE collars may touch multiple decks and resemble
+            // an exterior round. Verified port geometry resolves that case.
+            all = faces.Where(f => f.ClearanceTapId.HasValue || (!graph.exterior.Contains(f) &&
+                (!graph.relief.Contains(f) || SaeLip(f)))).ToList();
+            return skip.Count==0 ? all : all.Where(f=>!skip.Contains(f)).ToList();
+        }
+
+        void FaceSealRecesses(HashSet<Surface> skip,Func<bool> cancel)
+        {
+            foreach (var lip in adjacent.Keys.Where(s=>s.Kind==Surface.Cylinder))
+            {
+                if (cancel!=null && cancel()) throw new OperationCanceledException();
+                // Match the same supported diameter AND .052 depth as the
+                // seal check. The seat must open at a deck and have its own
+                // annular floor or a blind block-off disk. A .052-long step
+                // inside another bore or an ordinary through wall stays in.
+                if (FaceSeal(lip)==null || !adjacent[lip].Any(f=>f.Kind==Surface.Plane && Boundary(f))) continue;
+                var floors=adjacent[lip].Where(f=>f.Kind==Surface.Plane && !Boundary(f)).ToArray();
+                if (floors.Length!=1) continue;
+                var floor=floors[0];
+                if (floor.Edges.Length!=1)
+                {
+                    var inner=adjacent[floor].Where(f=>f!=lip).ToArray();
+                    if (inner.Length!=1) continue;
+                    var feed=inner[0];
+                    if (!lip.Coaxial(feed) || feed.Radius>=lip.Radius) continue;
+                    // If only the recess was painted, keep its one unambiguous
+                    // clearance color on the feed. Never edit a CAD style or
+                    // satisfy the separate requirement to paint circuit drills.
+                    string color=ColorLabel(new[]{lip,floor,feed});
+                    if (feed.Circuit=="" && color!="" && !color.Contains(" + ")) feed.InferredCircuit=color;
+                }
+                skip.Add(lip);
+                skip.Add(floor);
+            }
         }
 
         bool Koenig(Surface f)

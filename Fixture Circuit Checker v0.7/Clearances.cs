@@ -192,8 +192,17 @@ namespace FixtureChecker
             var cylinders = faces.Where(f => f.Kind == 10).ToList();
             var joins = cylinders.ToDictionary(f => f, f => new List<Surface>());
             var ends = cylinders.ToDictionary(f => f, f => new List<Surface>());
+            // Never cross a common floor to find port ownership. A verified
+            // SAE collar belongs to its own tap, even if it is unpainted or
+            // split by adjacent ports. Do not compare it with its own drill.
+            var collars=cylinders.Where(f=>f.ClearanceTapId.HasValue).ToLookup(f=>f.ClearanceTapId.Value);
             foreach (var c in cylinders)
             {
+                foreach (var lip in collars[c.Id])
+                {
+                    joins[c].Add(lip);
+                    joins[lip].Add(c);
+                }
                 joins[c].AddRange(neighbors[c].Where(n => n.Kind == 10 && Coaxial(c, n)));
                 // A larger cross-drill can remove a complete band of wall.
                 // Rejoin only fragments of the same generating bore on the
@@ -263,15 +272,57 @@ namespace FixtureChecker
         public static List<Finding> Run(List<Surface> faces, Targets targets,
             Func<int, int, double> distanceInches, Func<bool> cancelled, Action<ScanProgress> progress)
         {
+            List<Finding> unused;
+            return Run(faces,faces,targets,distanceInches,cancelled,progress,out unused);
+        }
+
+        // Removing a recess may expose another gap on the very same pair
+        // of holes. Rebuild both sets of bores before comparing their faces,
+        // even when the recessed walls touch. A post-scan filter would lose
+        // the undercut drill in that case, and could still highlight the lip.
+        public static List<Finding> Run(List<Surface> drilled, List<Surface> complete, Targets targets,
+            Func<int,int,double> distanceInches, Func<bool> cancelled, Action<ScanProgress> progress,
+            out List<Finding> withCounterbores)
+        {
             if (cancelled()) throw new OperationCanceledException();
-            var bores = BuildBores(faces);
-            var sources = bores.Where(b => b.Circuit.Length > 0).ToList();
-            if (sources.Count == 0)
+            bool distinct=drilled.Count!=complete.Count;
+            var bores=BuildBores(drilled);
+            var full=distinct ? BuildBores(complete) : bores;
+            int total=bores.Count(b=>b.Circuit!="")+(distinct ? full.Count(b=>b.Circuit!="") : 0);
+            // An isolated painted block-off can legitimately leave zero
+            // eligible drilled bores when counterbores are excluded.
+            if (total==0)
                 throw new CircuitColorException("No color-coded passage bores were found.");
+            int done=0;
+            progress(new ScanProgress(ScanStage.Passages,0,total));
+            Action advance=()=>progress(new ScanProgress(ScanStage.Passages,++done,total));
+            var measure=distinct ? SharedDistances(distanceInches) : distanceInches;
+            var pairs=Minima(bores,targets,measure,cancelled,advance);
+            withCounterbores=distinct ? Minima(full,targets,measure,cancelled,advance) : pairs;
+            return pairs;
+        }
+
+        // Cache one local solid only. Face IDs are local, and Solid Edge's
+        // minimum distance is symmetric. Lazy also retains a failed call for
+        // the alternate set, without retaining the COM reader in the snapshot.
+        static Func<int,int,double> SharedDistances(Func<int,int,double> measure)
+        {
+            var cache=new Dictionary<long,Lazy<double>>();
+            return (a,b)=>{
+                long key=((long)Math.Min(a,b)<<32) | (uint)Math.Max(a,b);
+                Lazy<double> value;
+                if (!cache.TryGetValue(key,out value))
+                    cache.Add(key,value=new Lazy<double>(()=>measure(a,b),false));
+                return value.Value;
+            };
+        }
+
+        static List<Finding> Minima(List<Bore> bores, Targets targets,
+            Func<int,int,double> distanceInches, Func<bool> cancelled, Action advance)
+        {
             var rows = new List<Finding>();
             var visited = new HashSet<Bore>();
-            progress(new ScanProgress(ScanStage.Passages, 0, sources.Count));
-            foreach (var first in sources)
+            foreach (var first in bores.Where(b=>b.Circuit!=""))
             {
                 visited.Add(first);
                 foreach (var other in bores)
@@ -326,7 +377,7 @@ namespace FixtureChecker
                     }
                 }
                 // Count a passage only after checking all candidate bore pairs.
-                progress(new ScanProgress(ScanStage.Passages, visited.Count, sources.Count));
+                advance();
             }
             return rows.OrderBy(r => r.Gap ?? -1).ThenBy(r => r.First.Id).ThenBy(r => r.Second.Id).ToList();
         }

@@ -16,6 +16,9 @@ namespace FixtureChecker
         }
         public string ClearanceCircuit { get { return InferredCircuit ?? Circuit; } }
         public string InferredCircuit;
+        // An interrupted SAE spotface may have several walls sharing a
+        // floor with other ports. Keep only the verified local tap ID.
+        public int? ClearanceTapId;
         public bool Counterdrill, NativeHole;
         public double[] Low, High, Axis, Origin;
         public double Radius;

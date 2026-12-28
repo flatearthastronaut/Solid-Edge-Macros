@@ -29,6 +29,12 @@ namespace FixtureChecker
                 groups[0].Items.Single()==touch && groups[2].Items.Single()==invalid,
                 "Separate contacts, below-target gaps and failed measurements.");
             var gaps=groups[1];
+            Require(gaps.Hint.Contains(small.Gap.Value.ToString("0.000")+" in") &&
+                !gaps.Hint.Contains(small.Gap.Value.ToString("0.0000")) &&
+                gaps.Items.Cast<Finding>().First().Gap==.06729371,"Only the visible gap should round to three places.");
+            var edge=new Finding {Status="Review",Gap=.24999,Other="Other"};
+            Require(new ClearanceResults(new Targets(),new System.Collections.Generic.List<Finding>{edge}).Configured().Count==1 &&
+                edge.Gap.Value.ToString(Advice.GapFormat)==.25.ToString("0.000"),"Rounding changed the clearance comparison.");
             Require(gaps.Items.SequenceEqual(new object[]{small,large}) &&
                 gaps.Title.Contains(.25.ToString("0.000",CultureInfo.CurrentCulture)),
                 "The selected limit and the smallest gap should guide a group.");

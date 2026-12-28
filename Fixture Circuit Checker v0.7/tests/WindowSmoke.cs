@@ -683,12 +683,17 @@ namespace FixtureChecker
                         Require(RunChecks(form,"plug-colors")==null,"Unexpected color warning.");
                         Capture(form,"circuits-only");
                         Require(hardwareTab.Text.Contains("Not checked") && label.Text.Contains("Run 1"),"Incorrect scan scope.");
-                        var dead=(Advice)Find<Button>(form,"Inspect0").Tag;
+                        var list=Find<DataGridView>(form,"IssueList");
+                        Require(list.Visible && Find<CheckBox>(form,"BasicExcludeCounterbores").Checked &&
+                            Find<CheckBox>(form,"ExcludeCounterbores").Checked,"Default exclusion not available.");
+                        var dead=(Advice)list.Rows[0].Tag;
                         Console.WriteLine("Circuit stage: "+dead.Title);
                         Require(dead.Items.Length==14 && dead.Items.Cast<IntegrityFinding>().All(x=>x.DeadEnd),
                             "Circuit checks must retain dead-end detection.");
-                        Press(form,"Inspect0");
-                        Press(form,"NextIssue");
+                        Click(list,list.Rows[0]);
+                        Require(list.RowCount==15 && list.Rows[2].Tag==dead.Items[1] && sets.Count==before &&
+                            start.Matches(new Camera(view)),"Expansion must list all 14 locations without changing the view.");
+                        Click(list,list.Rows[2]);
                         Require(sets.Count==before+1 && !start.Matches(new Camera(view)),"Missing guided trace.");
                         var inspected=new Camera(view);
                         Capture(form,"basic-inspect");
@@ -699,12 +704,13 @@ namespace FixtureChecker
                             sets.Count==before+1 && inspected.Matches(new Camera(view)),"View toggle changed the selection, camera or scan.");
                         Capture(form,"detailed-inspect");
                         Press(form,"BasicView");
-                        Require(Find<Label>(form,"Position").Text=="2 of 14" && inspected.Matches(new Camera(view)),
-                            "Lost Basic inspection on view toggle.");
-                        Press(form,"PreviousIssue");
+                        Require(list.SelectedRows.Count==1 && list.SelectedRows[0].Tag==dead.Items[1] &&
+                            inspected.Matches(new Camera(view)),"Lost expanded selection on view toggle.");
+                        Click(list,list.Rows[1]);
                         Press(form,"RestoreView");
                         Require(sets.Count==before && start.Matches(new Camera(view)),"Guided inspection failed to restore.");
-                        Press(form,"AllIssues");
+                        Click(list,list.Rows[0]);
+                        Require(list.RowCount==1 && list.Rows[0].Tag is Advice,"A second click should collapse the issue.");
                         Press(form,"HardwareTab");
                         hardware.Checked=true;
                         Require(hardwareTab.Text.Contains("Not checked") && label.Text.Contains("Run 1"),"Checkbox rewrote earlier results.");
@@ -714,10 +720,18 @@ namespace FixtureChecker
                         WaitForWork(form,true);
                         Require(hardware.Checked && !hardwareTab.Text.Contains("Not checked") && label.Text.Contains("Run 2"),"Missing full scan.");
                         Capture(form,"hardware-full");
-                        var mates=(Advice)Find<Button>(form,"Inspect0").Tag;
+                        var mates=(Advice)list.Rows[0].Tag;
                         Require(mates.Items.Length==3 && mates.Items.Cast<IntegrityFinding>().All(x=>x.MissingMate),
                             "Three face seals must have missing mates.");
-                        Press(form,"Inspect0");
+                        Click(list,list.Rows[0]);
+                        Click(list,list.Rows[4]);
+                        Require(list.RowCount==6 && list.Rows[1].Tag==mates.Items[0] && list.Rows[5].Tag is IntegrityFinding &&
+                            !Find<CheckBox>(form,"BasicExcludeCounterbores").Visible,"Could not expand multiple hardware groups.");
+                        Capture(form,"hardware-expanded");
+                        Press(form,"CollapseAll");
+                        Require(list.RowCount==2,"Collapse all left an expanded group.");
+                        Click(list,list.Rows[0]);
+                        Click(list,list.Rows[1]);
                         Press(form,"DetailedView");
                         Require(grid.SelectedRows.Count==1 && grid.SelectedRows[0].Tag==mates.Items[0] &&
                             Findings<IntegrityFinding>(grid).All(x=>Advice.TabFor(x)==1),"Hardware tab leaked other results.");
@@ -1021,8 +1035,10 @@ namespace FixtureChecker
                             defaultRows.All(x => x.First.Selection==x.Second.Selection),
                             "No results or a clearance measured across different parts.");
                         Console.WriteLine("21922 default clearance pairs: " + defaultRows.Length);
-                        if (allowUncolored) Require(defaultRows.Length==147,
-                            "The resumed four-part scan must contain the original 147 clearance pairs.");
+                        var exclusion=Find<CheckBox>(form,"ExcludeCounterbores");
+                        var basicExclusion=Find<CheckBox>(form,"BasicExcludeCounterbores");
+                        Require(exclusion.Checked && gaps.Columns[1].DefaultCellStyle.Format=="0.000",
+                            "Detailed clearance display or default exclusion is incorrect.");
                         if (fourParts)
                         {
                             Require(defaultRows.All(x=>x.Gap.HasValue) &&
@@ -1031,11 +1047,36 @@ namespace FixtureChecker
                                 "A spotface or entrance land still participates in the 21922 clearance scan.");
                             Require(defaultRows.Count(x=>x.Status=="Contact")==5,
                                 "Preserve all five pre-existing contacts on the actual drilled faces.");
+                            var label=Find<Label>(form,"ScanLabel");
+                            var run=label.Text;
+                            var drill=defaultRows.FirstOrDefault(r=>r.First.Id==24797 && r.Second.Id==3882);
+                            Console.WriteLine("21922 nearest after exclusion: "+String.Join(", ",defaultRows
+                                .Where(r=>r.Second.Id==3882).Select(r=>r.First.Caption+" = "+r.Gap)));
+                            Require(drill!=null && drill.Gap.HasValue && !ClearanceResults.Members(defaultRows)
+                                .Any(x=>x.Id==24789 && x.Selection==Expected[0]),"Missing the underlying drill at face seal 24789.");
+                            exclusion.Checked=false;
+                            var included=Findings<Finding>(gaps);
+                            Capture(form,"including-counterbores");
+                            Console.WriteLine("21922 included: "+included.Length+" pairs. SAE at .012: "+
+                                included.Count(r=>r.Gap>0 && Math.Abs(r.Gap.Value-.012)<.00001));
+                            Require(!basicExclusion.Checked && included.Any(r=>r.First.Id==24789 && r.Second.Id==3882 &&
+                                Math.Abs(r.Gap.Value-.095)<.00001) && included.Any(r=>r.Gap>0 && Math.Abs(r.Gap.Value-.012)<.00001),
+                                "Did not restore both face seals and SAE entrances when unchecked.");
+                            Console.WriteLine("PASS 21922 counterbore switch: {0} included, {1} excluded. .095 seal gap now {2:0.000} in at the drill.",
+                                included.Length,defaultRows.Length,drill.Gap);
+                            Press(form,"BasicView");
+                            Require(basicExclusion.Visible && !basicExclusion.Checked,"Basic option did not follow Detailed.");
+                            basicExclusion.Checked=true;
+                            Press(form,"DetailedView");
+                            Require(exclusion.Checked && gaps.RowCount==defaultRows.Length && run==label.Text,
+                                "Restoring exclusion lost the clearance set or ran another scan.");
                         }
                         foreach (var gap in defaultRows.Take(12))
                             Console.WriteLine("{0:0.00000} in {1} {2} / {3}",gap.Gap,gap.First.Selection,gap.First.Caption,gap.Second.Caption);
                         var review = gaps.Rows.Cast<DataGridViewRow>().FirstOrDefault(r=>r.Visible && ((Finding)r.Tag).Gap>0 &&
                             Expected.Contains(((Finding)r.Tag).First.Selection,StringComparer.OrdinalIgnoreCase));
+                        if(fourParts) review=gaps.Rows.Cast<DataGridViewRow>().First(r=>
+                            ((Finding)r.Tag).First.Id==24797 && ((Finding)r.Tag).Second.Id==3882);
                         Require(review!=null || manifoldsOnly,"Missing a measurable clearance on a circuit part.");
                         if (review!=null)
                         {
@@ -1049,9 +1090,11 @@ namespace FixtureChecker
                             var gapCamera=new Camera(view);
                             Press(form,"BasicView");
                             Capture(form,"basic-gap");
-                            Require(Find<Label>(form,"Description").Text.Contains(pair.Gap.Value.ToString("0.0000####")) &&
-                                Find<Label>(form,"Position").Visible,"Detailed clearance did not open its Basic finding.");
-                            Press(form,"AllIssues");
+                            var list=Find<DataGridView>(form,"IssueList");
+                            Require(list.SelectedRows.Count==1 && CheckerWindow.SameFinding(list.SelectedRows[0].Tag,pair) &&
+                                Convert.ToString(list.SelectedRows[0].Cells[0].Value).Contains(pair.Gap.Value.ToString("0.000")+" in"),
+                                "Detailed clearance did not open its Basic finding.");
+                            Press(form,"CollapseAll");
                             Capture(form,"basic-21922");
                             Press(form,"DetailedView");
                             Require(gaps.SelectedRows.Count==1 && CheckerWindow.SameFinding(gaps.SelectedRows[0].Tag,pair) &&
@@ -1060,6 +1103,18 @@ namespace FixtureChecker
                             Press(form,"RestoreView");
                             Require(sets.Count==before && start.Matches(new Camera(view)), "Clearance restore failed.");
                             CheckBulk(form,gaps,sets,before,start,view);
+                            if(fourParts)
+                            {
+                                Find<TrackBar>(form,"Cutoff").Value=125;
+                                Press(form,"HighlightAll");
+                                exclusion.Checked=false;
+                                Require(Findings<Finding>(gaps).Any(x=>x.First.Id==24789 && x.Second.Id==3882) &&
+                                    sets.Count==before+1,"The active slider lost the newly included recess.");
+                                exclusion.Checked=true;
+                                Require(!Findings<Finding>(gaps).Any(x=>x.First.Id==24789 && x.Second.Id==3882) &&
+                                    sets.Count==before+1,"The active slider retained an excluded recess.");
+                                Press(form,"RestoreView");
+                            }
                             circuit.SelectedIndex=circuit.FindStringExact(pair.Circuit);
                             Require(circuit.SelectedIndex>0 && gaps.RowCount==defaultRows.Count(x=>x.Circuit==pair.Circuit ||
                                 x.Other==pair.Circuit), "Circuit filter lost a clearance pair.");

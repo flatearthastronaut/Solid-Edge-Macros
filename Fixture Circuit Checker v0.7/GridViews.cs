@@ -73,7 +73,7 @@ namespace FixtureChecker
                 if (key.EndsWith("(in)"))
                 {
                     column.ValueType=typeof(double);
-                    column.DefaultCellStyle.Format=key=="Gap (in)"?"0.0000####":"0.000#####";
+                    column.DefaultCellStyle.Format=key=="Gap (in)"?Advice.GapFormat:"0.000#####";
                     column.DefaultCellStyle.Alignment=DataGridViewContentAlignment.MiddleRight;
                 }
                 if (flexible && name!="OverviewGrid") column.DefaultCellStyle.WrapMode=DataGridViewTriState.True;

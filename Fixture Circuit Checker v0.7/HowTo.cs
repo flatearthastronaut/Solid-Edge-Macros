@@ -27,7 +27,7 @@ namespace FixtureChecker
             readonly CheckerWindow owner;
             static readonly string[] names={"Starting a check","Basic and Detailed","Clearance rules","Circuit tracing","Connections","Plugs and seals"};
             static readonly string[] icons={"assembly","filter","clearance","trace","integrity","seal"};
-            static readonly string[] diagrams={"picker","views","gap","path","joint","plug"};
+            static readonly string[] diagrams={"picker","views","counterbores","path","joint","plug"};
             readonly Button[] links=new Button[names.Length];
             readonly Control[] sections=new Control[names.Length];
             readonly Button previous,next;
@@ -92,25 +92,25 @@ namespace FixtureChecker
                     "scan","4   Click Run checks",
                     "The checker activates parts as needed and refreshes All Visible Parts when the scan starts. After editing or switching files, use Load active file and run again.");
 
-                sections[1]=Topic("Inspect a finding without scanning again",
+                sections[1]=Topic("Review findings on one screen",
                     "overview","Start in Basic View",
-                    "Circuit Clearance & Connections groups errors and items for review. Sealing & Plugging shows hardware findings after a full check. Not checked means this step is still pending.",
-                    "zoom","Choose Inspect",
-                    "Use Previous and Next to step through a group. All issues returns to the list. Cyan and magenta mark a pair of faces. Yellow shows a trace. Restore view clears the highlights.",
+                    "Circuit Clearance & Connections shows the issues to fix or review. Sealing & Plugging shows hardware findings after a full check. Not checked means that step is still pending.",
+                    "integrity","Expand an issue",
+                    "Click a group heading to list every location underneath it. Keep several groups open to compare them. Click the same heading again to collapse that group.",
+                    "zoom","Click a location to zoom in",
+                    "Solid Edge marks the two faces of a clearance pair in cyan and magenta. A circuit trace appears in yellow. Restore view clears the highlights and returns to the starting camera.",
                     "filter","Switch to Detailed View",
-                    "See the same finding in the table. On the circuit tab, use Overview for paths, Clearances for gaps or All checks for the full list of integrity checks.",
-                    "integrity","Narrow the list",
-                    "Filter by part or circuit. Choose Issues only to hide successful checks in the table. Return to Basic View for guidance. Both views use the same run.");
+                    "See the selected finding in the table without running the check again. Use Overview for paths, Clearances for gaps and All checks for integrity results. Filter by part or circuit to narrow the list.");
 
                 sections[2]=Topic("Check wall thickness within each part",
-                    "clearance","Open Detailed View and choose Clearances",
-                    "The checker measures each selected part separately. Between circuits compares different colors. To other holes compares passages with other bores, including pilots and screw holes. Both start at .250 in.",
-                    "review","Review gaps below the limit",
-                    "SAE checks start at the tapped bore and continue deeper, skipping the spotface and entrance chamfer. Same-color holes are exempt only from gap checks. At a .250 in limit, .240 in appears and .250 in does not.",
+                    "clearance","Set limits in Detailed View under Clearances",
+                    "Both limits start at .250 in. Between circuits compares different colors. To other holes compares passages with other bores, including pilots and screw holes. Same-color pairs are exempt from gap checks.",
+                    "seal","Exclude face-seal and SAE port counterbores",
+                    "On by default in both views. The gap check skips recognized recesses and still checks the tapped and drilled walls. Clear the box to include the recesses without rescanning. Tracing and hardware checks stay the same.",
+                    "review","Gaps display to three decimal places",
+                    "The checker compares the unrounded distance to the limit. A gap displayed as .250 in can fall just below .250 in. Contact means the faces meet. Unmeasured means no distance was available.",
                     "slider","Preview a temporary cutoff",
-                    "Drag the slider from .000 to .500 in to highlight both sides of every measured pair below that value. Contact means the faces meet. Unmeasured means no distance was available. Hover over the status for the reason.",
-                    "restore","Return to your settings",
-                    "Restore view returns to your two typed limits. Restore defaults resets the limits and slider to .250 in. If the new minimum exceeds the measured range, run the checks again.");
+                    "Drag the slider from .000 to .500 in to highlight pairs below the cutoff. Restore view returns to your typed limits. Restore defaults resets them to .250 in. Run again if a limit exceeds the measured range.");
 
                 sections[3]=Topic("Follow a color-coded circuit",
                     "trace","Color each hydraulic and air drill",
@@ -125,7 +125,7 @@ namespace FixtureChecker
                 sections[4]=Topic("Check connections between parts",
                     "assembly","Use actual assembly positions",
                     "Select both mating parts. Each occurrence uses its own position and orientation. A repeated spacer may line up at one location and miss at another. The checker looks for opposing, aligned openings at the joint.",
-                    "integrity","Inspect the connection",
+                    "integrity","Check the mating faces",
                     "In Detailed View, choose All checks and filter by Connections. Click a row to see the mating faces. The checker allows .002 in when matching CAD positions. Use the drawing for manufacturing tolerances.",
                     "review","Review a possible block-off",
                     "A flat face covering a port or a blind pocket can indicate a deliberate closure. The trace stops there. Verify the intended block-off, the mating faces and the seal before accepting it.",
@@ -248,29 +248,70 @@ namespace FixtureChecker
                     }
                     else if(diagrams[page]=="views")
                     {
-                        // Show the same gap in both views so the reader can
-                        // relate a group to one row in the clearance table.
-                        g.DrawString("Basic View",bold,teal,5,0);
-                        g.FillRectangle(Brushes.White,5,21,216,34);
-                        g.DrawRectangle(edge,5,21,216,34);
-                        g.DrawString("1 gap below .250 in",label,ink,12,29);
-                        g.FillRectangle(teal,145,25,71,26);
-                        g.DrawString("Inspect",bold,Brushes.White,158,29);
-                        using(var arrow=new Pen(Teal,2) {EndCap=LineCap.ArrowAnchor})
+                        // One expanded group and one collapsed group show
+                        // where the rows appear before a user clicks a gap.
+                        g.FillRectangle(teal,5,3,216,29);
+                        g.DrawString("2 gaps below .250 in",bold,Brushes.White,30,8);
+                        g.FillRectangle(Brushes.White,5,32,216,60);
+                        g.DrawRectangle(edge,5,32,216,60);
+                        using(var selection=new SolidBrush(Color.FromArgb(205,235,238)))
+                            g.FillRectangle(selection,6,33,214,29);
+                        g.DrawString("Base plate",label,ink,30,38);
+                        g.DrawString("0.095 in",bold,teal,144,38);
+                        g.DrawString("Manifold",label,ink,30,68);
+                        g.DrawString("0.134 in",label,ink,144,68);
+                        g.FillRectangle(Brushes.White,5,99,216,29);
+                        g.DrawRectangle(edge,5,99,216,29);
+                        g.DrawString("3 contacts to check",bold,ink,30,104);
+                        using(var arrow=new Pen(Color.White,2))
                         {
-                            g.DrawLine(arrow,180,59,180,89);
+                            g.DrawLines(arrow,new[] {new Point(12,15),new Point(17,20),new Point(22,15)});
+                            arrow.Color=Teal;
+                            g.DrawLines(arrow,new[] {new Point(15,108),new Point(20,113),new Point(15,118)});
                         }
-                        g.DrawString("Detailed View",bold,teal,5,71);
-                        g.FillRectangle(Brushes.White,5,94,216,34);
-                        g.DrawRectangle(edge,5,94,216,34);
-                        g.DrawLine(edge,109,94,109,128);
-                        g.DrawString("Gap   .240",label,ink,13,102);
-                        g.DrawString("Target   .250",label,ink,118,102);
                     }
+                    else if(diagrams[page]=="counterbores") DrawCounterbores(g,bold,ink);
                     else if(diagrams[page]=="path") DrawPath(g,bold,ink);
                     else if(diagrams[page]=="joint") DrawJoint(g,bold,ink);
                 }
                 g.Restore(saved);
+            }
+
+            static void DrawCounterbores(Graphics g,Font label,Brush ink)
+            {
+                // Dashed walls are the optional recesses. The solid passage
+                // below each shoulder is measured in either checkbox state.
+                using(var metal=new SolidBrush(Color.FromArgb(209,225,231)))
+                using(var skipped=new Pen(Amber,2) { DashStyle=DashStyle.Dash })
+                using(var measured=new Pen(Teal,3))
+                {
+                    g.DrawString("Face seal",label,ink,25,0);
+                    g.DrawString("SAE port",label,ink,141,0);
+                    for(int i=0;i<2;i++)
+                    {
+                        int x=57+112*i;
+                        int bore=i==0?9:16;
+                        int shoulder=i==0?36:47;
+                        g.FillRectangle(metal,x-49,20,98,59);
+                        g.DrawRectangle(Pens.SlateGray,x-49,20,98,59);
+                        g.FillRectangle(Brushes.White,x-33,19,66,17);
+                        g.FillRectangle(Brushes.White,x-bore,36,2*bore,44);
+                        foreach(int side in new[]{-1,1})
+                        {
+                            var lip=new Point(x+side*33,20);
+                            var floor=new Point(lip.X,36);
+                            var wall=new Point(x+side*bore,shoulder);
+                            var land=new Point(wall.X+side*(i==0?0:8),36);
+                            if(i==1) g.FillPolygon(Brushes.White,new[]{land,wall,new Point(wall.X,36)});
+                            g.DrawLines(skipped,new[]{lip,floor,land,wall});
+                            g.DrawLine(measured,wall.X,wall.Y,wall.X,79);
+                        }
+                    }
+                    g.DrawLine(skipped,12,96,40,96);
+                    g.DrawString("Excluded when checked",label,ink,46,87);
+                    g.DrawLine(measured,12,119,40,119);
+                    g.DrawString("Always measured",label,ink,46,110);
+                }
             }
 
             static void DrawPath(Graphics g,Font label,Brush ink)

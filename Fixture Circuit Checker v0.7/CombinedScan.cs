@@ -11,6 +11,7 @@ namespace FixtureChecker
         public readonly Dictionary<string,ScanLocation> Locations = new Dictionary<string,ScanLocation>();
         public List<IntegrityFinding> Integrity;
         public List<Finding> Measurements;
+        public List<Finding> WithCounterbores;
         public Targets Envelope;
         public bool Assembly;
         // A circuit-only run still has assembly poses and joints. Keep the
@@ -29,18 +30,47 @@ namespace FixtureChecker
         {
             public List<Surface> Faces;
             public List<Finding> Pairs = new List<Finding>();
-            public LocalPart CopyFor(string name, Func<bool> cancel)
+            public List<Finding> WithCounterbores;
+
+            public void Measure(Targets envelope,Func<int,int,double> distance,Func<bool> cancel,Action<ScanProgress> progress)
             {
-                var copy = new LocalPart { Faces = new List<Surface>(Faces.Count) };
+                List<Surface> complete;
+                var drilled=TraceEngine.ClearanceFaces(Faces,cancel,out complete);
+                Pairs=Scan.Run(drilled,complete,envelope,distance,cancel,progress,out WithCounterbores);
+            }
+
+            public LocalPart CopyFor(string name, Func<bool> cancel,List<Surface> existing=null)
+            {
+                // On the second pass the tracer already has the surfaces for
+                // this occurrence. Reuse those exact instances for both sets
+                // so a selected gap still resolves to its connected circuit.
+                var copy = new LocalPart { Faces = existing ?? new List<Surface>(Faces.Count) };
                 var local = new Dictionary<Surface,Surface>();
-                foreach (var face in Faces)
+                for (int i=0;i<Faces.Count;++i)
                 {
                     if (cancel()) throw new OperationCanceledException();
-                    var instance = face.ForOccurrence(name);
+                    var face=Faces[i];
+                    var instance=existing==null ? face.ForOccurrence(name) : existing[i];
+                    if (existing==null) copy.Faces.Add(instance);
+                    else
+                    {
+                        if (instance.Id!=face.Id || instance.Selection!=name)
+                            throw new InvalidOperationException("Part faces changed. Reload the assembly.");
+                        instance.InferredCircuit=face.InferredCircuit;
+                        instance.ClearanceTapId=face.ClearanceTapId;
+                    }
                     local.Add(face,instance);
-                    copy.Faces.Add(instance);
                 }
-                foreach (var pair in Pairs)
+                copy.Pairs=CopyPairs(Pairs,local,cancel);
+                copy.WithCounterbores=WithCounterbores==null || WithCounterbores==Pairs ? copy.Pairs :
+                    CopyPairs(WithCounterbores,local,cancel);
+                return copy;
+            }
+
+            static List<Finding> CopyPairs(List<Finding> source,Dictionary<Surface,Surface> local,Func<bool> cancel)
+            {
+                var pairs=new List<Finding>(source.Count);
+                foreach (var pair in source)
                 {
                     if (cancel()) throw new OperationCanceledException();
                     var row = pair.AtTarget(pair.Target);
@@ -48,9 +78,9 @@ namespace FixtureChecker
                     row.Second = local[pair.Second];
                     row.FirstFaces = pair.FirstFaces.Select(f => local[f]).ToArray();
                     row.SecondFaces = pair.SecondFaces.Select(f => local[f]).ToArray();
-                    copy.Pairs.Add(row);
+                    pairs.Add(row);
                 }
-                return copy;
+                return pairs;
             }
         }
 
@@ -87,7 +117,8 @@ namespace FixtureChecker
             var byName = allVisible ? choices.Where(p=>p.Visible && p.Available).ToDictionary(p=>p.Name) : null;
             if (selections == null || selections.Length == 0)
                 throw new InvalidOperationException(allVisible ? "No eligible visible parts. Show the parts to check and reload." : "Choose at least one part.");
-            var snapshot = new CombinedScan { Envelope = ClearanceResults.Envelope(limits), Measurements = new List<Finding>() };
+            var snapshot = new CombinedScan { Envelope = ClearanceResults.Envelope(limits),
+                Measurements = new List<Finding>(), WithCounterbores=new List<Finding>() };
             var bodies = new Dictionary<string,List<Surface>>();
             var cache = new Dictionary<Tuple<string,int>,LocalPart>();
             Inventory hardware = null;
@@ -162,14 +193,13 @@ namespace FixtureChecker
                 var key = Tuple.Create(where.Part,where.Generation);
                 LocalPart local;
                 if (!String.IsNullOrWhiteSpace(where.Part) && cache.TryGetValue(key,out local))
-                    local = local.CopyFor(pair.Key,cancel);
+                    local = local.CopyFor(pair.Key,cancel,pair.Value);
                 else
                 using (var source = new SolidEdgeSource(pair.Key,session,allVisible))
                 {
                     where.Verify(source.Location(pair.Key));
                     local = new LocalPart { Faces=pair.Value };
-                    local.Pairs = Scan.Run(TraceEngine.ClearanceFaces(pair.Value,cancel),
-                        snapshot.Envelope,source.Distance,cancel,p => {
+                    local.Measure(snapshot.Envelope,source.Distance,cancel,p => {
                             p.Part=pair.Key;
                             if (progress!=null) progress(p);
                         });
@@ -177,8 +207,10 @@ namespace FixtureChecker
                     if (!String.IsNullOrWhiteSpace(where.Part)) cache.Add(key,local);
                 }
                 snapshot.Measurements.AddRange(local.Pairs);
+                snapshot.WithCounterbores.AddRange(local.WithCounterbores);
             }
             snapshot.Measurements = snapshot.Measurements.OrderBy(r => r.Gap ?? -1).ToList();
+            snapshot.WithCounterbores = snapshot.WithCounterbores.OrderBy(r=>r.Gap ?? -1).ToList();
             // Recheck early occurrences after the rest have been measured.
             // No face IDs may outlive a move, recompute or document switch.
             if (bodies.Count > 1 || snapshot.AllowedUncoloredDrills.HasValue)
@@ -193,10 +225,11 @@ namespace FixtureChecker
 
         // A higher target outside the measured envelope needs another scan.
         // Never silently truncate the results at the last measurement limit.
-        public ClearanceResults At(Targets limits)
+        public ClearanceResults At(Targets limits,bool excludeCounterbores=true)
         {
+            var measurements=excludeCounterbores ? Measurements : WithCounterbores ?? Measurements;
             return limits.Passages <= Envelope.Passages && limits.Holes <= Envelope.Holes ?
-                new ClearanceResults(limits, Measurements) : null;
+                new ClearanceResults(limits, measurements) : null;
         }
 
         public static bool Issue(IntegrityFinding row)

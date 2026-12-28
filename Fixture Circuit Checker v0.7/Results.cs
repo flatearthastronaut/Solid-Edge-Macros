@@ -62,6 +62,7 @@ namespace FixtureChecker
         {
             updating=true;
             passages.Text=holes.Text=Targets.DefaultInches.ToString("0.000");
+            basicExclusion.Checked=excludeCounterbores.Checked=true;
             slider.Value=ClearanceResults.Initial;
             SetCutoffLabel();
             updating=false;
@@ -78,7 +79,7 @@ namespace FixtureChecker
                 var limits=Targets.Parse(passages.Text,holes.Text);
                 if(snapshot!=null)
                 {
-                    cache=snapshot.At(limits);
+                    cache=snapshot.At(limits,excludeCounterbores.Checked);
                     if(cache==null) message="The new limit exceeds the measured range. Run checks again to measure farther.";
                 }
             }
@@ -216,9 +217,8 @@ namespace FixtureChecker
             {
                 if(section==0 && cache==null) Notice("review","Clearance check incomplete","Open Detailed View to correct the clearance limits or run checks again.");
                 else if(snapshot.AllowedUncoloredDrills.HasValue) Notice("review","Uncolored holes allowed","Review untraced branches and unmeasured passages manually.");
-                else if(opened!=null) Notice("zoom","Inspect the highlighted location","Use Previous and Next to step through the group. Detailed View opens the same finding.");
                 else Notice("info",section==0?"Circuit clearance and connections":"Sealing and plugging",
-                    groups.Any(g=>g.Tab==section) ? "Click an issue to inspect each location. Detailed View shows the individual results." :
+                    groups.Any(g=>g.Tab==section) ? "Click an issue to expand or collapse it. Click a location to zoom in. Detailed View opens the same finding." :
                     "Detailed View shows the individual checks from this run.");
             }
             else if(current==Page.Clearances)
@@ -283,7 +283,7 @@ namespace FixtureChecker
                 }
                 restore.Enabled=true;
                 if(pair!=null)
-                    Notice("zoom",pair.Gap.HasValue?"Gap   "+pair.Gap.Value.ToString("0.0000####")+" in":"Unmeasured   /   Face extents only",
+                    Notice("zoom",pair.Gap.HasValue?"Gap   "+pair.Gap.Value.ToString(Advice.GapFormat)+" in":"Unmeasured   /   Face extents only",
                         "Cyan   "+pair.First.Selection+"   "+pair.First.Caption+"     /     Magenta   "+
                         pair.Second.Selection+"   "+pair.Second.Caption+"     "+pair.Reason);
                 else if(hit.Check=="Trace")

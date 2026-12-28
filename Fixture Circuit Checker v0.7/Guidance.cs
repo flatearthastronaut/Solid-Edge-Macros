@@ -9,6 +9,8 @@ namespace FixtureChecker
     // so switching views never has to guess which occurrence or face was picked.
     internal sealed class Advice
     {
+        // Display only. Filter and sort on the full measured double.
+        internal const string GapFormat="0.000";
         public int Tab;
         public string Key, Title, Hint, Action, Icon;
         public bool Error;
@@ -129,7 +131,7 @@ namespace FixtureChecker
 
         static string Inches(double x, bool target)
         {
-            return x.ToString(target ? "0.000#####" : "0.0000####",CultureInfo.CurrentCulture)+" in";
+            return x.ToString(target ? "0.000#####" : GapFormat,CultureInfo.CurrentCulture)+" in";
         }
 
         void Set(string icon,string title,string hint,string action)

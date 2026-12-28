@@ -195,6 +195,12 @@ namespace FixtureChecker
                             g.DrawLine(p,5.5f,4,8,6.5f);
                             g.DrawLine(p,18.5f,4,16,6.5f);
                             break;
+                        case "expand":
+                            g.DrawLines(p,Points(4,8,12,16,20,8));
+                            break;
+                        case "collapse":
+                            g.DrawLines(p,Points(4,16,12,8,20,16));
+                            break;
                         case "back":
                             g.DrawLine(p,21,12,3,12);
                             g.DrawLines(p,Points(10,5, 3,12, 10,19));

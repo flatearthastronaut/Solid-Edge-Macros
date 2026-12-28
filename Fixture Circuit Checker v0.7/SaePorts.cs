@@ -79,6 +79,7 @@ namespace FixtureChecker
                 if (entries.Length != 1) continue;
                 var entry = entries[0];
                 if (entry.Chain.Any(f => SaeThreadConflict(f.Thread,size.Thread))) continue;
+                lip.ClearanceTapId=entry.Tap.Id;
                 skip.Add(lip);
                 skip.Add(entry.Floor);
                 skip.UnionWith(entry.Chain.Take(entry.Chain.Length-1));

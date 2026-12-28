@@ -24,6 +24,7 @@ namespace FixtureChecker
                 Regression.Run();
                 InterfaceTests.Run();
                 SaeClearanceTests.Run();
+                CounterboreTests.Run();
                 SaePlugTests.Run();
                 CircuitColorTests.Run();
                 CheckCombined();

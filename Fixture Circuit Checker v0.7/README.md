@@ -7,7 +7,7 @@ Check hydraulic and air passages while designing the fixture. Once the hardware 
 1. Open the assembly and finish any in-place edit. Run **Compiled Executables\Fixture Circuit Checker v0.7.exe**.
 2. Open the parts list. **Select circuit parts** picks visible occurrences with a detected circuit color. **All Visible Parts** includes inactive parts and uncolored mates. Both buttons apply to the whole list even when search hides rows. Check individual rows for a manual selection. Click **OK**.
 3. Leave **Include seals and plugs** off for the default circuit check. Click **Run checks**. In **Basic View**, open **Circuit Clearance & Connections** to review gaps, paths and joints.
-4. Choose **Inspect** and use **Previous** and **Next** to walk through the locations in a group. Choose **All issues** to return to the list or **Detailed View** for the same finding in the table. Switching views or tabs reuses the completed scan.
+4. Click an issue heading to expand it. Click a location underneath to zoom to the affected features in Solid Edge. Switch to **Detailed View** to see the same finding in the table. Switching views or tabs reuses the completed scan.
 5. When the hardware is ready, open **Sealing & Plugging** and click **Run full check**. This starts a new assembly scan. You can also select **Include seals and plugs** before **Run checks**. Changing the checkbox alone only changes the next run.
 
 **How to Use this Macro** or **F1** opens six illustrated topics. **Quick guide** provides a one-screen reminder. Use **Load active file** after switching files or editing the design. Rerun after geometry, hardware or placement changes. A standalone part supports local clearance and tracing. Joints and hardware require an assembly.
@@ -23,9 +23,11 @@ The checker makes no geometry edits and never requests a save. Solid Edge can ma
 
 In a circuit-only run, an open port, including an SAE port, can be a future supply or delivery point. A recognized Koenig (CV) seat with a native counterdrill counts as access for a plug, even before installation. It cannot supply a circuit. A path with two possible connections may become a dead end once the full check identifies installed plugs.
 
-## Inspect results
+## Review results
 
-**Basic View** groups only errors and items for review. Read the suggested action, then inspect the affected features. **Restore view** clears the preview and restores the starting camera. The checker respects subsequent manual camera changes.
+**Basic View** groups only errors and items for review. Each heading expands to show every location in that group. Keep several groups open to compare results on the same screen. Click a heading again to collapse just that group.
+
+Click an individual row to see its location. Solid Edge highlights a clearance pair in cyan and magenta or a circuit trace in yellow. **Restore view** clears the preview and returns to the starting camera. The checker respects subsequent manual camera changes.
 
 **Detailed View** retains the original tables. On the circuit tab, choose a table and filter by part or circuit.
 
@@ -55,12 +57,20 @@ The checker looks for uncolored branches on connected paths, including selected 
 
 ## Review clearances
 
-- Both limits default to **0.250 in**. Each part is measured independently. One limit applies to different recognized circuits, the other to passages near other bores. Holes of the same circuit color are exempt. A gap exactly at its limit is acceptable.
+- Both limits default to **0.250 in**. Each part is measured independently. One limit applies to different recognized circuits, the other to passages near other bores. Holes of the same circuit color are exempt.
+- Gap distances display to three decimal places. The checker compares the full measurement with the limit before rounding. A gap exactly at its limit is acceptable. A slightly smaller gap can round to **0.250 in** and still appear for review at the **0.250 in** limit.
 - The table uses native minimum distances or a shared edge. **Contact** means touching or intersecting faces. Check for an intentional connection. **Review** means a positive gap below the target. **Unmeasured** means a candidate could not be measured. Hover for details.
 - Enter new limits to filter the measured results immediately. A target beyond the previously measured range requires **Run checks**. Each scan measures at least 0.500 in for both limits.
 - Drag the slider or use **Highlight all** for a temporary shared cutoff from 0.000 to 0.500 in. Both sides of each qualifying measured pair appear in magenta. **Restore view** returns to the two configured limits. The overview always uses the configured limits.
 - Either circuit filter shows a pair between two colors. The overall clearance total counts it once. Contacts and below-target gaps are separate from circuit integrity errors.
-- At recognized SAE #2, #4, #6, #8 and #10 ports, clearance starts at the tapped bore and continues through the drilling. The outer spotface wall, floor, entry chamfers and short entrance land are excluded on both sides of a measurement. Plug and fitting checks still use the complete geometry. The checker retains openings with conflicting thread information or an ambiguous entrance. A coaxial step may inherit a single circuit color for clearance. This inference cannot satisfy the drill color check. Exterior rounds identified by multiple surrounding planes are excluded.
+
+### Include or exclude counterbores
+
+**Exclude face-seal and SAE port counterbores** is checked by default. Find it on **Circuit Clearance & Connections** in Basic View or under **Clearances** in Detailed View. Clear the box to include the recesses. Switching the option updates the clearance results and the slider's pair selection without another scan. Circuit tracing and hardware checks still use the complete geometry.
+
+- With the box checked, the checker skips recognized face-seal recess walls and floors on either side of a clearance pair. It still checks the underlying drilled passages.
+- At recognized SAE #2, #4, #6, #8 and #10 ports, the exclusion covers the outer spotface wall, floor, entry chamfers and short entrance land. The tapped bore and deeper drilling remain in the clearance check. A close pair can still appear if the deeper walls also fall below the limit.
+- The checker retains openings with conflicting thread information or an ambiguous entrance. A coaxial step may inherit a single circuit color for clearance. This inference cannot satisfy the drill color check. Exterior rounds identified by multiple surrounding planes are excluded.
 
 ## Review circuit integrity
 

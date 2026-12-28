@@ -277,10 +277,43 @@ namespace FixtureChecker
             }
         }
 
+        readonly CheckBox basicExclusion=new CheckBox {Name="BasicExcludeCounterbores"};
+        readonly CheckBox excludeCounterbores=new CheckBox {Name="ExcludeCounterbores"};
+
+        Control CounterboreOption(CheckBox box)
+        {
+            box.Text="Exclude face-seal and SAE port counterbores";
+            box.AutoSize=true;
+            box.Anchor=AnchorStyles.Left;
+            box.ForeColor=Teal;
+            box.Margin=new Padding(2,2,10,2);
+            var symbol=Picture(Glyph("seal",Teal));
+            string help="Skip recognized face-seal recesses and SAE entrances on either side of a gap. "+
+                "Keep the drilled passages and taps. Clear to include the recesses. No rescan needed.";
+            tips.SetToolTip(box,help);
+            tips.SetToolTip(symbol,help);
+            box.CheckedChanged+=delegate {
+                if(updating || busy) return;
+                updating=true;
+                basicExclusion.Checked=excludeCounterbores.Checked=box.Checked;
+                updating=false;
+                bool previewCutoff=temporary || debounce.Enabled;
+                // Select the cached minima for these surfaces, including any
+                // deeper drill previously hidden behind a closer recess.
+                if(selected[0] is Finding) { selected[0]=null; inspecting[0]=false; }
+                ApplyLimits();
+                if(previewCutoff && cache!=null) HighlightBelow();
+            };
+            var row=Strip(-1,symbol,box);
+            row.Dock=DockStyle.None;
+            row.Anchor=AnchorStyles.Right;
+            return row;
+        }
+
         Control ClearancePage()
         {
             var panel=Stack(4,3);
-            reset=ActionButton("Reset","Restore defaults","reset","Reset both clearance limits and the slider to 0.250 in.");
+            reset=ActionButton("Reset","Restore defaults","reset","Reset both limits and the slider to 0.250 in and exclude face-seal and SAE port counterbores.");
             var first=Caption("Between circuits (in)");
             var second=Caption("To other holes (in)");
             passages.Anchor=holes.Anchor=AnchorStyles.Left;
@@ -298,7 +331,7 @@ namespace FixtureChecker
             panel.Controls.Add(bar,0,1);
             gapTitle=Caption("",true,Teal);
             gapTitle.Margin=new Padding(3,4,3,8);
-            panel.Controls.Add(gapTitle,0,2);
+            panel.Controls.Add(Strip(0,gapTitle,CounterboreOption(excludeCounterbores)),0,2);
             gaps=MakeGrid("ClearancesGrid","Status","Gap (in)","Target (in)","Component","Circuit","Passage face","Against","Other face");
             panel.Controls.Add(gaps,0,3);
             return panel;
@@ -359,7 +392,7 @@ namespace FixtureChecker
             var key=Strip(6,Picture(Glyph("error",Danger)),Caption("Error",true,Danger),
                 Picture(Glyph("review",Amber)),Caption("Review",true,Amber),
                 Picture(Glyph("ok",Good)),Caption("Matched",true,Good),
-                Caption("Choose Inspect to zoom. Use Previous and Next to step through the group.",false,Muted));
+                Caption("Expand an issue to see its locations. Click a row to zoom in and highlight the features.",false,Muted));
             key.Margin=new Padding(4,7,4,4);
             guidePanel.Controls.Add(key,0,2);
             guidePanel.Controls.Add(Caption("All Visible Parts checks visible hardware only. Run checks activates selected inactive parts. Check hidden parts manually.",false,Muted),0,3);

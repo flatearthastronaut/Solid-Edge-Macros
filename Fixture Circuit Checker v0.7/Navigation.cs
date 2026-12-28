@@ -55,8 +55,10 @@ namespace FixtureChecker
             Array.Clear(selected,0,2);
             Array.Clear(inspecting,0,2);
             hardwareInAllChecks=false;
-            opened=null;
-            foreach(Control control in issueList.Controls) control.Tag=null;
+            foreach(var keys in expanded) keys.Clear();
+            revealBasic=false;
+            listSection=-1;
+            issueList.Rows.Clear();
             groups.Clear();
             foreach(var grid in new[]{gaps,checks,routes}) grid.Rows.Clear();
         }
@@ -133,6 +135,7 @@ namespace FixtureChecker
                 if(temporary) ClearPreview(false);
                 else debounce.Stop();
                 detailed=full;
+                revealBasic=!full;
                 if(!full && hardwareInAllChecks)
                 {
                     section=1;

@@ -335,7 +335,7 @@ namespace FixtureChecker
                 if (data.AllowedUncoloredDrills.HasValue)
                     colorWarning.Text=data.Circuits.Count==0 ? "No colored passages" :
                         "Uncolored drills allowed   /   "+data.AllowedUncoloredDrills.Value;
-                cache = snapshot.At(limits);
+                cache = snapshot.At(limits,excludeCounterbores.Checked);
                 updating = true;
                 if (allVisible) parts.LoadVisible(snapshot.VisibleChoices);
                 foreach (string part in snapshot.Locations.Keys) partFilter.Items.Add(part);

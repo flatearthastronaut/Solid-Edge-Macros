@@ -8,28 +8,36 @@ namespace FixtureChecker
 {
     internal sealed partial class CheckerWindow
     {
-        Control listPanel,inspectPanel,emptyPanel;
-        Panel issueList;
-        Label listTitle,emptyTitle,emptyNote,groupTitle,position,location,description,nextStep;
-        Button fullCheck,previousIssue,nextIssue,zoomIssue,traceIssue,limits;
-        PictureBox emptyArt,issueArt;
-        Advice opened;
-        int itemIndex;
+        Control basicBar,emptyPanel;
+        Label listTitle,emptyTitle,emptyNote;
+        Button fullCheck,traceIssue,limits,collapseAll;
+        PictureBox emptyArt;
+        DataGridView issueList;
+        readonly HashSet<string>[] expanded={new HashSet<string>(),new HashSet<string>()};
+        int listSection=-1;
+        bool revealBasic;
 
         Control BuildBasic()
         {
-            var container=new Panel { Dock=DockStyle.Fill,Margin=Padding.Empty,Name="BasicPage" };
-            var list=Stack(2,1);
-            listTitle=Caption("",true,Ink,13);
+            var container=Stack(2,1);
+            container.Name="BasicPage";
+            listTitle=Caption("",true,Ink,12);
             listTitle.Name="ListTitle";
             limits=ActionButton("EditLimits","Clearance settings","slider","Open Detailed View to adjust both minimums and the temporary slider.");
             limits.Click+=delegate { detailed=true; ShowPage(Page.Clearances); };
-            var heading=Strip(0,listTitle,limits);
-            heading.Margin=new Padding(0,5,0,8);
-            list.Controls.Add(heading,0,0);
-            issueList=new Panel {Name="IssueList",AutoScroll=true,Dock=DockStyle.Fill,Margin=Padding.Empty};
-            list.Controls.Add(issueList,0,1);
-            listPanel=list;
+            traceIssue=ActionButton("TraceIssue","Trace circuit","trace","Select a row belonging to one circuit to see its path in yellow.");
+            traceIssue.Click+=delegate { ShowHit(TraceFor(selected[section])); };
+            collapseAll=ActionButton("CollapseAll","Collapse all","collapse","Close the expanded groups on this tab.");
+            collapseAll.Click+=delegate {
+                expanded[section].Clear();
+                DisplayIssues(null);
+            };
+            basicBar=Strip(0,listTitle,traceIssue,collapseAll,CounterboreOption(basicExclusion),limits);
+            basicBar.Margin=new Padding(0,4,0,6);
+            container.Controls.Add(basicBar,0,0);
+            var contents=new Panel {Dock=DockStyle.Fill,Margin=Padding.Empty};
+            issueList=BuildIssueList();
+            container.Controls.Add(contents,0,1);
 
             // Skipped, incomplete and empty are separate states. An empty
             // hardware list must never imply that an unrun check passed.
@@ -53,56 +61,7 @@ namespace FixtureChecker
             empty.Controls.Add(fullCheck,0,3);
             emptyPanel=SplitIllustration(emptyArt,empty);
 
-            var inspect=Stack(2,1);
-            var back=ActionButton("AllIssues","All issues","back","Return to the issue list for this tab.");
-            back.Click+=delegate { inspecting[section]=false; RefreshResults(); };
-            groupTitle=Caption("",true,Ink,12);
-            position=Caption("",true,Teal,11);
-            position.Name="Position";
-            previousIssue=ActionButton("PreviousIssue","Previous","back","Show the previous location.");
-            nextIssue=ActionButton("NextIssue","Next","arrow","Show the next location.",true);
-            previousIssue.Click+=delegate { Inspect(opened,itemIndex-1); };
-            nextIssue.Click+=delegate { Inspect(opened,itemIndex+1); };
-            var pager=Strip(1,back,groupTitle,previousIssue,position,nextIssue);
-            pager.Margin=new Padding(0,6,0,8);
-            inspect.Controls.Add(pager,0,0);
-
-            issueArt=new PictureBox { Dock=DockStyle.Fill,Margin=new Padding(18,18,24,18) };
-            issueArt.Paint+=delegate(object sender,PaintEventArgs e) {
-                if(opened!=null) IssueArt.Draw(e.Graphics,issueArt.ClientRectangle,opened.Icon);
-            };
-            tips.SetToolTip(issueArt,"Illustration of the check. Use Show in Solid Edge to see your model.");
-            var text=Stack(6,0);
-            text.RowStyles[5]=new RowStyle(SizeType.Percent,100);
-            // Wrap the text to its own column. Avoid an unnecessary pair
-            // of scrollbars when a wide window is restored to normal size.
-            var scroll=new Panel {Dock=DockStyle.Fill,AutoScroll=true,Margin=Padding.Empty};
-            text.Dock=DockStyle.Top;
-            text.AutoSize=true;
-            text.AutoSizeMode=AutoSizeMode.GrowAndShrink;
-            scroll.Controls.Add(text);
-            location=Caption("",true,Ink,14);
-            location.Name="Location";
-            description=Caption("",false,Muted,10);
-            description.Name="Description";
-            nextStep=Caption("",true,Teal,11);
-            nextStep.Margin=new Padding(4,12,4,14);
-            scroll.SizeChanged+=delegate {
-                int w=Math.Max(100,scroll.ClientSize.Width-36);
-                text.MinimumSize=new Size(0,Math.Max(0,scroll.ClientSize.Height-4));
-                location.MaximumSize=description.MaximumSize=nextStep.MaximumSize=new Size(w,0);
-            };
-            zoomIssue=ActionButton("ZoomIssue","Show in Solid Edge","zoom","Zoom to the selected location and highlight it.",true);
-            zoomIssue.Click+=delegate { ShowHit(selected[section]); };
-            traceIssue=ActionButton("TraceIssue","Trace circuit","trace","Show the connected path in yellow.");
-            traceIssue.Click+=delegate { ShowHit(TraceFor(selected[section])); };
-            text.Controls.Add(location,0,1);
-            text.Controls.Add(description,0,2);
-            text.Controls.Add(nextStep,0,3);
-            text.Controls.Add(Strip(2,zoomIssue,traceIssue,new Label {AutoSize=true}),0,4);
-            inspect.Controls.Add(SplitIllustration(issueArt,scroll),0,1);
-            inspectPanel=inspect;
-            container.Controls.AddRange(new Control[]{listPanel,emptyPanel,inspectPanel});
+            contents.Controls.AddRange(new Control[]{issueList,emptyPanel});
             return container;
         }
 
@@ -130,85 +89,22 @@ namespace FixtureChecker
             emptyPanel.Visible=true;
         }
 
-        // The number of buttons scales with distinct problems, never with
-        // the number of faces. Reuse controls while paging through a group.
-        void FillList(List<Advice> rows)
-        {
-            int errors=rows.Where(r=>r.Error).Sum(r=>r.Items.Length);
-            int review=rows.Sum(r=>r.Items.Length)-errors;
-            listTitle.Text=(errors>0?errors+" to fix":"")+(errors>0 && review>0?"     /     ":"")+
-                (review>0?review+" to review":"");
-            limits.Visible=section==0;
-            issueList.SuspendLayout();
-            try
-            {
-                while(issueList.Controls.Count>rows.Count) issueList.Controls[0].Dispose();
-                for(int i=0;i<rows.Count;i++)
-                {
-                    var row=rows[i];
-                    Button button;
-                    if(i<issueList.Controls.Count) button=(Button)issueList.Controls[issueList.Controls.Count-1-i];
-                    else
-                    {
-                        button=new Button {Dock=DockStyle.Top,Height=Math.Max(82,Font.Height*4+8),
-                            BackColor=Color.White,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,
-                            UseVisualStyleBackColor=false,TabIndex=i};
-                        button.FlatAppearance.BorderSize=0;
-                        button.FlatAppearance.MouseOverBackColor=Pale;
-                        button.FlatAppearance.MouseDownBackColor=Line;
-                        button.Paint+=PaintGroup;
-                        button.Click+=delegate(object sender,EventArgs e) {
-                            var group=(Advice)((Button)sender).Tag;
-                            int at=Array.FindIndex(group.Items,x=>SameFinding(x,selected[section]));
-                            Inspect(group,Math.Max(0,at));
-                        };
-                        issueList.Controls.Add(button);
-                        button.BringToFront();
-                    }
-                    button.Name="Inspect"+i;
-                    button.Tag=row;
-                    button.AccessibleName=(row.Error?"Fix":"Review")+" "+row.Title+". "+row.Hint+" Inspect";
-                    button.Invalidate();
-                }
-            }
-            finally { issueList.ResumeLayout(); }
-            listPanel.Visible=true;
-        }
-
-        void PaintGroup(object sender,PaintEventArgs e)
-        {
-            var b=(Button)sender;
-            var g=e.Graphics;
-            var group=b.Tag as Advice;
-            if(group==null) return;
-            int unit=Font.Height,h=b.Height,w=b.Width,mid=h/2;
-            Color severity=group.Error?Danger:Amber;
-            var flags=TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
-            using(var pen=new Pen(Line)) g.DrawLine(pen,0,h-1,w,h-1);
-            using(var brush=new SolidBrush(severity)) g.FillRectangle(brush,0,6,4,h-12);
-            g.DrawImageUnscaled(Glyph(group.Error?"error":"review",severity,20),unit,mid-10);
-            TextRenderer.DrawText(g,group.Error?"Fix":"Review",nextStep.Font,new Rectangle(unit+25,0,5*unit,h),severity,flags);
-            IssueArt.Draw(g,new Rectangle(unit*7,6,unit*6,h-12),group.Icon);
-            int x=unit*14;
-            TextRenderer.DrawText(g,group.Title,groupTitle.Font,new Rectangle(x,mid-groupTitle.Font.Height-2,w-x-unit*8,groupTitle.Font.Height),Ink,flags);
-            TextRenderer.DrawText(g,group.Hint,Font,new Rectangle(x,mid+2,w-x-unit*8,Font.Height),Muted,flags);
-            TextRenderer.DrawText(g,"Inspect",nextStep.Font,new Rectangle(w-7*unit,0,5*unit,h),Teal,flags);
-            g.DrawImageUnscaled(Glyph("arrow",Teal,20),w-unit*2,mid-10);
-        }
-
-        void Inspect(Advice group,int index)
-        {
-            if(group==null || index<0 || index>=group.Items.Length) return;
-            selected[section]=group.Items[index];
-            inspecting[section]=true;
-            ShowBasic();
-            ShowHit(selected[section]);
-        }
-
         void ShowBasic()
         {
-            listPanel.Visible=inspectPanel.Visible=emptyPanel.Visible=false;
-            opened=null;
+            var rows=groups.Where(g=>g.Tab==section).ToList();
+            bool hasIssues=!PendingHardware && rows.Count>0;
+            basicBar.Visible=snapshot!=null && (section==0 || hasIssues);
+            limits.Visible=basicExclusion.Parent.Visible=section==0;
+            traceIssue.Visible=collapseAll.Visible=hasIssues;
+            listTitle.Text="";
+            issueList.Visible=hasIssues;
+            emptyPanel.Visible=false;
+            if(!hasIssues)
+            {
+                issueList.Rows.Clear();
+                inspecting[section]=false;
+                revealBasic=false;
+            }
             if(PendingHardware)
             {
                 bool partOnly=standalone || (snapshot!=null && !snapshot.Assembly);
@@ -218,7 +114,6 @@ namespace FixtureChecker
                     !partOnly && parts.SelectedNames.Length>0);
                 return;
             }
-            var rows=groups.Where(g=>g.Tab==section).ToList();
             if(rows.Count==0)
             {
                 if(snapshot==null) return;
@@ -233,36 +128,243 @@ namespace FixtureChecker
                     "Use Detailed View to see the hardware and mating checks.");
                 return;
             }
-            if(inspecting[section]) opened=rows.FirstOrDefault(g=>g.Items.Any(x=>SameFinding(x,selected[section])));
-            if(opened==null)
+            int errors=rows.Where(r=>r.Error).Sum(r=>r.Items.Length);
+            int reviews=rows.Sum(r=>r.Items.Length)-errors;
+            listTitle.Text=(errors>0?errors+" to fix":"")+(errors>0 && reviews>0?"     /     ":"")+
+                (reviews>0?reviews+" to review":"");
+
+            // The same issue can be a fresh clearance row at a new target.
+            // Recover its exact part occurrence through the original surfaces.
+            var chosen=selected[section];
+            var group=rows.FirstOrDefault(g=>g.Items.Any(x=>SameFinding(x,chosen)));
+            inspecting[section]=group!=null;
+            if(group!=null)
             {
-                inspecting[section]=false;
-                FillList(rows);
+                selected[section]=group.Items.First(x=>SameFinding(x,chosen));
+                if(revealBasic) expanded[section].Add(group.Key);
+            }
+            DisplayIssues(revealBasic && group!=null ? selected[section] : null);
+            revealBasic=false;
+        }
+
+        // One grid owns both group headings and child rows. Paint just the
+        // visible rows instead of creating a WinForms control per hole. This
+        // also gives large assemblies one scroll bar and one keyboard focus.
+        DataGridView BuildIssueList()
+        {
+            var grid=new ResultsGrid {
+                Name="IssueList",AccessibleName="Issues by category. Enter expands a group or shows a location.",
+                Dock=DockStyle.Fill,Margin=Padding.Empty,ReadOnly=true,MultiSelect=false,
+                RowHeadersVisible=false,ColumnHeadersVisible=false,BackgroundColor=Color.White,
+                BorderStyle=BorderStyle.None,CellBorderStyle=DataGridViewCellBorderStyle.None,
+                SelectionMode=DataGridViewSelectionMode.FullRowSelect,AllowUserToAddRows=false,
+                AllowUserToDeleteRows=false,AllowUserToResizeRows=false,AllowUserToResizeColumns=false,
+                ScrollBars=ScrollBars.Vertical,ClipboardCopyMode=DataGridViewClipboardCopyMode.EnableWithoutHeaderText
+            };
+            grid.Columns.Add(new DataGridViewTextBoxColumn {Name="Issue",AutoSizeMode=DataGridViewAutoSizeColumnMode.Fill,
+                SortMode=DataGridViewColumnSortMode.NotSortable});
+            grid.CellPainting+=PaintIssue;
+            grid.CellMouseEnter+=delegate(object s,DataGridViewCellEventArgs e) {
+                grid.Cursor=e.RowIndex<0?Cursors.Default:Cursors.Hand;
+                if(e.RowIndex>=0) grid.InvalidateRow(e.RowIndex);
+            };
+            grid.CellMouseLeave+=delegate(object s,DataGridViewCellEventArgs e) {
+                if(e.RowIndex>=0 && e.RowIndex<grid.RowCount) grid.InvalidateRow(e.RowIndex);
+            };
+            grid.CellMouseClick+=delegate(object s,DataGridViewCellMouseEventArgs e) {
+                if(e.Button==MouseButtons.Left && e.RowIndex>=0) ActivateIssue(grid.Rows[e.RowIndex]);
+            };
+            grid.KeyDown+=delegate(object s,KeyEventArgs e) {
+                if(grid.CurrentRow==null) return;
+                var heading=grid.CurrentRow.Tag as Advice;
+                if(e.KeyCode==Keys.Enter || e.KeyCode==Keys.Space ||
+                    (heading!=null && e.KeyCode==(expanded[section].Contains(heading.Key)?Keys.Left:Keys.Right)))
+                {
+                    e.Handled=e.SuppressKeyPress=true;
+                    ActivateIssue(grid.CurrentRow);
+                }
+            };
+            grid.KeyUp+=delegate(object s,KeyEventArgs e) {
+                if((e.KeyCode==Keys.Up || e.KeyCode==Keys.Down) && grid.CurrentRow!=null && !(grid.CurrentRow.Tag is Advice))
+                    ActivateIssue(grid.CurrentRow);
+            };
+            return grid;
+        }
+
+        void ActivateIssue(DataGridViewRow row)
+        {
+            if(busy || updating || snapshot==null) return;
+            var group=row.Tag as Advice;
+            if(group!=null)
+            {
+                if(!expanded[section].Add(group.Key)) expanded[section].Remove(group.Key);
+                DisplayIssues(group);
                 return;
             }
-            itemIndex=Array.FindIndex(opened.Items,x=>SameFinding(x,selected[section]));
-            object item=selected[section]=opened.Items[itemIndex];
-            var hit=item as IntegrityFinding;
+            selected[section]=row.Tag;
+            inspecting[section]=true;
+            hardwareInAllChecks=false;
+            traceIssue.Enabled=TraceFor(row.Tag)!=null;
+            ShowHit(row.Tag);
+        }
+
+        static string IssueText(object item)
+        {
             var pair=item as Finding;
-            groupTitle.Text=(opened.Error?"Fix":"Review")+"    /    "+opened.Title;
-            groupTitle.ForeColor=opened.Error?Danger:Amber;
-            position.Text=(itemIndex+1)+" of "+opened.Items.Length;
-            previousIssue.Enabled=itemIndex>0;
-            nextIssue.Enabled=itemIndex+1<opened.Items.Length;
-            string circuit=pair!=null?pair.Circuit:hit.Circuit;
+            if(pair!=null)
+                return pair.Circuit+"   /   "+pair.First.Selection+"   /   "+pair.First.Caption+
+                    "   /   "+pair.Other+"   /   "+pair.Second.Caption+"   /   "+
+                    (pair.Gap.HasValue ? pair.Gap.Value.ToString(Advice.GapFormat)+" in" : "Unmeasured")+
+                    "   /   Target "+pair.Target.ToString("0.000#####")+" in";
+            var hit=(IntegrityFinding)item;
+            return hit.Circuit+"   /   "+(hit.First==null?"":hit.First.Selection+"   /   "+hit.First.Caption+"   /   ")+
+                (hit.Against==null?"":hit.Against.Selection+"   /   "+hit.Against.Caption+"   /   ")+hit.Detail;
+        }
+
+        void DisplayIssues(object focus)
+        {
+            var grid=issueList;
+            int top=listSection==section && grid.RowCount>0 ? grid.FirstDisplayedScrollingRowIndex : 0;
+            listSection=section;
+            var rows=new List<DataGridViewRow>();
+            var keys=expanded[section];
+            int selectedIndex=-1,focusIndex=-1;
+            foreach(var group in groups.Where(g=>g.Tab==section))
+            {
+                bool open=keys.Contains(group.Key);
+                var heading=Row(grid,group,(open?"Collapse ":"Expand ")+group.Title+"   /   "+group.Hint);
+                heading.Cells[0].ToolTipText=group.Action;
+                heading.Height=Math.Max(72,Font.Height*4);
+                if(group==focus) focusIndex=rows.Count;
+                rows.Add(heading);
+                if(!open) continue;
+                int ordinal=0;
+                foreach(object item in group.Items)
+                {
+                    var child=Row(grid,item,IssueText(item));
+                    child.Height=Font.Height*2+12;
+                    child.Cells[0].Tag=++ordinal;
+                    child.Cells[0].ToolTipText=Convert.ToString(child.Cells[0].Value)+Environment.NewLine+group.Action;
+                    if(SameFinding(item,selected[section])) selectedIndex=rows.Count;
+                    if(item==focus) focusIndex=rows.Count;
+                    rows.Add(child);
+                }
+            }
+            traceIssue.Enabled=selectedIndex>=0 && TraceFor(selected[section])!=null;
+            collapseAll.Enabled=rows.Any(r=>!(r.Tag is Advice));
+            grid.SuspendLayout();
+            try
+            {
+                Populate(grid,rows);
+                int target=focusIndex>=0 ? focusIndex : selectedIndex;
+                if(target>=0)
+                {
+                    grid.CurrentCell=grid.Rows[target].Cells[0];
+                    grid.Rows[target].Selected=true;
+                }
+                if(rows.Count>0)
+                {
+                    // A heading should stay under the pointer as it opens,
+                    // unless the first child would be below the viewport.
+                    top=Math.Max(0,Math.Min(top,rows.Count-1));
+                    if(focusIndex>=0)
+                    {
+                        if(focus is Advice)
+                        {
+                            int bottom=rows.Take(focusIndex+1).Skip(top).Sum(r=>r.Height);
+                            if(bottom+Font.Height*2+12>grid.ClientSize.Height) top=focusIndex;
+                        }
+                        else top=Math.Max(0,focusIndex-1);
+                    }
+                    grid.FirstDisplayedScrollingRowIndex=top;
+                }
+            }
+            finally { grid.ResumeLayout(); }
+        }
+
+        void PaintIssue(object sender,DataGridViewCellPaintingEventArgs e)
+        {
+            if(e.RowIndex<0 || e.ColumnIndex<0) return;
+            var row=issueList.Rows[e.RowIndex];
+            var group=row.Tag as Advice;
+            var g=e.Graphics;
+            var rect=e.CellBounds;
+            bool hover=rect.Contains(issueList.PointToClient(Cursor.Position));
+            var state=g.Save();
+            try
+            {
+                g.SetClip(rect,System.Drawing.Drawing2D.CombineMode.Intersect);
+                g.TranslateTransform(rect.X,rect.Y);
+                int w=rect.Width,h=rect.Height,u=Font.Height;
+                bool picked=row.Selected && group==null;
+                Color fill=picked?Color.FromArgb(205,235,238):hover?Pale:group!=null?Color.White:
+                    (int)row.Cells[0].Tag%2==0 ? Color.FromArgb(244,249,250) : Color.FromArgb(250,252,253);
+                using(var brush=new SolidBrush(fill)) g.FillRectangle(brush,0,0,w,h);
+                using(var pen=new Pen(Line)) g.DrawLine(pen,0,h-1,w,h-1);
+                if(group!=null) PaintHeading(g,w,h,u,group);
+                else PaintLocation(g,w,h,u,row.Tag,(int)row.Cells[0].Tag,picked);
+                if(row.Selected && issueList.Focused && ShowFocusCues)
+                    ControlPaint.DrawFocusRectangle(g,new Rectangle(2,1,w-4,h-3));
+                e.Handled=true;
+            }
+            finally { g.Restore(state); }
+        }
+
+        static void LineText(Graphics g,string text,Font font,Color ink,int x,int y,int w,int h)
+        {
+            if(w<=0 || String.IsNullOrWhiteSpace(text)) return;
+            TextRenderer.DrawText(g,text,font,new Rectangle(x,y,w,h),ink,
+                TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|
+                TextFormatFlags.EndEllipsis|TextFormatFlags.PreserveGraphicsTranslateTransform|TextFormatFlags.PreserveGraphicsClipping);
+        }
+
+        void PaintHeading(Graphics g,int w,int h,int u,Advice group)
+        {
+            int mid=h/2,x=u*13;
+            bool open=expanded[section].Contains(group.Key);
+            Color severity=group.Error?Danger:Amber;
+            using(var brush=new SolidBrush(severity)) g.FillRectangle(brush,0,6,4,h-12);
+            g.DrawImageUnscaled(Glyph(group.Error?"error":"review",severity,20),u,mid-10);
+            var bold=sectionButtons[0].Font;
+            LineText(g,group.Error?"Fix":"Review",bold,severity,u+25,0,5*u,h);
+            IssueArt.Draw(g,new Rectangle(u*7,6,u*5,h-12),group.Icon);
+            LineText(g,group.Title,listTitle.Font,Ink,x,mid-listTitle.Font.Height-2,w-x-u*8,listTitle.Font.Height);
+            LineText(g,open?group.Action:group.Hint,Font,Muted,x,mid+2,w-x-u*8,u);
+            LineText(g,open?"Collapse":"Expand",bold,Teal,w-7*u,0,5*u,h);
+            g.DrawImageUnscaled(Glyph(open?"collapse":"expand",Teal,20),w-u*2,mid-10);
+        }
+
+        void PaintLocation(Graphics g,int w,int h,int u,object item,int ordinal,bool picked)
+        {
+            var pair=item as Finding;
+            var hit=item as IntegrityFinding;
             var first=pair!=null?pair.First:hit.First;
-            location.Text=String.Join("    /    ",new[]{circuit,first==null?null:first.Selection,first==null?null:first.Feature}
-                .Where(x=>!String.IsNullOrWhiteSpace(x)));
-            if(location.Text=="") location.Text=opened.Hint;
-            description.Text=pair==null?hit.Detail:
-                "Against "+pair.Other+"   /   "+pair.Second.Feature+Environment.NewLine+
-                (pair.Gap.HasValue?"Gap "+pair.Gap.Value.ToString("0.0000####")+" in":"Gap unmeasured")+
-                "     /     Target "+pair.Target.ToString("0.000#####")+" in";
-            nextStep.Text=opened.Action;
-            zoomIssue.Enabled=first!=null;
-            traceIssue.Visible=(hit==null || hit.Check!="Trace") && TraceFor(item)!=null;
-            issueArt.Invalidate();
-            inspectPanel.Visible=true;
+            string color=pair!=null?pair.Circuit:hit.Circuit;
+            int mid=h/2,x=u*12,end=w-4*u;
+            using(var brush=new SolidBrush(picked?Teal:Line)) g.FillRectangle(brush,u,0,picked?4:2,h);
+            LineText(g,ordinal.ToString(),Font,Muted,u*2,0,3*u,h);
+            if(!String.IsNullOrWhiteSpace(color) && color!="Assembly") Dot(g,color,new Rectangle(u*5,0,22,h));
+            LineText(g,color,Font,Ink,u*5+23,0,x-u*5-26,h);
+            var bold=sectionButtons[0].Font;
+            if(pair!=null)
+            {
+                int gapX=end-u*8,againstX=x+(gapX-x)/2;
+                LineText(g,first.Selection,Font,Ink,x,mid-u,againstX-x-5,u);
+                LineText(g,first.Caption,Font,Muted,x,mid,againstX-x-5,u);
+                LineText(g,"Against "+pair.Other,Font,Ink,againstX,mid-u,gapX-againstX-5,u);
+                LineText(g,pair.Second.Caption,Font,Muted,againstX,mid,gapX-againstX-5,u);
+                LineText(g,pair.Gap.HasValue ? pair.Gap.Value.ToString(Advice.GapFormat)+" in" : "Unmeasured",
+                    bold,Teal,gapX,mid-bold.Height,end-gapX,bold.Height);
+                LineText(g,"Target "+pair.Target.ToString("0.000#####")+" in",Font,Muted,gapX,mid,end-gapX,u);
+            }
+            else
+            {
+                string name=first==null?hit.Check:first.Selection+"    /    "+first.Caption;
+                if(hit.Against!=null) name+="    /    "+hit.Against.Selection+"    /    "+hit.Against.Caption;
+                LineText(g,name,Font,Ink,x,mid-u,end-x,u);
+                LineText(g,hit.Detail,Font,Muted,x,mid,end-x,u);
+            }
+            if(first!=null) g.DrawImageUnscaled(Glyph(hit!=null && hit.Check=="Trace"?"trace":"zoom",Teal,19),w-3*u,mid-10);
         }
     }
 }
