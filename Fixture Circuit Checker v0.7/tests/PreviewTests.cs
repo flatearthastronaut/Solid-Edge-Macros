@@ -21,6 +21,14 @@ namespace FixtureChecker
                     Math.Abs(assembly.Center[1] - .14) < 1e-10 &&
                     Math.Abs(assembly.Center[2] - .23) < 1e-10, "Occurrence rotation or translation failed.");
             Require(new ZoomBox(a, a, null, 0).HalfSize > 0 && part.HalfSize > .01, "Inspection range is too small.");
+            Require((assembly.First-new V(.02,.13,.23)).Length<1e-10 &&
+                    (assembly.Second-new V(.02,.15,.23)).Length<1e-10 &&
+                    (part.First-new V(a)).Length<1e-10 && (part.Second-new V(b)).Length<1e-10,
+                "Both closest points must follow the occurrence, including rotation and translation.");
+            Require(assembly.HasSegment(.02/.0254) && !assembly.HasSegment(null) && !assembly.HasSegment(0) &&
+                !assembly.HasSegment(.125) && !new ZoomBox(a,a,null,0).HasSegment(0),
+                "Contact, bounds-only zoom and inconsistent endpoints must not draw a line.");
+            CheckDistanceArt();
             var scan = new ScanLocation { Window = 17, Generation = 1, Occurrence = 42, Placement = new Pose() };
             scan.Verify(new ScanLocation { Window = 17, Generation = 1, Occurrence = 42, Placement = new Pose() });
             var parent = SolidEdgeSource.ChildName("Fixture.asm:2","Manifold.asm:1");
@@ -44,7 +52,30 @@ namespace FixtureChecker
                 catch (InvalidOperationException) { continue; }
                 throw new Exception("Stale result accepted.");
             }
-            Console.WriteLine("PASS part and assembly zoom bounds, contact size and stale results.");
+            Console.WriteLine("PASS part and assembly zoom, minimum distance endpoints, line drawing, contact and stale results.");
+        }
+
+        static void CheckDistanceArt()
+        {
+            var size=new System.Drawing.Size(300,200);
+            var a=new System.Drawing.Point(95,100);
+            foreach (var b in new[] {new System.Drawing.Point(205,100),new System.Drawing.Point(95,194),a})
+            {
+                System.Drawing.Point corner;
+                using (var image=GapOverlay.Render(size,a,b,"0.145 in",1,out corner))
+                {
+                    var first=image.GetPixel(a.X-corner.X,a.Y-corner.Y);
+                    var second=image.GetPixel(b.X-corner.X,b.Y-corner.Y);
+                    if (a==b) Require(first.R>220 && first.G>170,"Missing end-on marker.");
+                    else
+                    {
+                        Require(first.G>200 && first.B>200 && first.R<40 &&
+                            second.R>200 && second.B>200 && second.G<40,"Closest points have the wrong colors.");
+                        var middle=image.GetPixel((a.X+b.X)/2-corner.X,(a.Y+b.Y)/2-corner.Y);
+                        Require(middle.R>220 && middle.G>170 && middle.B<90,"No line across the actual gap.");
+                    }
+                }
+            }
         }
     }
 }

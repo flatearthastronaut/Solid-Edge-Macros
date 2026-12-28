@@ -31,6 +31,10 @@ In a circuit-only run, an open port, including an SAE port, can be a future supp
 
 Click an individual row to see its location. Solid Edge highlights a clearance pair in cyan and magenta or a circuit trace in yellow. **Reset view** clears the preview and returns to the starting camera. The checker respects subsequent manual camera changes.
 
+Click a measured gap in either view to see a gold line connecting the two closest points, with the minimum distance in inches. The colored dots correspond to the highlighted faces. The line stays visible through the model and follows pan, rotation and zoom. If the dots overlap, rotate the view. The label shows the 3D distance even when the line looks shorter at an angle.
+
+The line is temporary and never creates CAD geometry or a saved dimension. It hides when either endpoint leaves the view. Contact, unmeasured pairs and bulk slider previews have no distance line. Choose another result or click **Reset view** to clear it.
+
 **Detailed View** retains the original tables. On the circuit tab, choose a table and filter by part or circuit.
 
 - **Overview** lists each connected path separately. Click a path to highlight its faces in yellow. Hover over **Parts** for participating occurrences.

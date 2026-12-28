@@ -285,9 +285,16 @@ namespace FixtureChecker
                 }
                 restore.Enabled=true;
                 if(pair!=null)
-                    Notice("zoom",pair.Gap.HasValue?"Gap   "+pair.Gap.Value.ToString(Advice.GapFormat)+" in":"Unmeasured   /   Face extents only",
+                {
+                    string heading=pair.Gap.HasValue ? "Gap   "+pair.Gap.Value.ToString(Advice.GapFormat)+" in" :
+                        "Unmeasured   /   Face extents only";
+                    if (pair.Gap>0)
+                        heading+=preview.DistanceLine!=null && !preview.DistanceLine.IsDisposed ?
+                            "   /   Gold line joins the closest points" : "   /   Distance line unavailable";
+                    Notice("zoom",heading,
                         "Cyan   "+pair.First.Selection+"   "+pair.First.Caption+"     /     Magenta   "+
                         pair.Second.Selection+"   "+pair.Second.Caption+"     "+pair.Reason);
+                }
                 else if(hit.Check=="Trace")
                 {
                     var names=Components(hit.Members);

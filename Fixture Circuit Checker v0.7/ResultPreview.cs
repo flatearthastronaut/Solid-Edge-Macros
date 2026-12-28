@@ -29,27 +29,39 @@ namespace FixtureChecker
     internal sealed class ZoomBox
     {
         // ZoomCamera uses meters in the active assembly coordinate system.
-        public readonly double[] Center = new double[3];
+        public readonly double[] Center;
         public readonly double HalfSize;
+        public readonly V First, Second;
+
+        static V InView(double[] p,double[] matrix)
+        {
+            if (matrix==null) return new V(p);
+            // The native occurrence transform and both MinimumDistance
+            // points already use metres, including the translation.
+            return new V(matrix[0],matrix[1],matrix[2])*p[0] +
+                new V(matrix[4],matrix[5],matrix[6])*p[1] +
+                new V(matrix[8],matrix[9],matrix[10])*p[2] +
+                new V(matrix[12],matrix[13],matrix[14]);
+        }
+
         public ZoomBox(double[] a, double[] b, double[] matrix, double radiusInches)
         {
-            double squaredGap = 0;
-            var mid = new double[3];
-            for (int i = 0; i < 3; ++i)
-            {
-                mid[i] = (a[i] + b[i]) / 2;
-                squaredGap += (a[i] - b[i]) * (a[i] - b[i]);
-            }
-            for (int i = 0; i < 3; ++i)
-            {
-                Center[i] = matrix == null ? mid[i] :
-                    matrix[i] * mid[0] + matrix[4+i] * mid[1] + matrix[8+i] * mid[2] + matrix[12+i];
-                if (double.IsNaN(Center[i]) || double.IsInfinity(Center[i]))
-                    throw new InvalidOperationException("Could not locate the opening in this view.");
-            }
+            First=InView(a,matrix);
+            Second=InView(b,matrix);
+            var mid=(First+Second)*.5;
+            Center=new[] {mid.X,mid.Y,mid.Z};
+            if (double.IsNaN(mid.Length) || double.IsInfinity(mid.Length))
+                throw new InvalidOperationException("Could not locate the opening in this view.");
             // Keep nearby joint geometry in view even for a tiny seal.
             double margin = .0254 * Math.Max(.62, Math.Min(1.2, 1.3 * radiusInches));
-            HalfSize = margin + Math.Sqrt(squaredGap) * .75;
+            HalfSize = margin + (First-Second).Length * .75;
+        }
+
+        // Contact has no segment, and the range corners of an unmeasured
+        // pair are never evidence of a gap. Validate before drawing a label.
+        public bool HasSegment(double? gapInches)
+        {
+            return gapInches>0 && Math.Abs((Second-First).Length/.0254-gapInches.Value)<=.000001;
         }
 
         public void Apply(F.View view)
@@ -244,6 +256,8 @@ namespace FixtureChecker
                     passage.Draw();
                     if (other != null) other.Draw();
                     applied = new Camera(view);
+                    if (clearance!=null && range.HasSegment(clearance.Gap))
+                        DistanceLine=GapOverlay.Create(source.app,window,view,range,clearance.Gap.Value);
                 }
                 catch
                 {
@@ -252,6 +266,7 @@ namespace FixtureChecker
                 }
             }
 
+            internal GapOverlay DistanceLine { get; private set; }
             public Camera StartingView { get { return original; } }
 
             private static void Delete(F.HighlightSet set)
@@ -268,6 +283,7 @@ namespace FixtureChecker
                 disposed = true;
                 try
                 {
+                    if (DistanceLine!=null) DistanceLine.Dispose();
                     Delete(other);
                     Delete(passage);
                     if (view != null)

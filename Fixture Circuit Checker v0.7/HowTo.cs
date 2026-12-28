@@ -98,7 +98,7 @@ namespace FixtureChecker
                     "integrity","Expand an issue",
                     "Click a group heading to list every location underneath it. Keep several groups open to compare them. Click the same heading again to collapse that group.",
                     "zoom","Click a location to zoom in",
-                    "Solid Edge marks a clearance pair in cyan and magenta and a circuit trace in yellow. Hover over a row for the full part path. Reset view clears the highlights and returns to the starting camera.",
+                    "A gold line joins the closest points on the cyan and magenta faces. Rotate the view if the dots overlap. A yellow trace shows the circuit. Reset view clears the preview and restores the camera.",
                     "table","Switch to Detailed View",
                     "Click the switch or either view name at the top. The same scan opens in a table. Use Overview for paths, Clearances for gaps and All checks for integrity results. Switch back to see your expanded groups.");
 
