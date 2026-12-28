@@ -43,6 +43,17 @@ namespace FixtureChecker
                 (PartFilter==null || Referenced(pair).Any(x=>x.Selection==PartFilter));
         }
 
+        // The feature name can stay the same after excluding a recess.
+        // Describe the two faces used for the minimum distance, independently
+        // of the other faces highlighted with them on the same drill.
+        internal static string GapSurface(Surface face)
+        {
+            if (face.Kind==Surface.Cylinder) return "\u00d8"+(2*face.Radius).ToString("0.000##")+" in";
+            if (face.Kind==Surface.Plane) return "flat face";
+            if (face.Kind==Surface.Cone) return "conical face";
+            return "curved face";
+        }
+
         void Notice(string icon,string heading,string text)
         {
             var ink=icon=="error"?Danger:icon=="review"?Amber:Teal;
@@ -293,6 +304,8 @@ namespace FixtureChecker
                     if (pair.Gap>0)
                         heading+=preview.DistanceLine!=null && !preview.DistanceLine.IsDisposed ?
                             "   /   Gold line joins the closest points" : "   /   Distance line unavailable";
+                    if (pair.Gap.HasValue)
+                        heading+="   /   Cyan "+GapSurface(pair.First)+"   /   Magenta "+GapSurface(pair.Second);
                     Notice("zoom",heading,
                         "Cyan   "+pair.First.Selection+"   "+pair.First.Caption+"     /     Magenta   "+
                         pair.Second.Selection+"   "+pair.Second.Caption+"     "+pair.Reason);

@@ -80,6 +80,41 @@ namespace FixtureChecker
                 repeated.Pairs.Single().Second==traced[4],"A repeated solid points to another occurrence or a detached duplicate.");
         }
 
+        static void CheckSmallSeal()
+        {
+            var faces=Recess(.250);
+            var lip=faces[2];
+            var feed=faces[1]=Face(4,Surface.Cylinder,.090,.052,1,12,13);
+            lip.Inside=feed.Inside=true;
+            // Keep the synthetic gaps above the bounding-box lower bounds
+            // of both the smaller recess and its narrower feed.
+            faces[4].Origin[0]=.260;
+            faces[4].Low[0]=.210;
+            faces[4].High[0]=.310;
+            var part=Measure(faces);
+            Require(part.Pairs.Single().FirstFaces.Single()==feed && part.Pairs.Single().Gap==.185 &&
+                part.WithCounterbores.Single().First==lip && part.WithCounterbores.Single().Gap==.090,
+                "Keep the drill behind a .250 face seal while excluding the recess and floor.");
+            Require(CheckerWindow.GapSurface(feed)=="\u00d8"+.09.ToString("0.000")+" in" &&
+                CheckerWindow.GapSurface(lip)!=CheckerWindow.GapSurface(feed) &&
+                CheckerWindow.GapSurface(faces[3])=="flat face","Preview must distinguish a drill wall from its seat.");
+            lip.Color="";
+            faces[4].Color="Blue";
+            Require(Measure(faces).Pairs.Single().SecondFaces.Single()==feed,
+                "The unpainted quarter-inch recess on the opposing side was still measured.");
+            lip.High[2]=.060;
+            Require(TraceEngine.ClearanceFaces(faces,null).Contains(lip),"Wrong-depth step was excluded.");
+            lip.High[2]=.052;
+            feed.Origin[0]=.020;
+            Require(TraceEngine.ClearanceFaces(faces,null).Contains(lip),"Offset drill was accepted as a seat.");
+            feed.Origin[0]=0;
+            feed.Radius=lip.Radius;
+            Require(TraceEngine.ClearanceFaces(faces,null).Contains(lip),"Equal diameter steps are not a recess.");
+            faces[3].Edges=new[]{11};
+            faces.Remove(feed);
+            Require(TraceEngine.ClearanceFaces(faces,null).Contains(lip),"A blind .250 drill was excluded.");
+        }
+
         static void CheckOtherSide()
         {
             var faces=Recess(.440);
@@ -128,6 +163,7 @@ namespace FixtureChecker
         public static void Run()
         {
             CheckSeal();
+            CheckSmallSeal();
             CheckOtherSide();
             CheckSae();
             foreach(double d in new[]{.375,.438,.440,.500,.625})

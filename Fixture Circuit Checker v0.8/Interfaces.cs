@@ -38,14 +38,22 @@ namespace FixtureChecker
         Pose placement;
         string selection;
 
+        // Measure the axial length in part coordinates. A tilted cylinder's
+        // range includes a projection of its diameter as well as its length.
+        static bool FaceSealDepth(Surface f)
+        {
+            int i = Math.Abs(f.Axis[0])>=Math.Abs(f.Axis[1]) ? 0 : 1;
+            if (Math.Abs(f.Axis[2])>Math.Abs(f.Axis[i])) i=2;
+            double a = Math.Abs(f.Axis[i]);
+            double depth = (f.High[i]-f.Low[i]-2*f.Radius*Math.Sqrt(Math.Max(0,1-a*a)))/a;
+            return Math.Abs(depth-.052)<=.0001;
+        }
+
         static string FaceSeal(Surface f)
         {
             if (f.Kind != Surface.Cylinder) return null;
             if (Gland(f)) return "P4300";
-            int i = Enumerable.Range(0,3).OrderByDescending(j => Math.Abs(f.Axis[j])).First();
-            double a = Math.Abs(f.Axis[i]);
-            double depth = (f.High[i]-f.Low[i]-2*f.Radius*Math.Sqrt(Math.Max(0,1-a*a)))/a;
-            if (Math.Abs(depth-.052) > .0001) return null;
+            if (!FaceSealDepth(f)) return null;
             if (f.Diameter(.440) || f.Diameter(.438)) return "P4300 438";
             if (f.Diameter(.500)) return "P4300 500";
             if (f.Diameter(.625)) return "P4300 625";

@@ -11,6 +11,43 @@ namespace FixtureChecker
 {
     internal static partial class WindowSmoke
     {
+        static void Check18722Recesses(CheckerWindow form,F.HighlightSets sets,int before,F.View view)
+        {
+            Press(form,"ClearancesTab");
+            var grid=Find<DataGridView>(form,"ClearancesGrid");
+            var option=Find<CheckBox>(form,"ExcludeCounterbores");
+            var snapshot=form.TestSnapshot;
+            int[] recesses={3928,3941,4007,4020,4086,4099,4165,4178};
+            foreach (bool exclude in new[]{true,false})
+            {
+                option.Checked=exclude;
+                var rows=Findings<Finding>(grid);
+                var targets=rows.Where(r=>r.First.Feature=="Hole_56" && r.Second.Feature=="Hole_50").ToList();
+                Require(targets.Count==2 && targets.All(r=>r.Gap.HasValue &&
+                    Math.Abs(r.Gap.Value-(exclude ? .112786512 : .032786512))<.000001),
+                    "Both Hole_56 drills must be measured separately from their face-seal recesses.");
+                if (exclude)
+                    Require(!ClearanceResults.Members(rows).Any(f=>f.Selection.StartsWith("MTG PLATE") &&
+                        recesses.Contains(f.Id)) && targets.All(r=>r.First.Diameter(.090)),
+                        "An excluded wall or floor still contributes to a gap or highlight.");
+                var pair=targets.Single(r=>r.Second.Id==3775);
+                Console.WriteLine("Hole_56 [{0}] to Hole_50 [3775], exclude={1}, gap={2:0.000000} in",
+                    pair.First.Id,exclude,pair.Gap);
+                InspectGap(form,grid,grid.Rows.Cast<DataGridViewRow>().Single(r=>r.Tag==pair),sets,before,view);
+                Require(Status(form).Contains("Cyan "+CheckerWindow.GapSurface(pair.First)) &&
+                    Status(form).Contains("Magenta "+CheckerWindow.GapSurface(pair.Second)),
+                    "Preview should identify the two measured faces.");
+                Press(form,"RestoreView");
+            }
+            SwitchView(form,false);
+            var basic=Find<CheckBox>(form,"BasicExcludeCounterbores");
+            Require(!basic.Checked,"Basic View lost the counterbore choice.");
+            basic.Checked=true;
+            SwitchView(form,true);
+            Require(option.Checked && snapshot==form.TestSnapshot && Findings<Finding>(grid).Any(r=>
+                r.First.Id==6294 && r.Second.Id==3775),"Basic View failed to restore the drill without rescanning.");
+        }
+
         // Run only against the open example, never as part of offline tests.
         public static void Network18722()
         {
@@ -79,6 +116,7 @@ namespace FixtureChecker
                         "The six externally plumbed spacer stops still need six matched closures.");
                     Require(routes.Count(r=>r.Status=="Review" && r.Detail.Contains("Only clamp ports"))==2,
                         "Check the source of both green clamp-to-clamp lines.");
+                    Check18722Recesses((CheckerWindow)form,sets,before,view);
                 },true);
                 Require(states.SequenceEqual(ComponentStates(doc)) && sets.Count==before && start.Matches(new Camera(view)),
                     "Assembly activation, camera or highlight state changed.");

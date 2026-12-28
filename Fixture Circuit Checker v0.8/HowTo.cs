@@ -106,7 +106,7 @@ namespace FixtureChecker
                     "clearance","Set limits in Detailed View under Clearances",
                     "Both limits start at .250 in. Between circuits compares different colors. To other holes compares passages with other bores, including pilots and screw holes. Same-color pairs are exempt from gap checks.",
                     "seal","Exclude face-seal and SAE port counterbores",
-                    "On by default in both views. The gap check skips recognized recesses and still checks the tapped and drilled walls. Clear the box to include the recesses without rescanning. Tracing and hardware checks stay the same.",
+                    "On by default. A pair can still appear if the drills or taps are close. Click it to see the measured faces. Clear the box to include recess walls and floors without rescanning. Tracing and hardware checks stay the same.",
                     "review","Gaps display to three decimal places",
                     "The checker compares the unrounded distance to the limit. A gap displayed as .250 in can fall just below .250 in. Contact means the faces meet. Unmeasured means no distance was available.",
                     "slider","Preview a temporary cutoff",

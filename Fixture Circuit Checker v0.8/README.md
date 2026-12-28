@@ -101,6 +101,7 @@ The checker looks for uncolored branches on connected paths, including selected 
 **Exclude face-seal and SAE port counterbores** is checked by default. Find it on **Circuit Clearance & Connections** in Basic View or under **Clearances** in Detailed View. Clear the box to include the recesses. Switching the option updates the clearance results and the slider's pair selection without another scan. Circuit tracing and hardware checks still use the complete geometry.
 
 - With the box checked, the checker skips recognized face-seal recess walls and floors on either side of a clearance pair. It still checks the underlying drilled passages.
+- The clearance check also recognizes a .250 in diameter × .052 in deep face-seal recess at a deck when it steps down to a smaller coaxial drill across its own annular floor. The rule does not establish an O-ring family. A blind .250 in hole stays in the check. In 18722, Hole_56 to Hole_50 measures .113 in at the drill and .033 in at the recess.
 - At recognized SAE #2, #4, #6, #8 and #10 ports, the exclusion covers the outer spotface wall, floor, entry chamfers and short entrance land. The tapped bore and deeper drilling remain in the clearance check. A close pair can still appear if the deeper walls also fall below the limit.
 - The checker retains openings with conflicting thread information or an ambiguous entrance. A coaxial step may inherit a single circuit color for clearance. This inference cannot satisfy the drill color check. Exterior rounds identified by multiple surrounding planes are excluded.
 
