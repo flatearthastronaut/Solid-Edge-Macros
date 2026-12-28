@@ -42,9 +42,14 @@ namespace FixtureChecker
                 var body = new TraceEngine(pair.Value,data) { selection=pair.Key, placement=pose,
                     claimed=used, inspectedGlands=inspected, circuit="Assembly" };
                 bodies.Add(body);
-                if (location.Family=="Clamp")
+            }
+            if (bodies.Count>0 && locations[bodies[0].selection].Placement!=null)
+                IdentifyChambers(bodies,hardware,includeHardware && hardware!=null,cancel);
+            foreach (var body in bodies)
+            {
+                if (locations[body.selection].Family=="Clamp")
                     paths.AddRange(body.ClampInlets(cancel));
-                else if (!accessories.Contains(pair.Key) || pair.Value.Any(s => s.Kind==Surface.Cylinder && s.Circuit!=""))
+                else if (!accessories.Contains(body.selection) || body.adjacent.Keys.Any(s => s.Kind==Surface.Cylinder && s.Circuit!=""))
                     paths.AddRange(body.Paths(cancel));
             }
             // A ring or plug can itself have flat faces. Never use those
@@ -149,7 +154,8 @@ namespace FixtureChecker
                     .SelectMany(t => body.adjacent[t])).FirstOrDefault(t => main.Contains(t) && t.Circuit != s.Circuit);
                 ++inconsistencies;
             }
-            int crossings=0, terminals=0, supplies=0, plugs=0, unknown=0, exposed=0, stops=0;
+            int chambers=paths.Sum(p=>p.Chambers.Count);
+            int crossings=0, terminals=chambers, supplies=0, plugs=0, unknown=0, exposed=0, stops=0;
             foreach (var m in paths.SelectMany(p => p.Ends))
             {
                 // The fixture side owns the joint and any associated ring.
@@ -208,7 +214,7 @@ namespace FixtureChecker
             // Count only external flow ports. A joint continues a path, a plug
             // stops it and an exposed gland cannot deliver to another part.
             // A single known inlet or outlet cannot form a through path.
-            bool closed = paths.All(p => !p.ClampPort && p.Ends.All(m => m.OpenJoin));
+            bool closed = chambers==0 && paths.All(p => !p.ClampPort && p.Ends.All(m => m.OpenJoin));
             bool dead = (!includeHardware || root.assembly != null) && unknown == 0 && (terminals == 0 || terminals+supplies < 2)
                 && (!paths.All(p => p.Cap) || exposed != 0);
             if (closed) issues.Add("Dead end. No external openings.");
@@ -222,8 +228,9 @@ namespace FixtureChecker
             if (includeHardware && !dead && supplies != 0 && terminals == 0) issues.Add("No delivery found.");
             if (unknown != 0) issues.Add(Quantity(unknown,"unresolved end")+".");
             var summary = String.Join(", ",Quantity(paths.Select(p => p.Body).Distinct().Count(),"part"),
-                Quantity(crossings/2,"joint"),Quantity(terminals+supplies,includeHardware ? "external port" : "possible flow opening"),
+                Quantity(crossings/2,"joint"),Quantity(terminals+supplies-chambers,includeHardware ? "external port" : "possible flow opening"),
                 Quantity(plugs,includeHardware ? "matched plug" : "access seat"))+".";
+            if (chambers>0) summary+=" "+Quantity(chambers,"piston chamber")+".";
             if (!includeHardware) summary += " Geometry only. Hardware not checked.";
             var trace = root.Add(mixed || closed || dead ? "Error" : issues.Count == 0 ? "Traced" : "Review",
                 "Trace",faces[0],issues.Count == 0 ? summary : String.Join(" ",issues)+" "+summary);

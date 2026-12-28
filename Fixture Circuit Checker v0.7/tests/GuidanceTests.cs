@@ -113,11 +113,32 @@ namespace FixtureChecker
                 colors[1].Items.Length==2,"Keep color warnings separate from a cross-feed error.");
         }
 
+        static void PistonSeals()
+        {
+            var chamber=Check("Piston chamber");
+            var absent=Check("Piston O-ring","No seal detected.","Error");
+            var uncertain=Check("Piston O-ring");
+            var matched=Check("Piston O-ring","","Matched");
+            var separated=Check("Piston chamber","","Matched");
+            // Both circuit names can appear on a separator. Their presence
+            // on a seal finding does not imply a cross-feed trace.
+            var rows=new[]{chamber,absent,uncertain,matched,separated};
+            foreach (var row in rows) row.Circuit="Green + Red";
+            var groups=Advice.Groups(rows,new Finding[0]);
+            Require(groups.Count==3 && Advice.TabFor(matched)==1 && Advice.TabFor(separated)==0 &&
+                groups[0].Tab==0 && groups[0].Items.Single()==chamber && groups[0].Icon=="pistonReview" &&
+                groups[1].Tab==1 && groups[1].Items.Single()==absent && groups[1].Error &&
+                groups[1].Title.Contains("missing piston O-ring") && groups[1].Icon=="pistonMissing" &&
+                groups[2].Tab==1 && groups[2].Items.Single()==uncertain && !groups[2].Error,
+                "Route chamber reviews separately from missing and uncertain seals. Keep matches in Detailed View.");
+        }
+
         public static void Run()
         {
             Gaps();
             Routing();
             Reasons();
+            PistonSeals();
             Console.WriteLine("PASS Basic View grouping, tab routing, mixed targets, link guidance and row identity.");
         }
     }

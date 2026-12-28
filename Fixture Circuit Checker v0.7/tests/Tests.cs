@@ -15,6 +15,7 @@ namespace FixtureChecker
             {
                 RuleTests.Run();
                 StageTests.Run();
+                PistonTests.Run();
                 GuidanceTests.Run();
                 IssueArtTests.Run();
                 CheckProgress();
@@ -50,6 +51,8 @@ namespace FixtureChecker
                     Application.EnableVisualStyles();
                     using (new OleMessageFilter()) WindowSmoke.Network17733();
                 }
+                if (args.Contains("-Piston17733", StringComparer.OrdinalIgnoreCase))
+                    using (new OleMessageFilter()) WindowSmoke.Piston17733();
                 if (args.Contains("-Activation", StringComparer.OrdinalIgnoreCase))
                     WindowSmoke.Activation();
                 bool allParts = args.Contains("-WindowAll", StringComparer.OrdinalIgnoreCase);

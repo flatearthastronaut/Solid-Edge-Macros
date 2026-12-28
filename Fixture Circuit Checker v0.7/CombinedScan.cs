@@ -6,9 +6,10 @@ namespace FixtureChecker
 {
     // This snapshot contains model values, never a COM reference. Both engines
     // receive the same surface objects, including the same topology and IDs.
-    internal sealed class CombinedScan
+    internal sealed partial class CombinedScan
     {
         public readonly Dictionary<string,ScanLocation> Locations = new Dictionary<string,ScanLocation>();
+        public Dictionary<string,ScanLocation> PreviewLocations;
         public List<IntegrityFinding> Integrity;
         public List<Finding> Measurements;
         public List<Finding> WithCounterbores;
@@ -191,6 +192,16 @@ namespace FixtureChecker
             if (first==null) throw new InvalidOperationException("No valid visible solids. Check the component files in Solid Edge.");
             snapshot.Assembly = first.Placement != null;
             snapshot.HardwareChecked = includeHardware && hardware != null;
+            snapshot.PreviewLocations = snapshot.Locations;
+            if (!allVisible && snapshot.HardwareChecked)
+            {
+                snapshot.ReadPistonSupports(bodies,hardware,session,cancel,progress);
+                if (hardware.SupportLocations.Count>0)
+                {
+                    snapshot.PreviewLocations = new Dictionary<string,ScanLocation>(snapshot.Locations);
+                    foreach (var pair in hardware.SupportLocations) snapshot.PreviewLocations.Add(pair.Key,pair.Value);
+                }
+            }
             snapshot.Integrity = TraceEngine.CheckAssembly(bodies,snapshot.Locations,hardware,cancel,progress,
                 (face,p,d) => {
                     if (cancel()) throw new OperationCanceledException();
@@ -240,8 +251,8 @@ namespace FixtureChecker
             snapshot.WithCounterbores = snapshot.WithCounterbores.OrderBy(r=>r.Gap ?? -1).ToList();
             // Recheck early occurrences after the rest have been measured.
             // No face IDs may outlive a move, recompute or document switch.
-            if (bodies.Count > 1 || snapshot.AllowedUncoloredDrills.HasValue)
-                foreach (var kv in snapshot.Locations)
+            if (snapshot.PreviewLocations.Count > 1 || snapshot.AllowedUncoloredDrills.HasValue)
+                foreach (var kv in snapshot.PreviewLocations)
                 using (var source = new SolidEdgeSource(kv.Key,session,allVisible))
                 {
                     if (cancel()) throw new OperationCanceledException();

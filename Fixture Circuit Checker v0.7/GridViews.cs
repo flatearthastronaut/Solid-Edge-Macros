@@ -136,9 +136,9 @@ namespace FixtureChecker
                     default: icon="ok"; color=Good; break;
                 }
             }
-            if(key=="Check") icon=text.Contains("plug")?"plug":text=="O-ring"?"seal":text=="Trace"?"trace":
+            if(key=="Check") icon=text.Contains("plug")?"plug":text=="O-ring" || text=="Piston O-ring"?"seal":text=="Trace"?"trace":
                 text=="Color"?"review":text.Contains("inlet") || text=="Fitting"?"inlet":
-                text=="Transfer" || text=="Connection"?"integrity":text=="Block-off"?"plug":"part";
+                text=="Transfer" || text=="Connection" || text=="Piston chamber"?"integrity":text=="Block-off"?"plug":"part";
             if(key=="Action") icon="trace";
             if(icon==null && !dot) return;
             e.Paint(e.ClipBounds,DataGridViewPaintParts.All);
@@ -209,14 +209,14 @@ namespace FixtureChecker
             switch(CheckFilter)
             {
                 case 1: rows=rows.Where(CombinedScan.IsPlug); break;
-                case 2: rows=rows.Where(x=>x.Check=="O-ring"); break;
+                case 2: rows=rows.Where(x=>x.Check=="O-ring" || x.Check=="Piston O-ring"); break;
                 case 3: rows=rows.Where(x=>x.Check=="Trace"); break;
                 case 4: rows=rows.Where(x=>x.Check=="Transfer"); break;
                 case 5: rows=rows.Where(x=>x.Check.Contains("inlet")); break;
                 case 6: rows=rows.Where(x=>x.Status=="Error"); break;
                 case 7: rows=rows.Where(x=>x.Status=="Review"); break;
                 case 8: rows=rows.Where(x=>CombinedScan.IsPlug(x) && x.Status=="Matched"); break;
-                case 9: rows=rows.Where(x=>x.Check=="Connection" || x.Check=="Block-off" || x.MissingMate ||
+                case 9: rows=rows.Where(x=>x.Check=="Connection" || x.Check=="Piston chamber" || x.Check=="Block-off" || x.MissingMate ||
                     (x.Check=="O-ring" && x.Against!=null)); break;
                 case 10: rows=rows.Where(x=>x.Check=="Color" ||
                     (x.Check=="Trace" && x.Circuit.Contains(" + "))); break;

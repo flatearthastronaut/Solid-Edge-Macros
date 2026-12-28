@@ -13,6 +13,7 @@ namespace FixtureChecker
             public TraceEngine Body;
             public List<Surface> Faces = new List<Surface>();
             public List<Mouth> Ends = new List<Mouth>();
+            public HashSet<List<Surface>> Chambers = new HashSet<List<Surface>>();
             public bool Painted, Cap;
             public bool ClampPort;
             public Surface Feed;
@@ -105,6 +106,10 @@ namespace FixtureChecker
                 {
                     if (cancel != null && cancel()) throw new OperationCanceledException();
                     var f = path.Faces[i];
+                    List<Surface> ports;
+                    if (chamberPorts.TryGetValue(f,out ports) && path.Chambers.Add(ports))
+                        foreach (var port in ports)
+                            if (seen.Add(port)) path.Faces.Add(port);
                     foreach (var other in adjacent[f])
                         if (!Boundary(other) && !relief.Contains(other) && seen.Add(other)) path.Faces.Add(other);
                     var planes = adjacent[f].Where(Boundary).ToList();

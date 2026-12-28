@@ -10,7 +10,7 @@ Check hydraulic and air passages while designing the fixture. Once the hardware 
 4. Click an issue heading to expand it. Click a location underneath to zoom to the affected features in Solid Edge. Use the switch at the top to see the same finding in **Detailed View**. You can also click either view name or press Space with the switch focused. Changing views reuses the completed scan.
 5. When the hardware is ready, open **Sealing & Plugging** and click **Run full check**. This starts a new assembly scan. You can also select **Include seals and plugs** before **Run checks**. Changing the checkbox alone only changes the next run.
 
-**How to Use this Macro** or **F1** opens six illustrated topics. **Quick guide** provides a one-screen reminder. Use **Load active file** after switching files or editing the design. Rerun after geometry, hardware or placement changes. A standalone part supports local clearance and tracing. Joints and hardware require an assembly.
+**How to Use this Macro** or **F1** opens seven illustrated topics. **Quick guide** provides a one-screen reminder. Use **Load active file** after switching files or editing the design. Rerun after geometry, hardware or placement changes. A standalone part supports local clearance and tracing. Joints and hardware require an assembly.
 
 The checker makes no geometry edits and never requests a save. Solid Edge can mark an assembly modified after zooming or highlighting, even after restoring the camera. You do not need to save the assembly for the checker. Keep any design edits you made yourself.
 
@@ -98,7 +98,17 @@ In **All checks**, **Issues only** keeps errors and items for review. Choose **C
 | Matched | The indicated hardware or alignment check agrees with the model. A transfer can align even when its separate O-ring row reports an error. |
 | Traced | The checker found a path with possible endpoints. Compare it with the schematic for flow direction. Read the hardware results separately after a full check. |
 
-A broken file link can leave a name and placement in the assembly. Confirm file availability before ordering parts. The checker requires a recognized ring family, resolved geometry, usable bounds, axis and center at the correct seat. The 0.002 in matching allowance compares CAD placements only.
+A broken file link can leave a name and placement in the assembly. Confirm file availability before ordering parts. The face-seal check requires a recognized ring family, resolved geometry, usable bounds, axis and center at the correct seat. The 0.002 in matching allowance compares CAD placements only.
+
+## Piston chambers and O-rings
+
+For a complete check, show the body, piston, end cap and installed rings. Choose **All Visible Parts** and turn on **Include seals and plugs**. For a manual full check, select the drilled bodies. The checker also reads nearby piston hardware without adding those parts to the passage or clearance selection.
+
+- **Circuit Clearance & Connections** traces the feeds on either side of a piston groove. Feeds on the same side still communicate. A separate drilled bypass still counts as a connection. With hardware checks off, select the piston along with the body to check intended separation before installing rings. This mode makes no claim that the seals are present.
+- **Sealing & Plugging** checks the separating groove and supported smaller end grooves independently. A missing ring produces a **Fix**. Click the location to highlight the empty groove in cyan and the opposing bore in magenta. In a full check a missing or unconfirmed middle ring leaves the possible cross-feed flagged. An absent end ring has its own finding.
+- In **Detailed View**, use **Connections** to review the chamber and **O-rings** to inspect the seats. Select a matched piston seal to highlight the groove and its ring. Use **Reset view** when finished.
+
+Recognition uses the axis, stepped bore, opposing shoulders, cylindrical lands and seal profile at each installed position. It supports axis-aligned turned features in part coordinates, including rotated assembly occurrences, and single-face annular seals with modeled installed dimensions. An unrelated nearby ring or a part name cannot establish separation. Check unclear profiles, ports crossing the seal band, other groove styles, seal compression and the full stroke separately. The result describes the current CAD position only.
 
 ## Coverage and limits
 
@@ -117,7 +127,9 @@ Run `Test.cmd -Network17729` with assembly 17729 active and its plate, two space
 
 Run `Test.cmd -Network17732` on the original assembly 17732 to exercise the view switch on a full **All Visible Parts** scan. This test allows the three known uncolored mounting plate drills for the test run, verifies that the three visible M8 nuts generate no circuit findings and checks that all 11 SAE ports remain matched.
 
-Run `Test.cmd -Network17733` with the original Assembly 17733.asm active, both chucks visible and changeover E displayed. The test checks 125 solid occurrences, the four plate-to-body connections, four joint rings, four nested plugs and **Reset view**. It permits the five known uncolored faces per chuck for the test run only. The trace follows connected surfaces in each body and cannot establish fluid separation by moving pistons or internal seals.
+Run `Test.cmd -Network17733` with the original Assembly 17733.asm active, both chucks visible and changeover E displayed. The test checks 125 solid occurrences, the four plate-to-body connections, four joint rings, four nested plugs, six piston rings and **Reset view**. It requires separate green and red traces through both chucks without an uncolored-drill override.
+
+Run `Test.cmd -Piston17733` on that same assembly to test each missing ring separately. The test omits one occurrence at a time from the in-memory copy, verifies the failing groove and the five remaining matches, previews the empty middle groove on both chucks and checks a manual selection of the two bodies. It never changes component visibility or removes a CAD part.
 
 Run `Test.cmd -PlugAssembly -PlugWindow` with the original Circuit Checker Test Assembly.asm active. The test checks default selection and **All Visible Parts**, then exercises both stages, view switching, filters, zoom, highlight colors and camera restoration. Both stages detect 14 dead ends. The full check matches 16 plug placements and three rings, with 11 fully plugged paths, three blind face-seal paths and three missing mates. The original 2_HP5ON-S_1.par reports an invalid solid in Solid Edge. All 20 occurrences participate in the assembly check. The 19 valid solids are available for passage scanning. The local CAD specimen stays out of the release and repository.
 

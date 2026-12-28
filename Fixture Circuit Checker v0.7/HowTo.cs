@@ -25,9 +25,9 @@ namespace FixtureChecker
         sealed class HelpWindow : Form
         {
             readonly CheckerWindow owner;
-            static readonly string[] names={"Starting a check","Basic and Detailed","Clearance rules","Circuit tracing","Connections","Plugs and seals"};
-            static readonly string[] icons={"assembly","filter","clearance","trace","integrity","seal"};
-            static readonly string[] diagrams={"picker","views","counterbores","path","joint","plug"};
+            static readonly string[] names={"Starting a check","Basic and Detailed","Clearance rules","Circuit tracing","Connections","Plugs and seals","Piston chambers"};
+            static readonly string[] icons={"assembly","filter","clearance","trace","integrity","seal","seal"};
+            static readonly string[] diagrams={"picker","views","counterbores","path","joint","plug","piston"};
             readonly Button[] links=new Button[names.Length];
             readonly Control[] sections=new Control[names.Length];
             readonly Button previous,next;
@@ -71,7 +71,7 @@ namespace FixtureChecker
                     int n=i;
                     var b=new Button { Name="Topic"+i,Text="  "+names[i],TextAlign=ContentAlignment.MiddleLeft,
                         ImageAlign=ContentAlignment.MiddleLeft,TextImageRelation=TextImageRelation.ImageBeforeText,
-                        Padding=new Padding(9,5,3,5),Dock=DockStyle.Top,Height=43,Margin=new Padding(0,1,0,2),
+                        Padding=new Padding(9,4,3,4),Dock=DockStyle.Top,Height=38,Margin=new Padding(0,1,0,2),
                         FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,UseVisualStyleBackColor=false };
                     b.FlatAppearance.BorderSize=0;
                     b.Click+=delegate { SelectTopic(n); };
@@ -141,6 +141,15 @@ namespace FixtureChecker
                     "A broken link can leave a name and placement. Resolve the file before concluding a part is missing. An imported plug may match its seat even when Solid Edge reports an invalid solid.",
                     "info","Know what the results establish",
                     "Matched covers the individual model check. Verify purchased internals, banjo seals, seal material and compression separately. This geometry review cannot certify flow, pressure capability or leak tightness.");
+                sections[6]=Topic("Check the seal between piston chambers",
+                    "assembly","Show the body, piston and O-ring",
+                    "Choose All Visible Parts to include each chuck. Run a check with Include seals and plugs on to verify the ring. A circuits-only check leaves the seal check pending.",
+                    "integrity","Check where the passages open",
+                    "In Detailed View, filter All checks by Connections. Look for ports on opposite sides of the piston groove. Two ports on the same side can still share a chamber.",
+                    "error","Locate a missing piston O-ring",
+                    "In Sealing & Plugging, expand the issue and click its location. Check the groove, show or install the matching ring and run again. Use the O-rings filter in Detailed View to see successful matches.",
+                    "review","Verify the rest of the stroke separately",
+                    "The checker uses the modeled piston position. Verify sealing throughout the stroke and check ring compression separately.");
                 foreach(var section in sections) content.Controls.Add(section);
                 previous=NavButton("Previous","Previous");
                 next=NavButton("Next","Next");
@@ -270,6 +279,14 @@ namespace FixtureChecker
                     else if(diagrams[page]=="counterbores") DrawCounterbores(g,bold,ink);
                     else if(diagrams[page]=="path") DrawPath(g,bold,ink);
                     else if(diagrams[page]=="joint") DrawJoint(g,bold,ink);
+                    else if(diagrams[page]=="piston")
+                    {
+                        g.DrawString("Piston O-ring",bold,ink,72,2);
+                        IssueArt.Draw(g,new Rectangle(0,26,112,74),"piston");
+                        IssueArt.Draw(g,new Rectangle(114,26,112,74),"pistonMissing");
+                        g.DrawString("Seated",bold,teal,33,104);
+                        g.DrawString("Missing",bold,ink,145,104);
+                    }
                 }
                 g.Restore(saved);
             }

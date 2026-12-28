@@ -10,7 +10,7 @@ namespace FixtureChecker
         {
             string[] keys={"gap","contact","ring","mate","plug","dead","inlet",
                 "breakout","color","component","review","transfer","stop","banjo",
-                "connection","open","cross",null};
+                "connection","open","cross","piston","pistonReview","pistonMissing",null};
             foreach (Size size in new[] {new Size(86,60),new Size(150,94)})
             using (var image=new Bitmap(size.Width+12,size.Height+12))
             using (var g=Graphics.FromImage(image))

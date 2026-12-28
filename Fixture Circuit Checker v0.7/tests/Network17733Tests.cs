@@ -66,14 +66,18 @@ namespace FixtureChecker
                 var start=new Camera(view);
                 var elapsed=Stopwatch.StartNew();
                 var scan=CheckAssemblyWindow("17733",missing=>{
-                    Require(missing.All(m=>(m.Selection==Chuck+1+Body || m.Selection==Chuck+2+Body) &&
-                        new[] {214,234,259,1021,4979}.Contains(m.Id)),"Unexpected uncolored drills on 17733.");
+                    throw new InvalidOperationException("Unexpected uncolored drill prompt on the sealed fixture.");
                 },(form,result)=>{
                     Require(result.Assembly && result.HardwareChecked && result.Locations.Count==125,
                         "Expected 37 direct parts and 44 valid visible parts per chuck.");
                     Require(result.VisibleChoices.Count(p=>p.Visible && p.UnsupportedSolid)==10 &&
                         result.Integrity.Count(r=>r.Check=="Component" && r.Detail.Contains("skipped."))==2,
                         "Expected one review each for the set screw and part stop models.");
+                    InstalledPistonSeals(result.Integrity);
+                    Require(!result.AllowedUncoloredDrills.HasValue &&
+                        result.Integrity.Count(r=>r.Check=="Piston chamber" && r.Status=="Matched")==2 &&
+                        !result.Integrity.Any(r=>r.Check=="Open end" && r.First.Selection.EndsWith(Body)),
+                        "Unexpected unresolved chamber, open end or uncolored face in the installed assembly.");
                     Require(states.SequenceEqual(FixtureStates(doc)),"Scan changed visibility or activation.");
                     var locations=result.Locations;
                     Require(locations.Keys.All(name=>!name.Contains("change over ") || name.Contains("change over E ")),
@@ -123,17 +127,37 @@ namespace FixtureChecker
                     type.SelectedIndex=type.FindStringExact("Trace");
                     var routes=Findings<IntegrityFinding>(grid).Where(r=>r.Check=="Trace" &&
                         r.Members.Any(m=>m.Selection==Plate)).ToArray();
-                    var route=routes.First(r=>r.Members.Any(m=>m.Selection==Chuck+1+Body) &&
-                        r.Members.Any(m=>m.Selection==Chuck+2+Body));
-                    Click(grid,grid.Rows.Cast<DataGridViewRow>().First(r=>r.Tag==route));
-                    Require(sets.Count==before+1,"Cannot highlight the trace through both chucks. "+Status(form));
-                    CheckSet(sets,before+1,FaceCount(route.Members),Color.Yellow);
-                    Press(form,"RestoreView");
+                    // The two copies have identical local face IDs. Require a
+                    // separate feed from each occurrence on each colored path.
+                    Require(routes.Length==2 && routes.Count(r=>r.Circuit=="Green")==1 &&
+                        routes.Count(r=>r.Circuit=="Red")==1,"Expected separate green and red plate traces.");
+                    foreach (var route in routes)
+                    {
+                        int feed=route.Circuit=="Green" ? 3205 : 3343;
+                        int other=feed==3205 ? 3343 : 3205;
+                        foreach (int i in new[] {1,2})
+                        {
+                            var onChuck=route.Members.Where(f=>f.Selection==Chuck+i+Body).ToArray();
+                            Require(onChuck.Any(f=>f.Id==feed) && !onChuck.Any(f=>f.Id==other),
+                                route.Circuit+" reached the wrong side of chuck "+i+".");
+                        }
+                        Require(!route.DeadEnd,"A recognized piston chamber was treated as a dead end.");
+                        Click(grid,grid.Rows.Cast<DataGridViewRow>().First(r=>r.Tag==route));
+                        Require(sets.Count==before+1,"Cannot highlight "+route.Circuit+" through both chucks. "+Status(form));
+                        CheckSet(sets,before+1,FaceCount(route.Members),Color.Yellow);
+                        Press(form,"RestoreView");
+                        Require(sets.Count==before && start.Matches(new Camera(view)),
+                            "Reset view left a "+route.Circuit+" trace.");
+                    }
                     type.SelectedIndex=0;
+                    type.SelectedIndex=type.FindStringExact("O-rings");
+                    Require(type.SelectedIndex>0 && Findings<IntegrityFinding>(grid).Count(r=>r.Check=="Piston O-ring")==6,
+                        "The O-rings filter lost a piston seal.");
+                    Capture(form,"17733-seals");
                 });
                 Require(states.SequenceEqual(FixtureStates(doc)) && sets.Count==before && start.Matches(new Camera(view)),
                     "A preview left an activation, visibility, highlight or zoom change.");
-                Console.WriteLine("PASS 17733 in {0:0.0}s. {1} solids, {2} uncolored, 4 paired joints, 4 seals, 4 nested plugs and trace reset.",
+                Console.WriteLine("PASS 17733 in {0:0.0}s. {1} solids, {2} uncolored, 4 paired joints, 4 joint seals, 6 piston seals, 4 nested plugs, separate green and red traces and reset.",
                     elapsed.Elapsed.TotalSeconds,scan.Locations.Count,scan.AllowedUncoloredDrills ?? 0);
             }
         }

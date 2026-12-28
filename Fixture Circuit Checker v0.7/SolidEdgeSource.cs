@@ -310,7 +310,8 @@ namespace FixtureChecker
                 if (geometry is G.Cylinder)
                 {
                     // An outside painted shaft or rounded corner is not a bore.
-                    if (surface.Color.Length>0 && !face.IsParamReversed) surface.Color="";
+                    surface.Inside=face.IsParamReversed;
+                    if (!surface.Inside) surface.Color="";
                     surface.Kind = (int)G.FeatureTopologyQueryTypeConstants.igQueryCylinder;
                     Array point = new double[3], axis = new double[3];
                     double radius;
@@ -332,6 +333,7 @@ namespace FixtureChecker
                 result.Add(surface);
             }
             Report(cancelled, progress, ScanStage.Faces, count, count);
+            if (result.Count==1 && (result[0].Kind==0 || result[0].Kind==8)) ReadRingProfile(result[0]);
             VerifyCurrent();
             return result;
         }

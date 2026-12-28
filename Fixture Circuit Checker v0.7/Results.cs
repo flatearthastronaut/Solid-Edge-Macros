@@ -280,7 +280,7 @@ namespace FixtureChecker
                     var previous=preview;
                     var camera=previous==null?null:previous.StartingView;
                     preview=pair!=null?new SolidEdgeSource.Preview(snapshot.Locations,pair,camera):
-                        new SolidEdgeSource.Preview(snapshot.Locations,hit,camera);
+                        new SolidEdgeSource.Preview(snapshot.PreviewLocations ?? snapshot.Locations,hit,camera);
                     if(previous!=null) previous.Close(false);
                 }
                 restore.Enabled=true;

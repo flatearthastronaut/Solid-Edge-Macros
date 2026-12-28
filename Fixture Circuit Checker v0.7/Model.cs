@@ -19,9 +19,12 @@ namespace FixtureChecker
         // An interrupted SAE spotface may have several walls sharing a
         // floor with other ports. Keep only the verified local tap ID.
         public int? ClearanceTapId;
-        public bool Counterdrill, NativeHole;
+        public bool Counterdrill, NativeHole, Inside;
         public double[] Low, High, Axis, Origin;
         public double Radius;
+        // Native annular section evidence, in inches. A bounding box alone
+        // is never enough to identify a piston seal.
+        public double RingInsideRadius;
         public int[] Edges;
         // Geometry arrays are read-only after the native snapshot. Instance
         // identity must still be distinct for joints, filters and highlighting.
@@ -203,6 +206,9 @@ namespace FixtureChecker
         public List<Hardware> Parts = new List<Hardware>();
         public List<string> Warnings = new List<string>();
         public List<MateRange> Unselected = new List<MateRange>();
+        public List<MateRange> SupportRanges = new List<MateRange>();
+        public List<List<Surface>> SupportParts = new List<List<Surface>>();
+        public Dictionary<string,ScanLocation> SupportLocations = new Dictionary<string,ScanLocation>();
     }
 
     internal sealed class IntegrityFinding

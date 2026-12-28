@@ -430,7 +430,7 @@ namespace FixtureChecker
             Require(help.Visible && form.Enabled, "Help should leave the checker available.");
             Press(form,"HowTo");
             Require(form.OwnedForms.Single(f=>f.Name=="MacroHelp")==help,"Duplicate help window.");
-            for(int i=0;i<6;i++)
+            for(int i=0;i<7;i++)
             {
                 if (i>0) Press(help,"Next");
                 Require(Find<Button>(help,"Topic"+i).ForeColor==Color.White,"Wrong help topic");

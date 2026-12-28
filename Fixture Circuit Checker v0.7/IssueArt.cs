@@ -110,6 +110,7 @@ namespace FixtureChecker
                 {
                     case "gap": case "contact": Clearance(key=="contact"); break;
                     case "ring": case "mate": case "stop": case "transfer": Joint(key); break;
+                    case "piston": case "pistonReview": case "pistonMissing": Piston(key); break;
                     case "dead": case "open": case "plug": case "inlet": Access(key); break;
                     case "color": case "cross": Intersection(key=="cross"); break;
                     case "connection":
@@ -212,6 +213,34 @@ namespace FixtureChecker
                         g.DrawArc(Line(Steel,1.3f),x-5,35,10,10,188,95);
                     }
                 }
+            }
+
+            // One annular seal appears twice in a section through the piston.
+            // The two ports enter on opposite sides of the same groove. Use
+            // an empty dashed outline and a cross to distinguish a missing
+            // ring from the solid sections in the guide's matched example.
+            void Piston(string key)
+            {
+                Fill(Water,30,6,92,20);
+                Fill(Rose,6,54,92,20);
+                Plate(8,6,22,50); Plate(8,68,22,6);
+                Plate(98,6,22,6); Plate(98,24,22,50);
+                Fill(Edge,55,6,18,68);
+                Metal(32,26,96,26,96,33,84,33,84,47,96,47,96,54,
+                    32,54,32,47,44,47,44,33,32,33);
+                bool missing=key=="pistonMissing";
+                foreach (int x in new[]{37,91})
+                {
+                    Disk(missing?Rose:Ink,x,40,7);
+                    g.DrawEllipse(Line(missing?Red:Ink,2,missing),x-7,33,14,14);
+                    if (missing)
+                    {
+                        g.DrawLine(Line(Red,2),x-3,37,x+3,43);
+                        g.DrawLine(stroke,x+3,37,x-3,43);
+                    }
+                    else g.DrawArc(Line(Steel,1.4f),x-5,35,10,10,188,95);
+                }
+                if (key=="pistonReview") Question(64,40);
             }
 
             void Access(string key)

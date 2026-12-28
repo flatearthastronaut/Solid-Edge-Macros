@@ -24,7 +24,7 @@ namespace FixtureChecker
             if (row.MissingMate || row.ClampSealReview || IsPlug(row) || InvalidPlug(row)) return 1;
             switch (row.Check)
             {
-                case "O-ring": case "Transfer": case "Block-off":
+                case "O-ring": case "Piston O-ring": case "Transfer": case "Block-off":
                 case "Unfed recess": case "Banjo feed": case "Air outlet":
                     return 1;
                 default:
@@ -69,6 +69,8 @@ namespace FixtureChecker
                     if (mixed) return "cross";
                     return Starts(row,"Verify inconsistent face colors") ? "color" : "trace";
                 case "Color": return "color";
+                case "Piston chamber": return "pistonChamber";
+                case "Piston O-ring": return row.Status=="Error" ? "missingPistonRing" : "pistonRing";
                 case "Connection":
                     if (Starts(row,"Openings do not align")) return "alignment";
                     if (Starts(row,"Multiple openings overlap")) return "overlap";
@@ -204,6 +206,21 @@ namespace FixtureChecker
                     Set("transfer",Count(n,"clamp seal needs","clamp seals need")+" verification",
                         "The clamp inlet lines up with the passage.",
                         "Check the seal at the clamp inlet against the supplier drawing. The checker cannot verify the internal clamp seal.");
+                    break;
+                case "pistonChamber":
+                    Set("pistonReview",Count(n,"piston chamber needs","piston chambers need")+" review",
+                        "Check whether the piston separates the passages.",
+                        "Show the piston and body. Check where the passages open relative to the piston groove.");
+                    break;
+                case "missingPistonRing":
+                    Set("pistonMissing",Count(n,"missing piston O-ring","missing piston O-rings"),
+                        "The checker found a piston groove without a matching seal.",
+                        "Show or install the O-ring in the highlighted groove, then rerun the full check.");
+                    break;
+                case "pistonRing":
+                    Set("pistonReview",Count(n,"piston O-ring needs","piston O-rings need")+" review",
+                        "The checker could not confirm the seal between chambers.",
+                        "Verify that the O-ring sits in the piston groove and reaches the bore between the ports.");
                     break;
                 case "connection":
                     Set("connection",Count(n,"joint needs","joints need")+" verification",

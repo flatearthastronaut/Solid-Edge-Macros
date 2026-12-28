@@ -131,7 +131,8 @@ namespace FixtureChecker
                     {
                         double x,y,z,u,v,w;
                         o.Range(out x, out y, out z, out u, out v, out w);
-                        Bounds(h, x,y,z,u,v,w,unselected ? data : null);
+                        Bounds(h,x,y,z,u,v,w,unselected ? data : null,
+                            !visibleOnly && unselected && file.EndsWith(".par",StringComparison.OrdinalIgnoreCase) && Excluded(o)==null);
                     }
                     if (family == "") continue;
                     if (h.Valid && Hardware.IsPlug(family) && visible && o.Activate)
@@ -234,7 +235,8 @@ namespace FixtureChecker
                         child.Range(out x,out y,out z,out u,out v,out w);
                         // A selected solid already supplies exact mating
                         // geometry. Its box cannot stand in for another mate.
-                        Bounds(h,x,y,z,u,v,w,!container && unselected ? data : null);
+                        Bounds(h,x,y,z,u,v,w,!container && unselected ? data : null,
+                            !visibleOnly && !container && unselected && file.EndsWith(".par",StringComparison.OrdinalIgnoreCase));
                     }
                     if (!container && (!h.Valid || (family != "Transfer" && family != "Clamp" &&
                         !Hardware.IsPlug(family)))) continue;
@@ -273,20 +275,26 @@ namespace FixtureChecker
                 throw new InvalidOperationException("Assembly changed during inspection. Run it again.");
         }
 
-        static void Bounds(Hardware h, double x,double y,double z,double u,double v,double w, Inventory unselected=null)
+        static void Bounds(Hardware h, double x,double y,double z,double u,double v,double w,
+            Inventory unselected=null, bool pistonCandidate=false)
         {
             if (!(x < u && y < v && z < w && u-x < 1000 && v-y < 1000 && w-z < 1000))
+            {
                 h.Problem = "no usable solid bounds";
-            else if (h.Ring)
+                return;
+            }
+            if (h.Ring)
             {
                 // Check the actual ring center, not just a surviving assembly
                 // constraint. Bounding boxes can be larger than the true OD.
                 h.Center = new V(x+u,y+v,z+w) * (.5/MetresPerInch);
                 h.Span = new V(u-x,v-y,w-z) * (1/MetresPerInch);
             }
-            else if (unselected != null && !Hardware.IsPlug(h.Family))
-                unselected.Unselected.Add(new MateRange { Name=h.Name, Low=new V(x,y,z)*(1/MetresPerInch),
-                    High=new V(u,v,w)*(1/MetresPerInch) });
+            if (unselected==null || Hardware.IsPlug(h.Family) || (h.Ring && !pistonCandidate)) return;
+            var box=new MateRange { Name=h.Name, Low=new V(x,y,z)*(1/MetresPerInch), High=new V(u,v,w)*(1/MetresPerInch) };
+            // A ring may seal a piston but is never a backing component.
+            if (!h.Ring) unselected.Unselected.Add(box);
+            if (pistonCandidate) unselected.SupportRanges.Add(box);
         }
 
         static List<Surface> ReadCylinders(P.PartDocument doc, Func<bool> cancelled)
