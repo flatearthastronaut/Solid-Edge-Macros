@@ -1,0 +1,236 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace FixtureChecker
+{
+    // This snapshot contains model values, never a COM reference. Both engines
+    // receive the same surface objects, including the same topology and IDs.
+    internal sealed class CombinedScan
+    {
+        public readonly Dictionary<string,ScanLocation> Locations = new Dictionary<string,ScanLocation>();
+        public List<IntegrityFinding> Integrity;
+        public List<Finding> Measurements;
+        public Targets Envelope;
+        public bool Assembly;
+        // A circuit-only run still has assembly poses and joints. Keep the
+        // scope of the actual scan independent of the current UI selection.
+        public bool HardwareChecked;
+        public int FaceCount;
+        public int? AllowedUncoloredDrills;
+        public List<PartChoice> VisibleChoices;
+        public readonly SortedSet<string> Circuits = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        public readonly HashSet<string> Uncolored = new HashSet<string>();
+
+        // The cache lives for one run. Identical native solids share local
+        // measurements only. Every occurrence keeps a separate world pose,
+        // set of surface objects, and references on both sides of each result.
+        internal sealed class LocalPart
+        {
+            public List<Surface> Faces;
+            public List<Finding> Pairs = new List<Finding>();
+            public LocalPart CopyFor(string name, Func<bool> cancel)
+            {
+                var copy = new LocalPart { Faces = new List<Surface>(Faces.Count) };
+                var local = new Dictionary<Surface,Surface>();
+                foreach (var face in Faces)
+                {
+                    if (cancel()) throw new OperationCanceledException();
+                    var instance = face.ForOccurrence(name);
+                    local.Add(face,instance);
+                    copy.Faces.Add(instance);
+                }
+                foreach (var pair in Pairs)
+                {
+                    if (cancel()) throw new OperationCanceledException();
+                    var row = pair.AtTarget(pair.Target);
+                    row.First = local[pair.First];
+                    row.Second = local[pair.Second];
+                    row.FirstFaces = pair.FirstFaces.Select(f => local[f]).ToArray();
+                    row.SecondFaces = pair.SecondFaces.Select(f => local[f]).ToArray();
+                    copy.Pairs.Add(row);
+                }
+                return copy;
+            }
+        }
+
+        public static CombinedScan Read(string[] selections, Targets limits, Func<bool> cancel, Action<ScanProgress> progress,
+            bool allVisible=false, Func<CircuitColorException,bool> allowUncolored=null, bool includeHardware=true)
+        {
+            // Visibility can change while the picker is open. Take a fresh
+            // occurrence inventory on this STA before activating any part.
+            var choices = allVisible ? SolidEdgeSource.Discover(cancel,progress) : null;
+            if (allVisible) selections = choices.Where(p=>p.Visible && p.Available).Select(p=>p.Name).ToArray();
+            using (var session = new ActivationScope())
+            {
+                try
+                {
+                    var result = Inspect(selections,limits,cancel,progress,session,choices,allowUncolored,includeHardware);
+                    result.VisibleChoices = choices;
+                    return result;
+                }
+                catch (CircuitColorException error)
+                {
+                    // A visibility change or newly detected style still
+                    // belongs in the picker when a missing color stops work.
+                    error.VisibleChoices = choices;
+                    throw;
+                }
+            }
+        }
+
+        static CombinedScan Inspect(string[] selections, Targets limits, Func<bool> cancel,
+            Action<ScanProgress> progress, ActivationScope session, List<PartChoice> choices,
+            Func<CircuitColorException,bool> allowUncolored, bool includeHardware)
+        {
+            bool allVisible = choices!=null;
+            var byName = allVisible ? choices.Where(p=>p.Visible && p.Available).ToDictionary(p=>p.Name) : null;
+            if (selections == null || selections.Length == 0)
+                throw new InvalidOperationException(allVisible ? "No eligible visible parts. Show the parts to check and reload." : "Choose at least one part.");
+            var snapshot = new CombinedScan { Envelope = ClearanceResults.Envelope(limits), Measurements = new List<Finding>() };
+            var bodies = new Dictionary<string,List<Surface>>();
+            var cache = new Dictionary<Tuple<string,int>,LocalPart>();
+            Inventory hardware = null;
+            ScanLocation first = null;
+            foreach (string selection in selections.Distinct())
+            using (var source = new SolidEdgeSource(selection,session,allVisible))
+            {
+                if (cancel()) throw new OperationCanceledException();
+                string label = String.Format("Part {0} of {1}   /   {2}", bodies.Count+1, selections.Length, selection);
+                Action<ScanProgress> update = p => { p.Part = label; if (progress != null) progress(p); };
+                var location = source.Location(selection);
+                if (first == null) first = location;
+                else if (first.Document != location.Document || first.Window != location.Window || location.Placement == null)
+                    throw new InvalidOperationException("The active assembly changed. Reload the file.");
+                snapshot.Locations.Add(selection,location);
+                var key = Tuple.Create(location.Part,location.Generation);
+                LocalPart local;
+                if (!String.IsNullOrWhiteSpace(location.Part) && cache.TryGetValue(key,out local))
+                {
+                    update(new ScanProgress(ScanStage.Faces,local.Faces.Count,local.Faces.Count));
+                    local = local.CopyFor(selection,cancel);
+                }
+                else
+                {
+                    local = new LocalPart { Faces=source.Read(cancel,update) };
+                    foreach (var face in local.Faces) face.Selection = selection;
+                    // Selecting an O-ring or plug must not remove it from the
+                    // assembly inventory used by the plate's seat checks.
+                    // Before assembly completion, skip the BOM, nested hardware
+                    // and unselected occurrences entirely. The selected faces
+                    // already provide the joint geometry and color evidence.
+                    if (includeHardware && bodies.Count==0 && location.Placement!=null)
+                        hardware = source.ReadHardware(cancel,update,new HashSet<string>(selections));
+                    if (!String.IsNullOrWhiteSpace(location.Part)) cache.Add(key,local);
+                }
+                var colors = local.Faces.Where(f => f.Kind==Surface.Cylinder && f.Circuit!="").Select(f=>f.Circuit).Distinct().ToArray();
+                if (allVisible) byName[selection].Colors=colors.Take(1).ToArray();
+                if (colors.Length==0) snapshot.Uncolored.Add(selection);
+                snapshot.Circuits.UnionWith(colors);
+                bodies.Add(selection,local.Faces);
+                snapshot.FaceCount += local.Faces.Count;
+                source.VerifyCurrent();
+                location.Verify(source.Location(selection));
+            }
+            snapshot.Assembly = first.Placement != null;
+            snapshot.HardwareChecked = includeHardware && hardware != null;
+            snapshot.Integrity = TraceEngine.CheckAssembly(bodies,snapshot.Locations,hardware,cancel,progress,
+                (face,p,d) => {
+                    if (cancel()) throw new OperationCanceledException();
+                    using (var source = new SolidEdgeSource(face.Selection,session,allVisible))
+                    {
+                        snapshot.Locations[face.Selection].Verify(source.Location(face.Selection));
+                        return source.HitFace(face.Id,p,d);
+                    }
+                },true,error => {
+                    if (allowUncolored==null) return false;
+                    // At this point every part reader has closed. Release any
+                    // remaining occurrence references before waiting for the
+                    // UI. Continue with the same detached faces and joints.
+                    session.Restore();
+                    if (!allowUncolored(error)) return false;
+                    snapshot.AllowedUncoloredDrills=error.Missing.Length;
+                    return true;
+                },snapshot.HardwareChecked)
+                .OrderBy(x => x.Status == "Error" ? 0 : x.Status == "Review" ? 1 : 2)
+                .ThenBy(x => x.Circuit).ThenBy(x => x.Check).ToList();
+            // Do not measure until color validation or explicit confirmation.
+            cache.Clear();
+            foreach (var pair in bodies.Where(b=>!snapshot.Uncolored.Contains(b.Key)))
+            {
+                var where = snapshot.Locations[pair.Key];
+                var key = Tuple.Create(where.Part,where.Generation);
+                LocalPart local;
+                if (!String.IsNullOrWhiteSpace(where.Part) && cache.TryGetValue(key,out local))
+                    local = local.CopyFor(pair.Key,cancel);
+                else
+                using (var source = new SolidEdgeSource(pair.Key,session,allVisible))
+                {
+                    where.Verify(source.Location(pair.Key));
+                    local = new LocalPart { Faces=pair.Value };
+                    local.Pairs = Scan.Run(TraceEngine.ClearanceFaces(pair.Value,cancel),
+                        snapshot.Envelope,source.Distance,cancel,p => {
+                            p.Part=pair.Key;
+                            if (progress!=null) progress(p);
+                        });
+                    source.VerifyCurrent();
+                    if (!String.IsNullOrWhiteSpace(where.Part)) cache.Add(key,local);
+                }
+                snapshot.Measurements.AddRange(local.Pairs);
+            }
+            snapshot.Measurements = snapshot.Measurements.OrderBy(r => r.Gap ?? -1).ToList();
+            // Recheck early occurrences after the rest have been measured.
+            // No face IDs may outlive a move, recompute or document switch.
+            if (bodies.Count > 1 || snapshot.AllowedUncoloredDrills.HasValue)
+                foreach (var kv in snapshot.Locations)
+                using (var source = new SolidEdgeSource(kv.Key,session,allVisible))
+                {
+                    if (cancel()) throw new OperationCanceledException();
+                    kv.Value.Verify(source.Location(kv.Key));
+                }
+            return snapshot;
+        }
+
+        // A higher target outside the measured envelope needs another scan.
+        // Never silently truncate the results at the last measurement limit.
+        public ClearanceResults At(Targets limits)
+        {
+            return limits.Passages <= Envelope.Passages && limits.Holes <= Envelope.Holes ?
+                new ClearanceResults(limits, Measurements) : null;
+        }
+
+        public static bool Issue(IntegrityFinding row)
+        {
+            return row.Status == "Error" || row.Status == "Review";
+        }
+
+        public static bool IsPlug(IntegrityFinding row)
+        {
+            return row.Check.EndsWith(" plug", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool Includes(IntegrityFinding row, string color)
+        {
+            return color == null || row.Circuit == color || row.Circuit.Split(new[] {" + "},StringSplitOptions.None).Any(s => s.Trim() == color);
+        }
+
+        public static bool Includes(Finding row, string color)
+        {
+            // The green/red pair is one measurement. Either color filter may
+            // expose the pair while the overall count must include it only once.
+            return color == null || row.Circuit == color || row.Other == color;
+        }
+
+        public static IntegrityFinding TraceFor(IEnumerable<IntegrityFinding> rows, IntegrityFinding selected)
+        {
+            var routes = rows.Where(x => x.Check == "Trace");
+            if (selected != null)
+            {
+                if (selected.Check == "Trace") return selected;
+                return routes.FirstOrDefault(x => x.Members.Contains(selected.First));
+            }
+            var candidates = routes.Take(2).ToArray();
+            return candidates.Length == 1 ? candidates[0] : null;
+        }
+    }
+}
