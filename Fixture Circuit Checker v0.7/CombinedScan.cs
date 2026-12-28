@@ -33,12 +33,21 @@ namespace FixtureChecker
             public List<Surface> Faces;
             public List<Finding> Pairs = new List<Finding>();
             public List<Finding> WithCounterbores;
+            public HashSet<long> ChamberOpenings;
+
+            // Identical body files can have different installed pistons or
+            // missing seals. Only reuse clearances for the same openings.
+            public bool SameOpenings(HashSet<long> openings)
+            {
+                return ChamberOpenings==openings ||
+                    (ChamberOpenings!=null && openings!=null && ChamberOpenings.SetEquals(openings));
+            }
 
             public void Measure(Targets envelope,Func<int,int,double> distance,Func<bool> cancel,Action<ScanProgress> progress)
             {
                 List<Surface> complete;
                 var drilled=TraceEngine.ClearanceFaces(Faces,cancel,out complete);
-                Pairs=Scan.Run(drilled,complete,envelope,distance,cancel,progress,out WithCounterbores);
+                Pairs=Scan.Run(drilled,complete,envelope,distance,cancel,progress,out WithCounterbores,ChamberOpenings);
             }
 
             public LocalPart CopyFor(string name, Func<bool> cancel,List<Surface> existing=null)
@@ -46,7 +55,7 @@ namespace FixtureChecker
                 // On the second pass the tracer already has the surfaces for
                 // this occurrence. Reuse those exact instances for both sets
                 // so a selected gap still resolves to its connected circuit.
-                var copy = new LocalPart { Faces = existing ?? new List<Surface>(Faces.Count) };
+                var copy = new LocalPart { Faces = existing ?? new List<Surface>(Faces.Count), ChamberOpenings=ChamberOpenings };
                 var local = new Dictionary<Surface,Surface>();
                 for (int i=0;i<Faces.Count;++i)
                 {
@@ -224,25 +233,29 @@ namespace FixtureChecker
                 .ThenBy(x => x.Circuit).ThenBy(x => x.Check).ToList();
             if (allVisible) snapshot.Integrity.AddRange(SkippedSolids(choices,snapshot.Integrity));
             // Do not measure until color validation or explicit confirmation.
+            var entrances=snapshot.Integrity.Where(r=>r.ChamberOpenings!=null).GroupBy(r=>r.First.Selection)
+                .ToDictionary(g=>g.Key,g=>new HashSet<long>(g.SelectMany(r=>r.ChamberOpenings)));
             cache.Clear();
             foreach (var pair in bodies.Where(b=>!snapshot.Uncolored.Contains(b.Key) && !snapshot.ClampPorts.Contains(b.Key)))
             {
                 var where = snapshot.Locations[pair.Key];
                 var key = Tuple.Create(where.Part,where.Generation);
+                HashSet<long> openings;
+                entrances.TryGetValue(pair.Key,out openings);
                 LocalPart local;
-                if (!String.IsNullOrWhiteSpace(where.Part) && cache.TryGetValue(key,out local))
+                if (!String.IsNullOrWhiteSpace(where.Part) && cache.TryGetValue(key,out local) && local.SameOpenings(openings))
                     local = local.CopyFor(pair.Key,cancel,pair.Value);
                 else
                 using (var source = new SolidEdgeSource(pair.Key,session,allVisible))
                 {
                     where.Verify(source.Location(pair.Key));
-                    local = new LocalPart { Faces=pair.Value };
+                    local = new LocalPart { Faces=pair.Value, ChamberOpenings=openings };
                     local.Measure(snapshot.Envelope,source.Distance,cancel,p => {
                             p.Part=pair.Key;
                             if (progress!=null) progress(p);
                         });
                     source.VerifyCurrent();
-                    if (!String.IsNullOrWhiteSpace(where.Part)) cache.Add(key,local);
+                    if (!String.IsNullOrWhiteSpace(where.Part)) cache[key]=local;
                 }
                 snapshot.Measurements.AddRange(local.Pairs);
                 snapshot.WithCounterbores.AddRange(local.WithCounterbores);

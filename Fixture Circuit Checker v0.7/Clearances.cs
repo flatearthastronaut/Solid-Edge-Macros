@@ -282,7 +282,7 @@ namespace FixtureChecker
         // the undercut drill in that case, and could still highlight the lip.
         public static List<Finding> Run(List<Surface> drilled, List<Surface> complete, Targets targets,
             Func<int,int,double> distanceInches, Func<bool> cancelled, Action<ScanProgress> progress,
-            out List<Finding> withCounterbores)
+            out List<Finding> withCounterbores, HashSet<long> chamberOpenings=null)
         {
             if (cancelled()) throw new OperationCanceledException();
             bool distinct=drilled.Count!=complete.Count;
@@ -297,9 +297,14 @@ namespace FixtureChecker
             progress(new ScanProgress(ScanStage.Passages,0,total));
             Action advance=()=>progress(new ScanProgress(ScanStage.Passages,++done,total));
             var measure=distinct ? SharedDistances(distanceInches) : distanceInches;
-            var pairs=Minima(bores,targets,measure,cancelled,advance);
-            withCounterbores=distinct ? Minima(full,targets,measure,cancelled,advance) : pairs;
+            var pairs=Minima(bores,targets,measure,cancelled,advance,chamberOpenings);
+            withCounterbores=distinct ? Minima(full,targets,measure,cancelled,advance,chamberOpenings) : pairs;
             return pairs;
+        }
+
+        internal static long FacePair(int a,int b)
+        {
+            return ((long)Math.Min(a,b)<<32) | (uint)Math.Max(a,b);
         }
 
         // Cache one local solid only. Face IDs are local, and Solid Edge's
@@ -309,7 +314,7 @@ namespace FixtureChecker
         {
             var cache=new Dictionary<long,Lazy<double>>();
             return (a,b)=>{
-                long key=((long)Math.Min(a,b)<<32) | (uint)Math.Max(a,b);
+                long key=FacePair(a,b);
                 Lazy<double> value;
                 if (!cache.TryGetValue(key,out value))
                     cache.Add(key,value=new Lazy<double>(()=>measure(a,b),false));
@@ -318,7 +323,7 @@ namespace FixtureChecker
         }
 
         static List<Finding> Minima(List<Bore> bores, Targets targets,
-            Func<int,int,double> distanceInches, Func<bool> cancelled, Action advance)
+            Func<int,int,double> distanceInches, Func<bool> cancelled, Action advance, HashSet<long> chamberOpenings)
         {
             var rows = new List<Finding>();
             var visited = new HashSet<Bore>();
@@ -340,6 +345,9 @@ namespace FixtureChecker
                         foreach (var b in other.Faces)
                         {
                             if (shared && !a.Edges.Intersect(b.Edges).Any()) continue;
+                            // Keep looking for other contacts on this pair of
+                            // stepped bores. A measured gap is never exempt.
+                            if (shared && chamberOpenings!=null && chamberOpenings.Contains(FacePair(a.Id,b.Id))) continue;
                             double bound = shared ? 0 : BoxDistance(a, b);
                             if (!shared && bound >= (minimum == null ? target : minimum.Gap.Value)) continue;
                             if (cancelled()) throw new OperationCanceledException();

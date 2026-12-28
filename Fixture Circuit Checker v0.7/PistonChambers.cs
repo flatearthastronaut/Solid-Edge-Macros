@@ -126,6 +126,15 @@ namespace FixtureChecker
             row.Circuit="Assembly";
             row.Against=seat==null ? c.Ports[0] : seat.Floor;
             row.Focus=c.Wall.Mid;
+            if (!matched) return;
+
+            // Exempt only direct edges from colored feeds to this turned
+            // profile, including a taper or corner radius at the entrance.
+            // An unclassified breakout or a drill-to-drill bypass is still
+            // a candidate even when it touches the same physical bore.
+            row.ChamberOpenings=c.Ports.Where(p=>p.Circuit!="")
+                .SelectMany(p=>adjacent[p].Where(c.Skin.Contains)
+                    .Select(w=>Scan.FacePair(p.Id,w.Id))).ToArray();
         }
 
         bool CheckPistonSeal(Groove seat,Surface wall,List<PistonRing> rings,string role,string color)

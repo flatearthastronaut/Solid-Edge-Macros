@@ -113,6 +113,17 @@ namespace FixtureChecker
                         installed[r.Against.Selection]==r.First),"A remaining seal changed grooves for "+omitted);
                     string body=Chuck+chuck+Body;
                     bool middle=position=="MID";
+                    // Only this occurrence loses its feed exemptions when
+                    // its separating seal is omitted. The other chuck uses
+                    // the same native face IDs and still has a valid seal.
+                    foreach (int instance in new[] {1,2})
+                    {
+                        string name=Chuck+instance+Body;
+                        var row=report.Single(r=>r.Check=="Piston chamber" && r.First.Selection==name);
+                        bool expected=instance!=chuck || !middle;
+                        Require((row.ChamberOpenings!=null && row.ChamberOpenings.Length>0)==expected,
+                            "Wrong chamber contact exclusions on "+name+" after omitting "+omitted);
+                    }
                     bool mixed=report.Any(r=>r.Check=="Trace" && r.Status=="Error" &&
                         r.Members.Any(f=>f.Selection==body && f.Id==3205) &&
                         r.Members.Any(f=>f.Selection==body && f.Id==3343));

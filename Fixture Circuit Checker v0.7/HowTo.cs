@@ -145,7 +145,7 @@ namespace FixtureChecker
                     "assembly","Show the body, piston and O-ring",
                     "Choose All Visible Parts to include each chuck. Run a check with Include seals and plugs on to verify the ring. A circuits-only check leaves the seal check pending.",
                     "integrity","Check where the passages open",
-                    "In Detailed View, filter All checks by Connections. Look for ports on opposite sides of the piston groove. Two ports on the same side can still share a chamber.",
+                    "In Detailed View, choose Connections. Matched feeds can open into the piston bore without a contact warning. Ports on the same side can still share a chamber.",
                     "error","Locate a missing piston O-ring",
                     "In Sealing & Plugging, expand the issue and click its location. Check the groove, show or install the matching ring and run again. Use the O-rings filter in Detailed View to see successful matches.",
                     "review","Verify the rest of the stroke separately",

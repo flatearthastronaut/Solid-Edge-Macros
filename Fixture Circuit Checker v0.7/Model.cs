@@ -218,6 +218,9 @@ namespace FixtureChecker
         public bool DeadEnd, MissingMate, ClampSealReview;
         public Surface First, Against;
         public Surface[] Members;
+        // Local face pairs for this occurrence only, populated when the
+        // piston trace confirms the intended entrances to a chamber.
+        public long[] ChamberOpenings;
         public V Focus;
         public Hardware Mate;
         public int MateFace;

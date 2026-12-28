@@ -50,6 +50,35 @@ namespace FixtureChecker
             return states.ToArray();
         }
 
+        static void Check17733Gaps(CombinedScan scan)
+        {
+            // The same two intentional drill breakouts occur in each body.
+            // Check the whole slider cache in both counterbore modes without
+            // ruling out unrelated contact rows in the expanded mode.
+            foreach (bool exclude in new[] {true,false})
+            {
+                var results=scan.At(new Targets(),exclude);
+                var contacts=results.Below(ClearanceResults.Maximum)
+                    .Where(r=>r.Status=="Contact" || r.Gap==0).ToArray();
+                foreach (int i in new[] {1,2})
+                {
+                    string body=Chuck+i+Body;
+                    foreach (var hit in contacts.Where(r=>r.First.Selection==body))
+                    {
+                        int a=Math.Min(hit.First.Id,hit.Second.Id), b=Math.Max(hit.First.Id,hit.Second.Id);
+                        Require(!(a==194 && b==2886 || a==4686 && b==4725),
+                            "Intended chamber contact on "+body+" faces "+a+" and "+b+", exclude counterbores="+exclude);
+                    }
+                }
+                if (exclude)
+                {
+                    var gaps=results.Configured();
+                    Require(gaps.Count==19 && gaps.All(r=>r.Status=="Review" && r.Gap>0 && r.Gap<Targets.DefaultInches),
+                        "Expected the 19 nonzero gaps below .250 in. Found "+gaps.Count+" rows and "+contacts.Length+" contacts.");
+                }
+            }
+        }
+
         public static void Network17733()
         {
             using (var scope=new ComScope())
@@ -74,6 +103,7 @@ namespace FixtureChecker
                         result.Integrity.Count(r=>r.Check=="Component" && r.Detail.Contains("skipped."))==2,
                         "Expected one review each for the set screw and part stop models.");
                     InstalledPistonSeals(result.Integrity);
+                    Check17733Gaps(result);
                     Require(!result.AllowedUncoloredDrills.HasValue &&
                         result.Integrity.Count(r=>r.Check=="Piston chamber" && r.Status=="Matched")==2 &&
                         !result.Integrity.Any(r=>r.Check=="Open end" && r.First.Selection.EndsWith(Body)),
@@ -157,7 +187,7 @@ namespace FixtureChecker
                 });
                 Require(states.SequenceEqual(FixtureStates(doc)) && sets.Count==before && start.Matches(new Camera(view)),
                     "A preview left an activation, visibility, highlight or zoom change.");
-                Console.WriteLine("PASS 17733 in {0:0.0}s. {1} solids, {2} uncolored, 4 paired joints, 4 joint seals, 6 piston seals, 4 nested plugs, separate green and red traces and reset.",
+                Console.WriteLine("PASS 17733 in {0:0.0}s. {1} solids, {2} uncolored, 19 nonzero gaps, no piston feed contacts in either mode, 4 paired joints, 4 joint seals, 6 piston seals, 4 nested plugs, separate green and red traces and reset.",
                     elapsed.Elapsed.TotalSeconds,scan.Locations.Count,scan.AllowedUncoloredDrills ?? 0);
             }
         }

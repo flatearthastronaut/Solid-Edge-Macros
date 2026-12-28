@@ -67,24 +67,65 @@ namespace FixtureChecker
             return rows.Any(r=>r.Check=="Trace" && r.Circuit.Contains(" + ") && r.Status=="Error");
         }
 
+        static void CheckOpenings(List<IntegrityFinding> rows, bool matched)
+        {
+            var openings=new HashSet<long>(rows.Where(r=>r.ChamberOpenings!=null).SelectMany(r=>r.ChamberOpenings));
+            if (matched ? !openings.SetEquals(new[] { Scan.FacePair(1,2), Scan.FacePair(1,3) }) : openings.Count!=0)
+                throw new Exception("Only verified feed-to-chamber edges may be exempt.");
+            if (!matched) return;
+
+            // Same local face IDs on a second body with a missing seal must
+            // not inherit the installed body's clearance exceptions.
+            var local=new CombinedScan.LocalPart { ChamberOpenings=openings };
+            if (local.SameOpenings(null) || local.SameOpenings(new HashSet<long> {Scan.FacePair(1,2)}) ||
+                !local.SameOpenings(new HashSet<long>(openings.Reverse())))
+                throw new Exception("Repeated bodies must agree on the exact chamber openings.");
+
+            var wall=Turn(1,.75,-.45,.45,2,3,7);
+            var a=Port(2,-.26,"Orange",true);
+            var b=Port(3,.25,"Blue",true);
+            // A second step belongs to the same turned bore, but the edge
+            // to this step is outside the matched chamber. Keep it and the
+            // independent bypass between the drills in the results.
+            var step=Turn(4,.7,-.55,-.45,7,8);
+            a.Edges=new[] {2,8,99};
+            var faces=new List<Surface> {a,b,wall,step};
+            var full=new List<Surface>(faces) {Port(5,.33,"",false)};
+            List<Finding> included;
+            var drilled=Scan.Run(faces,full,new Targets(),(x,y)=>.09,()=>false,p=>{},out included,openings);
+            foreach (var set in new[] {drilled,included})
+            {
+                var contacts=set.Where(r=>r.Gap==0).Select(r=>Scan.FacePair(r.First.Id,r.Second.Id)).ToArray();
+                if (contacts.Length!=2 || !contacts.Contains(Scan.FacePair(2,4)) || !contacts.Contains(Scan.FacePair(2,3)))
+                    throw new Exception("Lost an unrelated contact or retained a matched chamber opening.");
+            }
+            if (!included.Any(r=>r.Gap==.09 && r.Second.Id==5))
+                throw new Exception("Piston feed lost its positive gap to another hole.");
+        }
+
         public static void Run()
         {
             var installed=RunCase();
+            CheckOpenings(installed,true);
             if (Mixed(installed) || installed.Count(r=>r.Check=="Trace")!=2 ||
                 installed.Single(r=>r.Check=="Piston O-ring").Status!="Matched")
                 throw new Exception("Rotated piston assembly failed to separate its two feeds.");
             var missing=RunCase(ring:false);
+            CheckOpenings(missing,false);
             if (!Mixed(missing) || missing.Single(r=>r.Check=="Piston O-ring").Status!="Error")
                 throw new Exception("A missing ring must leave the chamber unverified.");
             var early=RunCase(ring:false,hardware:false);
+            CheckOpenings(early,true);
             if (Mixed(early) || early.Any(r=>r.Check=="Piston O-ring"))
                 throw new Exception("Geometry-only piston check asserted seal installation.");
             var uncertain=RunCase(multiFace:true);
+            CheckOpenings(uncertain,false);
             if (!Mixed(uncertain) || uncertain.Single(r=>r.Check=="Piston O-ring").Status!="Review")
                 throw new Exception("A multi-face candidate needs confirmation.");
             foreach (var rows in new[] { RunCase(other:-.15),RunCase(other:0),RunCase(bypass:true),RunCase(piston:false),
                 RunCase(inner:0),RunCase(inner:.62),RunCase(shift:.006),RunCase(duplicate:true),RunCase(extraTip:true) })
                 if (!Mixed(rows)) throw new Exception("Ambiguous seal, bypass or same-side connection was cleared.");
+            Console.WriteLine("PASS chamber openings, repeated bodies, other contacts, bypasses and measured gaps.");
             Console.WriteLine("PASS piston rotation, missing and displaced rings, wrong ID, duplicates, overlapping and same-side ports and bypasses.");
         }
     }
