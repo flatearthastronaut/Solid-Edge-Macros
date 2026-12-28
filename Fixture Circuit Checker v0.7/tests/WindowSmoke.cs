@@ -40,6 +40,21 @@ namespace FixtureChecker
             Application.DoEvents();
         }
 
+        // Use the native check box action, including its CheckedChanged event.
+        // The same path is available to keyboard and accessibility clients.
+        static void SwitchView(Form form,bool detailed)
+        {
+            var toggle=Find<CheckBox>(form,"ViewToggle");
+            Require(toggle.Enabled && (!form.Visible || toggle.Visible) && toggle.Checked!=detailed,
+                "Unexpected view switch state.");
+            var before=toggle.Image;
+            string run=Find<Label>(form,"ScanLabel").Text;
+            toggle.AccessibilityObject.DoDefaultAction();
+            Application.DoEvents();
+            Require(toggle.Checked==detailed && toggle.Image!=before &&
+                Find<Label>(form,"ScanLabel").Text==run,"View switch failed or started a new scan.");
+        }
+
         static void Capture(Form form, string name)
         {
             Application.DoEvents();
@@ -84,7 +99,7 @@ namespace FixtureChecker
         // before clicking Check so even an immediate validation failure can be
         // inspected and dismissed. Rethrow UI assertions outside the modal loop.
         static Surface[] RunChecks(Form form, string capture, Action<Form,DataGridView> preview=null,
-            bool allowUncolored=false)
+            bool allowUncolored=false,Action<Surface[]> verifyDrills=null)
         {
             Surface[] missing = null;
             Exception failure = null;
@@ -122,7 +137,8 @@ namespace FixtureChecker
                         if (preview!=null) preview(dialog,grid);
                         if (allowUncolored)
                         {
-                            CheckMissingFeeds(missing,false);
+                            if (verifyDrills!=null) verifyDrills(missing);
+                            else CheckMissingFeeds(missing,false);
                             AnswerWarning(dialog,"No");
                             RequireEmptyGrids(form);
                             AnswerWarning(dialog,"Yes");
@@ -534,6 +550,21 @@ namespace FixtureChecker
             // Do not show the window. Shown would start the Solid Edge worker.
             using (var form = new CheckerWindow(false))
             {
+                var toggle=Find<CheckBox>(form,"ViewToggle");
+                var basic=Find<Label>(form,"BasicLabel");
+                var detail=Find<Label>(form,"DetailedLabel");
+                Require(!toggle.Checked && toggle.Image!=null && basic.Text=="Basic View" &&
+                    detail.Text=="Detailed View" && toggle.TabStop,"Expected a single switch starting in Basic View.");
+                SwitchView(form,true);
+                SwitchView(form,false);
+                var click=typeof(Control).GetMethod("OnClick",BindingFlags.Instance|BindingFlags.NonPublic);
+                click.Invoke(detail,new object[]{EventArgs.Empty});
+                Require(toggle.Checked,"Detailed label did not set the switch.");
+                click.Invoke(basic,new object[]{EventArgs.Empty});
+                Require(!toggle.Checked,"Basic label did not set the switch.");
+                click.Invoke(Find<Button>(form,"EditLimits"),new object[]{EventArgs.Empty});
+                Require(toggle.Checked,"Opening clearance settings did not synchronize the switch.");
+                SwitchView(form,false);
                 var picker = Find<PartPicker>(form, "Part");
                 picker.LoadChoices(new System.Collections.Generic.List<PartChoice> {
                     new PartChoice { Name="a", Available=true, Colors=new[] {"Red"} },
@@ -561,7 +592,7 @@ namespace FixtureChecker
                     Require(colors.Count > 3, "Empty guide diagram for " + key);
                 }
             }
-            Console.WriteLine("PASS window defaults, tab controls and guide diagrams without CAD.");
+            Console.WriteLine("PASS view toggle, clickable labels, clearance settings, tabs and guide diagrams without CAD.");
         }
 
         static void CheckBulk(Form form, DataGridView grid, F.HighlightSets sets, int before, Camera start, F.View view)
@@ -658,6 +689,42 @@ namespace FixtureChecker
             }
         }
 
+        // Exercise the same full scan and switch that the operator uses.
+        // Expanding a heading does not zoom or disturb an existing CAD view.
+        internal static CombinedScan Check17732Window(Action<Surface[]> verifyDrills)
+        {
+            using (var form=new CheckerWindow(false,true))
+            {
+                form.Show();
+                try
+                {
+                    WaitForWork(form);
+                    WithChecklist(form,dialog=>{
+                        Press(dialog,"SelectAllVisibleParts");
+                        Press(dialog,"ConfirmParts");
+                    });
+                    Require(Find<PartPicker>(form,"Part").AllVisibleSelected,"Expected All Visible Parts.");
+                    RunChecks(form,"17732-drills",null,true,verifyDrills);
+                    var scan=form.TestSnapshot;
+                    var list=Find<DataGridView>(form,"IssueList");
+                    Require(scan!=null && list.Visible && list.RowCount>0,"Expected Basic View with results. "+Status(form));
+                    Click(list,list.Rows[0]);
+                    var count=list.RowCount;
+                    Capture(form,"17732-basic");
+                    SwitchView(form,true);
+                    Press(form,"IntegrityTab");
+                    Require(Find<DataGridView>(form,"IntegrityGrid").RowCount>0,"No details in the full check.");
+                    Capture(form,"17732-detailed");
+                    SwitchView(form,false);
+                    Require(list.Visible && list.RowCount==count && count>1 && !(list.Rows[1].Tag is Advice) &&
+                        Object.ReferenceEquals(scan,form.TestSnapshot),"The switch lost the expanded group or repeated the scan.");
+                    CheckHelp(form);
+                    return scan;
+                }
+                finally { form.Close(); }
+            }
+        }
+
         public static void PlugWindow()
         {
             using (new OleMessageFilter())
@@ -680,7 +747,7 @@ namespace FixtureChecker
                         var hardware=Find<CheckBox>(form,"IncludeHardware");
                         var label=Find<Label>(form,"ScanLabel");
                         var hardwareTab=Find<Button>(form,"HardwareTab");
-                        Require(!hardware.Checked && Find<Button>(form,"BasicView").ForeColor==Color.White,
+                        Require(!hardware.Checked && !Find<CheckBox>(form,"ViewToggle").Checked,
                             "New window must start in Basic View with the hardware deferred.");
                         Capture(form,"start");
                         CheckHelp(form);
@@ -701,13 +768,13 @@ namespace FixtureChecker
                         Require(sets.Count==before+1 && !start.Matches(new Camera(view)),"Missing guided trace.");
                         var inspected=new Camera(view);
                         Capture(form,"basic-inspect");
-                        Press(form,"DetailedView");
+                        SwitchView(form,true);
                         var grid = Find<DataGridView>(form,"IntegrityGrid");
                         Require(grid.Visible && grid.SelectedRows.Count==1 && grid.SelectedRows[0].Tag==dead.Items[1] &&
                             Findings<IntegrityFinding>(grid).All(x=>Advice.TabFor(x)==0) && label.Text.Contains("Run 1") &&
                             sets.Count==before+1 && inspected.Matches(new Camera(view)),"View toggle changed the selection, camera or scan.");
                         Capture(form,"detailed-inspect");
-                        Press(form,"BasicView");
+                        SwitchView(form,false);
                         Require(list.SelectedRows.Count==1 && list.SelectedRows[0].Tag==dead.Items[1] &&
                             inspected.Matches(new Camera(view)),"Lost expanded selection on view toggle.");
                         Click(list,list.Rows[1]);
@@ -736,7 +803,7 @@ namespace FixtureChecker
                         Require(list.RowCount==2,"Collapse all left an expanded group.");
                         Click(list,list.Rows[0]);
                         Click(list,list.Rows[1]);
-                        Press(form,"DetailedView");
+                        SwitchView(form,true);
                         Require(grid.SelectedRows.Count==1 && grid.SelectedRows[0].Tag==mates.Items[0] &&
                             Findings<IntegrityFinding>(grid).All(x=>Advice.TabFor(x)==1),"Hardware tab leaked other results.");
                         Press(form,"RestoreView");
@@ -795,7 +862,7 @@ namespace FixtureChecker
                         var overview = Find<DataGridView>(form, "OverviewGrid");
                         WaitForWork(form);
                         Find<CheckBox>(form,"IncludeHardware").Checked=true;
-                        Press(form,"DetailedView");
+                        SwitchView(form,true);
                         Press(form,"OverviewTab");
                         var picker=Find<PartPicker>(form,"Part");
                         Require(!picker.AllVisibleSelected,"Loaded file retained bulk mode.");
@@ -818,9 +885,9 @@ namespace FixtureChecker
                                 early.All(x=>Advice.TabFor(x)==0 && !x.DeadEnd) &&
                                 early.Count(x=>x.Check=="Trace" && x.Members.Select(f=>f.Selection).Distinct().Count()==4)==3,
                                 "Incorrect early joints, multi-part paths or unexpected hardware findings.");
-                            Press(form,"BasicView");
+                            SwitchView(form,false);
                             Capture(form,"circuits-21922");
-                            Press(form,"DetailedView");
+                            SwitchView(form,true);
                             Press(form,"OverviewTab");
                             Find<CheckBox>(form,"IncludeHardware").Checked=true;
                             Console.WriteLine("PASS early 21922 scan: 11 paths, 45 joints, no dead ends or hardware findings.");
@@ -1068,10 +1135,10 @@ namespace FixtureChecker
                                 "Did not restore both face seals and SAE entrances when unchecked.");
                             Console.WriteLine("PASS 21922 counterbore switch: {0} included, {1} excluded. .095 seal gap now {2:0.000} in at the drill.",
                                 included.Length,defaultRows.Length,drill.Gap);
-                            Press(form,"BasicView");
+                            SwitchView(form,false);
                             Require(basicExclusion.Visible && !basicExclusion.Checked,"Basic option did not follow Detailed.");
                             basicExclusion.Checked=true;
-                            Press(form,"DetailedView");
+                            SwitchView(form,true);
                             Require(exclusion.Checked && gaps.RowCount==defaultRows.Length && run==label.Text,
                                 "Restoring exclusion lost the clearance set or ran another scan.");
                         }
@@ -1092,7 +1159,7 @@ namespace FixtureChecker
                             CheckSet(sets,before+2,FaceCount(pair.SecondFaces),Color.Magenta);
                             Capture(form,"clearances");
                             var gapCamera=new Camera(view);
-                            Press(form,"BasicView");
+                            SwitchView(form,false);
                             Capture(form,"basic-gap");
                             var list=Find<DataGridView>(form,"IssueList");
                             Require(list.SelectedRows.Count==1 && CheckerWindow.SameFinding(list.SelectedRows[0].Tag,pair) &&
@@ -1100,7 +1167,7 @@ namespace FixtureChecker
                                 "Detailed clearance did not open its Basic finding.");
                             Press(form,"CollapseAll");
                             Capture(form,"basic-21922");
-                            Press(form,"DetailedView");
+                            SwitchView(form,true);
                             Require(gaps.SelectedRows.Count==1 && CheckerWindow.SameFinding(gaps.SelectedRows[0].Tag,pair) &&
                                 sets.Count==before+2 && gapCamera.Matches(new Camera(view)),
                                 "Changing views lost the selected gap or changed the CAD view.");

@@ -7,7 +7,7 @@ Check hydraulic and air passages while designing the fixture. Once the hardware 
 1. Open the assembly and finish any in-place edit. Run **Compiled Executables\Fixture Circuit Checker v0.7.exe**.
 2. Open the parts list. **Select circuit parts** picks visible occurrences with a detected circuit color and supported clamp ports. **All Visible Parts** includes inactive parts and uncolored mates. Both buttons apply to the whole list even when search hides rows. Check individual rows for a manual selection. Click **OK**.
 3. Leave **Include seals and plugs** off for the default circuit check. Click **Run checks**. In **Basic View**, open **Circuit Clearance & Connections** to review gaps, paths and joints.
-4. Click an issue heading to expand it. Click a location underneath to zoom to the affected features in Solid Edge. Switch to **Detailed View** to see the same finding in the table. Switching views or tabs reuses the completed scan.
+4. Click an issue heading to expand it. Click a location underneath to zoom to the affected features in Solid Edge. Use the switch at the top to see the same finding in **Detailed View**. You can also click either view name or press Space with the switch focused. Changing views reuses the completed scan.
 5. When the hardware is ready, open **Sealing & Plugging** and click **Run full check**. This starts a new assembly scan. You can also select **Include seals and plugs** before **Run checks**. Changing the checkbox alone only changes the next run.
 
 **How to Use this Macro** or **F1** opens six illustrated topics. **Quick guide** provides a one-screen reminder. Use **Load active file** after switching files or editing the design. Rerun after geometry, hardware or placement changes. A standalone part supports local clearance and tracing. Joints and hardware require an assembly.
@@ -48,6 +48,8 @@ The checker temporarily activates components when it needs their geometry and re
 ## Circuit colors
 
 Apply a distinct Solid Edge face or feature style to the drilled cylindrical walls of each circuit. Use the same style along that circuit. Custom styles appear by name with swatches from Solid Edge. Styles are matched by name without regard to case. Assembly overrides, outside cylindrical surfaces and styles matching the body, part or thread defaults do not identify a passage.
+
+The exact style name **Thread** is reserved for the Solid Edge thread finish, even when a library part has no default thread style. An isolated nut with that finish cannot start a circuit. A threaded port connected to a passage still participates in tracing, clearance and applicable hardware checks. A nearby threaded hole can still limit clearance to a passage. Other style names such as **Thread feed** remain available for circuits.
 
 Counterbores, countersinks, spotfaces, plug seats, face-seal recesses and drill tips may be plain. Paint on an entrance alone does not establish the color of the underlying drill. The checker recognizes a split drill wall from its common axis and shared geometry.
 
@@ -104,6 +106,8 @@ A broken file link can leave a name and placement in the assembly. Confirm file 
 ## Build and test
 
 Run `Test.cmd -Network17729` with assembly 17729 active and its plate, two spacers, Y locator and three clamps visible. Both modes check the six feeds through to the clamp inlets and reject screw-hole traces and purchased clamp gaps. The test permits the two uncolored Hole_65 drills in the plate for that scan only.
+
+Run `Test.cmd -Network17732` on the original assembly 17732 to exercise the view switch on a full **All Visible Parts** scan. This test allows the three known uncolored mounting plate drills for the test run, verifies that the three visible M8 nuts generate no circuit findings and checks that all 11 SAE ports remain matched.
 
 Run `Test.cmd -PlugAssembly -PlugWindow` with the original Circuit Checker Test Assembly.asm active. The test checks default selection and **All Visible Parts**, then exercises both stages, view switching, filters, zoom, highlight colors and camera restoration. Both stages detect 14 dead ends. The full check matches 16 plug placements and three rings, with 11 fully plugged paths, three blind face-seal paths and three missing mates. The original 2_HP5ON-S_1.par reports an invalid solid in Solid Edge. All 20 occurrences participate in the assembly check. The 19 valid solids are available for passage scanning. The local CAD specimen stays out of the release and repository.
 

@@ -40,6 +40,11 @@ namespace FixtureChecker
                     using (new OleMessageFilter()) CheckLive();
                 if (args.Contains("-Network17729", StringComparer.OrdinalIgnoreCase))
                     using (new OleMessageFilter()) Network17729Tests.Run();
+                if (args.Contains("-Network17732", StringComparer.OrdinalIgnoreCase))
+                {
+                    Application.EnableVisualStyles();
+                    using (new OleMessageFilter()) Network17732Tests.Run();
+                }
                 if (args.Contains("-Activation", StringComparer.OrdinalIgnoreCase))
                     WindowSmoke.Activation();
                 bool allParts = args.Contains("-WindowAll", StringComparer.OrdinalIgnoreCase);

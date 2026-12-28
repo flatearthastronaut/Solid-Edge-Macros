@@ -11,9 +11,18 @@ namespace FixtureChecker
         static readonly Dictionary<string,Color> colors = new Dictionary<string,Color>(StringComparer.OrdinalIgnoreCase);
         static readonly Dictionary<string,string> labels = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
 
-        public static string Name(string style)
+        // Solid Edge can return the cosmetic "Thread" style on a feature
+        // even when the part has no threaded-cylinder base style. Treat it
+        // as absent paint, leaving the actual bore and thread data intact.
+        public static string PaintStyle(string style)
         {
             string name = (style ?? "").Trim();
+            return String.Equals(name,"Thread",StringComparison.OrdinalIgnoreCase) ? "" : name;
+        }
+
+        public static string Name(string style)
+        {
+            string name = PaintStyle(style);
             if (name.Length == 0) return "";
             lock (colors)
             {

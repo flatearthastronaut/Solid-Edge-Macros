@@ -30,8 +30,36 @@ namespace FixtureChecker
             if (missing.Length>0) throw new Exception("A missing circuit color did not stop the scan.");
         }
 
+        static void VerifyThreadStyle()
+        {
+            // 17732 has a nut whose Thread_1 feature supplies the only style.
+            // A cosmetic thread cannot start a circuit or satisfy a drill's
+            // color requirement, even if the document has no thread default.
+            var wall=Face(1,"Thread",.375,1,2);
+            wall.Feature="Thread_1";
+            var block=new List<Surface>{wall};
+            if (CircuitPalette.PaintStyle("  tHrEaD ")!="" || wall.Circuit!="" || wall.ClearanceCircuit!="")
+                throw new Exception("The cosmetic Thread style was accepted as circuit paint.");
+            Verify(block,-1);
+
+            // A threaded hole in a plate still limits a real passage nearby.
+            // Reserve only the exact style name, never a feature or substring.
+            var passage=Face(2,"Thread feed",.25,3,4);
+            passage.Origin[0]=.4125;
+            block.Add(passage);
+            Verify(block);
+            var gap=Scan.Run(block,new Targets(),(a,b)=>.10,()=>false,p=>{}).Single();
+            if (gap.Circuit!="Thread feed" || gap.Other!="Other" || gap.Second!=wall)
+                throw new Exception("A threaded wall must remain a clearance obstacle.");
+
+            wall.Color="Thread feed";
+            if (wall.Circuit!=passage.Circuit)
+                throw new Exception("Genuine circuit paint on a thread feature was lost.");
+        }
+
         public static void Run()
         {
+            VerifyThreadStyle();
             var bore=Face(1,null,.25,1,2);
             var block=new List<Surface>{bore};
             Verify(block,-1);
@@ -77,6 +105,8 @@ namespace FixtureChecker
             var branch=Face(6,null,.25,1,6);
             branch.Axis=new[]{1.0,0.0,0.0};
             block.Add(branch);
+            Verify(block,6);
+            branch.Color="Thread";
             Verify(block,6);
             try
             {

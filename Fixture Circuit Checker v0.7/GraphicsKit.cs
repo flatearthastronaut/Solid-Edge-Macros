@@ -70,6 +70,17 @@ namespace FixtureChecker
             return points;
         }
 
+        // Both positions are active views. The knob points to the selected
+        // label even in monochrome. Reuse this artwork in the help example.
+        public static Bitmap ViewSwitch(bool detailed)
+        {
+            return Paint(48,24,48,24,Color.Transparent,delegate(Graphics g) {
+                using (var track=Stroke(Teal,23))
+                    g.DrawLine(track,12,12,36,12);
+                g.FillEllipse(Brushes.White,detailed?27:3,3,18,18);
+            });
+        }
+
         public static Bitmap Icon(string key, int size, Color ink)
         {
             return Paint(size,size,24,24,Color.Transparent,delegate(Graphics g)
@@ -107,6 +118,12 @@ namespace FixtureChecker
                             g.DrawRectangle(p,14,3,7,7);
                             g.DrawRectangle(p,3,14,7,7);
                             g.DrawRectangle(p,14,14,7,7);
+                            break;
+                        case "table":
+                            g.DrawRectangle(p,2,4,20,16);
+                            g.DrawLine(p,2,9,22,9);
+                            g.DrawLine(p,2,14.5f,22,14.5f);
+                            g.DrawLine(p,9,9,9,20);
                             break;
                         case "clearance":
                             g.DrawEllipse(p,1.8f,11,8,8);

@@ -103,11 +103,8 @@ namespace FixtureChecker
             };
             colorWarning.BackColor=Color.FromArgb(255,247,226);
             tips.SetToolTip(colorWarning,"This run allows uncolored drills. Tracing and clearance checks start from colored passages only.");
-            basicButton=ActionButton("BasicView","Basic View","overview","Group the problems that need attention. Keep the selected result.");
-            detailButton=ActionButton("DetailedView","Detailed View","filter","See the tables, face IDs, measured gaps and paths from this scan.");
-            basicButton.Click+=delegate { ChangeView(false); };
-            detailButton.Click+=delegate { ChangeView(true); };
-            layout.Controls.Add(Strip(3,Picture(images["product"]),title,version,new Label { AutoSize=true },basicButton,detailButton,guide,manual),0,0);
+            layout.Controls.Add(Strip(3,Picture(images["product"]),title,version,new Label { AutoSize=true },
+                BuildViewToggle(),guide,manual),0,0);
 
             load=ActionButton("LoadParts","Load active file","load","Refresh after switching documents or changing visibility, placements or circuit colors.");
             run=ActionButton("Check","Run checks","scan","Check circuits on the selected parts. Include seals and plugs when the assembly is ready.",true);

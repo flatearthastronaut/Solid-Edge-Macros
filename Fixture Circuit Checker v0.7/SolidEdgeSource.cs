@@ -200,7 +200,9 @@ namespace FixtureChecker
             {
                 var value = Keep(scope,style) as F.FaceStyle;
                 if (value == null) return "";
-                string name = (value.StyleName ?? "").Trim();
+                // Filter before resolving overlapping feature owners. A
+                // cosmetic thread must not overwrite a painted drill.
+                string name = CircuitPalette.PaintStyle(value.StyleName);
                 if (name.Length == 0 || defaults.Contains(name)) return "";
                 if (sampled.Add(name))
                 {

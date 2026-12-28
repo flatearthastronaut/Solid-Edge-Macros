@@ -10,7 +10,12 @@ namespace FixtureChecker
     {
         bool detailed,standalone,hardwareInAllChecks;
         int section, scanNumber;
-        Button basicButton,detailButton;
+        readonly CheckBox viewToggle=new CheckBox { Name="ViewToggle", AccessibleName="Detailed View",
+            AccessibleDescription="Turn on for detailed tables. Turn off for Basic View.",
+            Appearance=Appearance.Button, FlatStyle=FlatStyle.Flat, UseVisualStyleBackColor=false,
+            BackColor=Color.White, Cursor=Cursors.Hand, Anchor=AnchorStyles.Left,
+            Margin=Padding.Empty, Size=new Size(56,36) };
+        Label basicLabel,detailLabel;
         readonly Button[] sectionButtons=new Button[2];
         readonly CheckBox includeHardware=new CheckBox {Name="IncludeHardware",Text="Include seals and plugs",
             AutoSize=true,Anchor=AnchorStyles.Left,Margin=new Padding(0,3,12,3)};
@@ -86,11 +91,54 @@ namespace FixtureChecker
             button.Image=Glyph(icon,button.ForeColor);
         }
 
+        // One native two-state control provides keyboard focus, Space and
+        // the accessible checked state. The labels are larger mouse targets.
+        Control BuildViewToggle()
+        {
+            images["basicSwitch"]=GraphicsKit.ViewSwitch(false);
+            images["detailSwitch"]=GraphicsKit.ViewSwitch(true);
+            basicLabel=ViewLabel(false,"Basic View","overview","Group the issues that need attention.");
+            detailLabel=ViewLabel(true,"Detailed View","table","See tables, face IDs, measured gaps and paths from this scan.");
+            viewToggle.FlatAppearance.BorderSize=0;
+            viewToggle.FlatAppearance.CheckedBackColor=Color.White;
+            viewToggle.FlatAppearance.MouseOverBackColor=Pale;
+            viewToggle.FlatAppearance.MouseDownBackColor=Line;
+            tips.SetToolTip(viewToggle,"Click or press Space to switch views without rerunning checks.");
+            viewToggle.CheckedChanged+=delegate {
+                // Clearance settings and validation can also open Detailed
+                // View. Synchronizing the switch must not reenter navigation.
+                if(viewToggle.Checked!=detailed) ChangeView(viewToggle.Checked);
+            };
+            var strip=Strip(-1,basicLabel,viewToggle,detailLabel);
+            strip.Dock=DockStyle.None;
+            strip.Anchor=AnchorStyles.Left;
+            strip.AutoSizeMode=AutoSizeMode.GrowAndShrink;
+            strip.Margin=new Padding(0,0,12,0);
+            return strip;
+        }
+
+        Label ViewLabel(bool full,string text,string icon,string hint)
+        {
+            var label=Caption(text,true);
+            label.Name=full?"DetailedLabel":"BasicLabel";
+            label.Padding=new Padding(24,7,0,7);
+            label.Cursor=Cursors.Hand;
+            label.Paint+=delegate(object sender,PaintEventArgs e) {
+                e.Graphics.DrawImageUnscaled(Glyph(icon,label.Enabled?label.ForeColor:Muted,18),2,(label.Height-18)/2);
+            };
+            label.Click+=delegate { ChangeView(full); };
+            tips.SetToolTip(label,hint);
+            return label;
+        }
+
         void UpdateNavigation(bool showDetails)
         {
             includeHardware.Enabled=!busy && !standalone;
-            Mark(basicButton,"overview",!detailed);
-            Mark(detailButton,"filter",detailed);
+            basicLabel.Enabled=detailLabel.Enabled=viewToggle.Enabled=!busy;
+            viewToggle.Checked=detailed;
+            viewToggle.Image=images[detailed?"detailSwitch":"basicSwitch"];
+            basicLabel.ForeColor=detailed?Muted:Teal;
+            detailLabel.ForeColor=detailed?Teal:Muted;
             for(int i=0;i<2;i++)
             {
                 var button=sectionButtons[i];

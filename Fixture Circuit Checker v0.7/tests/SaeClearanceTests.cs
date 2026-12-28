@@ -54,6 +54,8 @@ namespace FixtureChecker
             var byId=plate.ToDictionary(f=>f.Id);
             byId[10].Color="Green";
             byId[20].Color="Red";
+            // The tap's cosmetic style must not mask the port's real color.
+            byId[13].Color=" Thread ";
             byId[13].Thread="5/16-24 UNF";
             byId[25].Thread="7/16-20 UNF";
             var dry=new HashSet<int> { 10,11,12,20,21,22,23,24 };

@@ -99,8 +99,8 @@ namespace FixtureChecker
                     "Click a group heading to list every location underneath it. Keep several groups open to compare them. Click the same heading again to collapse that group.",
                     "zoom","Click a location to zoom in",
                     "Solid Edge marks the two faces of a clearance pair in cyan and magenta. A circuit trace appears in yellow. Restore view clears the highlights and returns to the starting camera.",
-                    "filter","Switch to Detailed View",
-                    "See the selected finding in the table without running the check again. Use Overview for paths, Clearances for gaps and All checks for integrity results. Filter by part or circuit to narrow the list.");
+                    "table","Switch to Detailed View",
+                    "Click the switch or either view name at the top. The same scan opens in a table. Use Overview for paths, Clearances for gaps and All checks for integrity results. Switch back to see your expanded groups.");
 
                 sections[2]=Topic("Check wall thickness within each part",
                     "clearance","Set limits in Detailed View under Clearances",
@@ -114,7 +114,7 @@ namespace FixtureChecker
 
                 sections[3]=Topic("Follow a color-coded circuit",
                     "trace","Color each hydraulic and air drill",
-                    "Use the same color on each drill in a path. Custom colors are detected automatically. Counterbores, countersinks and spotfaces can stay uncolored.",
+                    "Use one color per circuit. The Thread style is a finish. Threaded ports on a circuit are still checked. Counterbores, countersinks and spotfaces can stay uncolored.",
                     "integrity","Follow shared edges and mating ports",
                     "Traces follow drilled surfaces and aligned openings across selected parts. Clamp ports only means the trace ends at a 14-6209-01 inlet. The checker skips clamp finishes, screw holes and internal gaps.",
                     "error","Find dead ends",
@@ -248,8 +248,12 @@ namespace FixtureChecker
                     }
                     else if(diagrams[page]=="views")
                     {
-                        // One expanded group and one collapsed group show
-                        // where the rows appear before a user clicks a gap.
+                        // Show the same switch as the title bar, with a
+                        // selected gap under its expanded Basic heading.
+                        g.DrawString("Basic View",bold,teal,7,4);
+                        g.DrawImage(owner.images["basicSwitch"],82,2,42,21);
+                        g.DrawString("Detailed View",label,ink,133,4);
+                        g.TranslateTransform(0,29);
                         g.FillRectangle(teal,5,3,216,29);
                         g.DrawString("2 gaps below .250 in",bold,Brushes.White,30,8);
                         g.FillRectangle(Brushes.White,5,32,216,60);
@@ -260,15 +264,8 @@ namespace FixtureChecker
                         g.DrawString("0.095 in",bold,teal,144,38);
                         g.DrawString("Manifold",label,ink,30,68);
                         g.DrawString("0.134 in",label,ink,144,68);
-                        g.FillRectangle(Brushes.White,5,99,216,29);
-                        g.DrawRectangle(edge,5,99,216,29);
-                        g.DrawString("3 contacts to check",bold,ink,30,104);
                         using(var arrow=new Pen(Color.White,2))
-                        {
                             g.DrawLines(arrow,new[] {new Point(12,15),new Point(17,20),new Point(22,15)});
-                            arrow.Color=Teal;
-                            g.DrawLines(arrow,new[] {new Point(15,108),new Point(20,113),new Point(15,118)});
-                        }
                     }
                     else if(diagrams[page]=="counterbores") DrawCounterbores(g,bold,ink);
                     else if(diagrams[page]=="path") DrawPath(g,bold,ink);
