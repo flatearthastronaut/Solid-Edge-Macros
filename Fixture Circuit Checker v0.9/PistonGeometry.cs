@@ -22,6 +22,7 @@ namespace FixtureChecker
             public Surface Wall;
             public HashSet<Surface> Skin;
             public List<Surface> Ports;
+            public bool Stepped;
         }
 
         static double SpanAlong(Surface face,V direction)
@@ -84,6 +85,40 @@ namespace FixtureChecker
                 Math.Abs(delta.Dot(axis))+groove.Width*.5<=SpanAlong(bore,bore.Normal)*.5+.0001;
         }
 
+        List<Surface> ChamberFeeds(IEnumerable<Surface> skin,Surface wall)
+        {
+            return skin.SelectMany(s=>adjacent[s]).Where(f=>f.Kind==Surface.Cylinder && f.Inside &&
+                !f.Coaxial(wall) && !Boundary(f) && !relief.Contains(f)).Distinct().ToList();
+        }
+
+        // A second feed may enter the enlarged end of the piston chamber.
+        // Follow one annular shoulder or taper to that diameter, including
+        // any split faces of the same cylinder. Never jump an intervening
+        // surface, cross a painted wall or follow a second change in size.
+        // The smaller running bore still has to enclose the piston groove.
+        IEnumerable<Chamber> SteppedChambers(Surface wall,HashSet<Surface> skin,Surface feed)
+        {
+            var visited=new HashSet<Surface>();
+            foreach (var shoulder in skin.Where(s=>s!=wall && adjacent[s].Count==2))
+            {
+                var step=adjacent[shoulder].First(s=>s!=wall);
+                if (!step.Inside || !wall.Coaxial(step) || step.Radius<=wall.Radius ||
+                    step.Circuit!="" || Boundary(step) || relief.Contains(step) ||
+                    !RoundSection(step,wall) || !visited.Add(step)) continue;
+                var extension=new List<Surface> { step };
+                for (int i=0;i<extension.Count;++i)
+                    foreach (var next in adjacent[extension[i]])
+                        if (next.Inside && wall.Coaxial(next) && Math.Abs(next.Radius-step.Radius)<.00001 &&
+                            next.Circuit=="" && !Boundary(next) && !relief.Contains(next) &&
+                            RoundSection(next,wall) && visited.Add(next)) extension.Add(next);
+                var ports=ChamberFeeds(extension,wall);
+                if (ports.Count==0 || ports.Contains(feed) || ports.Any(p=>p.Circuit=="")) continue;
+                ports.Add(feed);
+                yield return new Chamber { Wall=wall, Stepped=true, Ports=ports,
+                    Skin=new HashSet<Surface>(skin.Concat(extension)) };
+            }
+        }
+
         // Include turned transitions next to the bore. A drilling may open
         // into a taper or a corner radius instead of the cylindrical wall.
         // Do not walk through the rest of the machined body or a broad deck.
@@ -97,10 +132,12 @@ namespace FixtureChecker
                 foreach (var next in adjacent[wall])
                     if ((next.Kind==Surface.Cone || next.Kind==8 || next.Kind==Surface.Plane) &&
                         next.Circuit=="" && !Boundary(next) && RoundSection(next,wall)) skin.Add(next);
-                var ports=skin.SelectMany(s=>adjacent[s]).Where(f=>f.Kind==Surface.Cylinder && f.Inside &&
-                    !f.Coaxial(wall) && !Boundary(f) && !relief.Contains(f)).Distinct().ToList();
-                if (ports.Count<2 || !ports.Any(p=>p.Circuit!="")) continue;
-                yield return new Chamber { Wall=wall, Skin=skin, Ports=ports };
+                var ports=ChamberFeeds(skin,wall);
+                if (!ports.Any(p=>p.Circuit!="")) continue;
+                if (ports.Count>1)
+                    yield return new Chamber { Wall=wall, Skin=skin, Ports=ports };
+                else
+                    foreach (var chamber in SteppedChambers(wall,skin,ports[0])) yield return chamber;
             }
         }
 
@@ -153,9 +190,18 @@ namespace FixtureChecker
 
             public bool Fits(Groove groove,Surface wall)
             {
-                return Face!=null && (Center-groove.Center).Length<=Position && Math.Abs(Axis.Dot(groove.Axis))>=Parallel &&
-                    Math.Abs(Radius-wall.Radius)<=Position && Math.Abs(Width-groove.Width)<=Position &&
-                    Face.RingInsideRadius>0 && Math.Abs(Face.RingInsideRadius-groove.Floor.Radius)<=Position;
+                var offset=Center-groove.Center;
+                if (Face==null || Math.Abs(Axis.Dot(groove.Axis))<Parallel ||
+                    Math.Abs(Radius-wall.Radius)>Position || !(Face.RingInsideRadius>0) ||
+                    Math.Abs(Face.RingInsideRadius-groove.Floor.Radius)>Position) return false;
+                if (Math.Abs(Width-groove.Width)<=Position) return offset.Length<=Position;
+
+                // An uncompressed round section can sit against one shoulder
+                // of a wider groove. Verify its measured section and require
+                // the entire ring to stay between the two groove shoulders.
+                return Width<groove.Width && Math.Abs(Width-(Radius-Face.RingInsideRadius))<=Position &&
+                    offset.Radial(groove.Axis)<=Position &&
+                    Math.Abs(offset.Dot(groove.Axis))+Width*.5<=groove.Width*.5+Position;
             }
         }
 

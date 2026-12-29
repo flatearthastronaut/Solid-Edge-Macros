@@ -290,13 +290,15 @@ namespace FixtureChecker
         // The assembly appearance, body finish, material and thread style
         // can be colored even on an entirely undrilled part. Read only
         // feature/face paint that differs from these local defaults.
-        sealed class PartStyles
+        sealed partial class PartStyles
         {
             readonly HashSet<string> defaults = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             readonly HashSet<string> sampled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             public PartStyles(P.PartDocument document, G.Body solid)
             {
+                this.document=document;
+                this.solid=solid;
                 using (var scope = new ComScope())
                 {
                     var bodyStyle = Keep(scope,solid.Style);
@@ -445,7 +447,14 @@ namespace FixtureChecker
                 Owner owner;
                 var surface = new Surface { Id = id, Color = styles.Read(item, face.Style),
                     Feature = "Face " + id };
-                if (owners.TryGetValue(id, out owner)) owner.Apply(surface);
+                if (owners.TryGetValue(id, out owner))
+                {
+                    // Resolve a copied face before falling back to its feature.
+                    // Apply still supplies thread and machining metadata.
+                    if (surface.Color.Length==0)
+                        surface.Color=styles.DisplayedPaint(id,owner.Color,cancelled);
+                    owner.Apply(surface);
+                }
                 ReadShape(face,surface,item,false);
                 result.Add(surface);
             }

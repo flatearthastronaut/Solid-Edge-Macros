@@ -376,7 +376,7 @@ namespace FixtureChecker
         {
             var grid = Find<DataGridView>(dialog,"PartChoices");
             var search = Find<TextBox>(dialog,"SearchParts");
-            var all = Findings<PartChoice>(grid);
+            var all = PickerInstances(grid).Select(r=>(PartChoice)r.Tag).ToArray();
             int eligible = all.Count(x => x.Available && x.Visible);
             Press(dialog, "ClearParts");
             Require(!Find<Button>(dialog,"ConfirmParts").Enabled, "Empty selection allowed.");
@@ -390,7 +390,8 @@ namespace FixtureChecker
             // CAD visibility and search visibility are independent. Reveal the
             // filtered rows to verify every occurrence, including inactive ones.
             search.Clear();
-            Require(grid.RowCount == all.Length && grid.Rows.Cast<DataGridViewRow>().All(row => {
+            var instances = PickerInstances(grid);
+            Require(instances.Length == all.Length && instances.All(row => {
                 var p = (PartChoice)row.Tag;
                 return Convert.ToBoolean(row.Cells[0].Value) == (p.Available && p.Visible);
             }), "All Visible Parts missed a visible part or selected a hidden or unavailable part.");
@@ -399,13 +400,13 @@ namespace FixtureChecker
                 eligible, all.Count(x=>x.Available && x.Visible && x.NeedsActivation), eligible-shown,
                 all.Count(x=>x.Available && !x.Visible), all.Count(x=>!x.Available));
             Press(dialog, "SelectCircuits");
-            Require(grid.Rows.Cast<DataGridViewRow>().All(row => {
+            Require(PickerInstances(grid).All(row => {
                 var p = (PartChoice)row.Tag;
                 return Convert.ToBoolean(row.Cells[0].Value) == (p.Available && p.Visible && (p.ClampPorts || p.Colors.Length>0));
             }), "Select circuit parts did not restore exactly the detected subset.");
             Press(dialog, "ClearParts");
             Require(!Find<Button>(dialog,"ConfirmParts").Enabled &&
-                !grid.Rows.Cast<DataGridViewRow>().Any(r => Convert.ToBoolean(r.Cells[0].Value)),
+                !PickerInstances(grid).Any(r => Convert.ToBoolean(r.Cells[0].Value)),
                 "Clear left a pending selection.");
         }
 
@@ -876,6 +877,7 @@ namespace FixtureChecker
                     Press(dialog,"CloseColors");
                 }
                 CheckOverrideOffline(host);
+                CheckGroupedPicker(host,picker);
                 host.Close();
             }
             // Do not show the window. Shown would start the Solid Edge worker.
@@ -1236,7 +1238,7 @@ namespace FixtureChecker
                         if (allParts)
                         {
                             WithChecklist(form, dialog => {
-                                selectedParts=Findings<PartChoice>(Find<DataGridView>(dialog,"PartChoices"))
+                                selectedParts=PickerInstances(Find<DataGridView>(dialog,"PartChoices")).Select(r=>(PartChoice)r.Tag)
                                     .Where(x=>x.Available && x.Visible).Select(x=>x.Name).ToArray();
                                 Press(dialog,"SelectAllVisibleParts");
                                 Press(dialog,"ConfirmParts");
@@ -1245,6 +1247,9 @@ namespace FixtureChecker
                             Require(picker.AllVisibleSelected && chosen.Length==selectedParts.Length &&
                                 !selectedParts.Except(chosen).Any() && !Expected.Except(chosen,StringComparer.OrdinalIgnoreCase).Any(),
                                 "All Visible Parts did not commit exactly the visible available parts.");
+                            // The grouped display order can differ from the
+                            // stable original order used by the scan.
+                            selectedParts=chosen;
                         }
                         var elapsed=Stopwatch.StartNew();
                         var missing=RunChecks(form,allParts?"missing-drills-all":"missing-drills",

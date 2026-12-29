@@ -72,6 +72,8 @@ Check each occurrence you need along the circuit, including both sides of a join
 
 ## All Visible Parts
 
+**Choose parts** groups copies of the same model file across subassemblies. The number on a group shows selected copies out of total copies. A filled square means a partial selection. Check the group to select eligible visible copies. Clearing it also clears any hidden copies previously selected by hand. Use **+** or the right arrow to pick individual copies and **−** or the left arrow to collapse. Search lists matching instances individually. Expanding and collapsing leave the selection unchanged.
+
 The picker shows each occurrence's visibility and availability. A dot shows the first detected circuit style. Inactive parts are marked for activation. **Run checks** refreshes the visible selection at every assembly level when **All Visible Parts** is selected. Hidden parts, parts inside hidden subassemblies and hidden connection hardware are excluded in this mode. Show the required plugs, fittings and rings before checking. A hidden seal can otherwise appear to be missing.
 
 If activation reveals a part without a valid single solid, **All Visible Parts** continues with the other parts. Review the component warning for the skipped file and its occurrences. The selected count updates to the parts actually scanned.
@@ -89,6 +91,8 @@ The checker temporarily activates components when it needs their geometry and re
 ## Circuit colors
 
 Apply a distinct Solid Edge face or feature style to the drilled cylindrical walls of each circuit. Use the same style along that circuit. Custom styles appear by name with swatches from Solid Edge. Styles are matched by name without regard to case. Assembly overrides, outside cylindrical surfaces and styles matching the body, part or thread defaults do not identify a passage.
+
+Individual face paint takes priority over the feature color. For an inherited feature color, the checker reads the part's displayed style ID for each face, including mirrored copies. This keeps **Green** and **Green (dull)** distinct. If Solid Edge returns no usable style or conflicting IDs for a face, the feature color remains in use. Display data supplies names only. The original solid supplies the geometry for all connections and distances.
 
 The exact style name **Thread** is reserved for the Solid Edge thread finish, even when a library part has no default thread style. An isolated nut with that finish cannot start a circuit. A threaded port connected to a passage still participates in tracing, clearance and applicable hardware checks. A nearby threaded hole can still limit clearance to a passage. Other style names such as **Thread feed** remain available for circuits.
 
@@ -150,6 +154,8 @@ A broken file link can leave a name and placement in the assembly. Confirm file 
 
 For a complete check, show the body, piston, end cap and installed rings. Choose **All Visible Parts** and turn on **Include seals and plugs**. For a manual full check, select the drilled bodies. The checker also reads nearby piston hardware without adding those parts to the passage or clearance selection.
 
+A feed may open into the larger step of a piston bore across a shoulder or taper. The checker looks for the piston groove inside the running diameter and verifies the ports lie on opposite sides of the groove. A round O-ring may sit against either shoulder of a wider groove when its section, inside and outside diameters, alignment and position match. A missing separating ring produces a **Fix** in the hardware check and leaves the possible cross-feed flagged.
+
 - **Circuit Clearance & Connections** traces the feeds on either side of a piston groove. Feeds on the same side still communicate. A separate drilled bypass still counts as a connection. With hardware checks off, select the piston along with the body to check intended separation before installing rings. This mode makes no claim that the seals are present.
 - For a matched piston chamber, the clearance check skips direct contact between a colored feed and the chamber wall or its turned entrance. Other contacts, drilled bypasses and positive gaps to other features still count. This applies independently to each installed body, with either counterbore setting.
 - **Sealing & Plugging** checks the separating groove and supported smaller end grooves independently. A missing ring produces a **Fix**. Click the location to highlight the empty groove in cyan and the opposing bore in magenta. In a full check a missing or unconfirmed middle ring leaves the possible cross-feed and chamber contacts flagged. An absent end ring has its own finding.
@@ -176,6 +182,8 @@ Run `Test.cmd -Network17729` with assembly 17729 active and its plate, two space
 Run `Test.cmd -Network17732` on the original assembly 17732 to exercise the result tabs on a full **All Visible Parts** scan. This test allows the three known uncolored mounting plate drills for the test run, verifies that the three visible M8 nuts generate no circuit findings and checks that all 11 SAE ports remain matched.
 
 Run `Test.cmd -Network17733` with the original Assembly 17733.asm active, both chucks visible and changeover E displayed. The test checks 125 solid occurrences, the four plate-to-body connections, four joint rings, four nested plugs, six piston rings and **Reset view**. It requires separate green and red traces through both chucks without an uncolored-drill override.
+
+With the original Assembly 17863.asm active, run `Test.cmd -Parts17863` to toggle the four mirrored risers together and individually in a test picker. Run `Test.cmd -Network17863` for both mirrored tombstone feeds and four stepped piston chambers. This test allows uncolored drills for one full scan and omits each OD ring separately in memory. It verifies the missing-ring error is attributed to the correct occurrence without modifying the assembly.
 
 Run `Test.cmd -Network17734` with Assembly 17734.asm active and both clamps visible. The test checks the red and green alignment reviews, the invalid-solid warning, the existing valid clamp connections, separate circuit traces and plate-only zoom and reset.
 

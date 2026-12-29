@@ -35,6 +35,10 @@ namespace FixtureChecker
                 if (ring!=null) rings.Add(ring);
             }
 
+            // A stepped drilling may also be an ordinary counterbore. Only
+            // consider this extension if the running diameter actually
+            // contains a groove on a separate piston in this occurrence.
+            candidates.RemoveAll(e=>e.Chamber.Stepped && !grooves.Any(g=>e.Body.Encloses(g,e.Chamber.Wall)));
             var used=new HashSet<Groove>();
             foreach (var entry in candidates)
             {
@@ -150,7 +154,7 @@ namespace FixtureChecker
             if (near.Count!=1 || !near[0].Fits(seat,wall))
             {
                 SealRow(seat,wall,"Review",role,color,
-                    "Confirm one ring is centered in the groove and matches its width, inside diameter and bore.");
+                    "Confirm one ring fits between the groove shoulders and matches the groove diameter and bore.");
                 return false;
             }
             var match=SealRow(seat,near[0].Face,"Matched",role,color,"Ring profile and position match the groove and bore.");

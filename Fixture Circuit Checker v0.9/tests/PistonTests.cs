@@ -67,6 +67,94 @@ namespace FixtureChecker
             return rows.Any(r=>r.Check=="Trace" && r.Circuit.Contains(" + ") && r.Status=="Error");
         }
 
+        // Measured geometry of a stepped plunger housing, with the origin
+        // translated to the groove center. The violet feed comes in through
+        // a split cylinder beyond the taper. The red feed breaks both the
+        // piston bore and the taper at its opposite end.
+        static List<IntegrityFinding> Stepped(bool ring=true, double seat=.0275,
+            double width=.0875, bool piston=true, bool bypass=false, bool seals=true,
+            bool extraTip=false, bool painted=false, bool shoulder=false)
+        {
+            var wall=Turn(1,.3755,-.21544,.19497,10,11,12);
+            var bottom=Turn(2,.3755,-.25148,-.21544,10,13);
+            var top=Turn(3,.39885,.19497,shoulder ? .19497 : .209,11,14);
+            var split=Turn(4,.39885,shoulder ? .19497 : .209,.259,14,15);
+            var step=Turn(5,.39885,.259,.78738,15,16);
+            bottom.Kind=Surface.Cone;
+            if (!shoulder) top.Kind=Surface.Cone;
+            wall.Inside=split.Inside=step.Inside=true;
+            if (painted) split.Color="Yellow";
+            var red=Port(6,-.211598,"Red",false);
+            var violet=Port(7,.329,"Violet",false);
+            red.Edges=bypass ? new[] {12,13,99} : new[] {12,13};
+            violet.Edges=bypass ? new[] {16,99} : new[] {16};
+            foreach (var f in new[] {red,violet})
+            {
+                f.Radius=.03125;
+                f.Low=new[] {.37,.03949-f.Radius,f.Origin[2]-f.Radius};
+                f.High=new[] {.77913,.03949+f.Radius,f.Origin[2]+f.Radius};
+                f.Origin=new[] {.77913,.03949,f.Origin[2]};
+            }
+            var parts=new Dictionary<string,List<Surface>>();
+            parts["A"]=new List<Surface> { wall,bottom,top,split,step,red,violet };
+            if (extraTip)
+            {
+                var tip=Port(8,.37,"",false);
+                tip.Kind=Surface.Cone;
+                step.Edges=new[] {15,16,8};
+                parts["A"].Add(tip);
+            }
+            if (piston)
+                parts["B"]=new List<Surface> { Turn(1,.2865,-.07125,.07125,1,2),
+                    Turn(2,.374,-.07125,-.07125,1,3),Turn(3,.374,.07125,.07125,2,4),
+                    Turn(4,.374,-.12,-.07125,3),Turn(5,.374,.07125,.12,4) };
+            if (ring)
+            {
+                var seal=Turn(1,.375,seat-width*.5,seat+width*.5);
+                seal.Kind=8;
+                seal.RingInsideRadius=.28750146;
+                parts["C"]=new List<Surface> { seal };
+            }
+            // The other seal in the housing cannot stand in for the OD ring.
+            var remote=Turn(1,.4005,-.5141,-.4261);
+            remote.Kind=8;
+            remote.RingInsideRadius=.3125;
+            parts["D"]=new List<Surface> {remote};
+            var locations=new Dictionary<string,ScanLocation>();
+            foreach (var pair in parts)
+            {
+                foreach (var f in pair.Value) f.Selection=pair.Key;
+                locations[pair.Key]=new ScanLocation { Selection=pair.Key,
+                    Placement=new Pose { X=new V(1,0,0), Y=new V(0,0,1), Z=new V(0,-1,0) } };
+            }
+            return TraceEngine.CheckAssembly(parts,locations,seals ? new Inventory() : null,null,null,
+                includeHardware:seals);
+        }
+
+        static void CheckStepped()
+        {
+            foreach (var rows in new[] {Stepped(),Stepped(shoulder:true),Stepped(seat:-.0275)})
+            {
+                var chamber=rows.Single(r=>r.Check=="Piston chamber");
+                if (Mixed(rows) || rows.Count(r=>r.Check=="Trace")!=2 || chamber.Status!="Matched" ||
+                    rows.Single(r=>r.Check=="Piston O-ring" && r.Status=="Matched").Against.Selection!="C" ||
+                    !new HashSet<long>(chamber.ChamberOpenings).SetEquals(new[] {
+                        Scan.FacePair(1,6),Scan.FacePair(2,6),Scan.FacePair(5,7)}))
+                    throw new Exception("Stepped chamber lost its verified ring or feed contacts.");
+            }
+            var missing=Stepped(ring:false);
+            if (!Mixed(missing) || missing.Single(r=>r.Check=="Piston O-ring").Status!="Error" ||
+                missing.Any(r=>r.ChamberOpenings!=null))
+                throw new Exception("Missing OD ring in a stepped bore must flag the empty groove and retain contacts.");
+            var early=Stepped(ring:false,seals:false);
+            if (Mixed(early) || early.Any(r=>r.Check=="Piston O-ring"))
+                throw new Exception("Stepped circuit-only scan lost the intended chamber division.");
+            foreach (var rows in new[] {Stepped(seat:.036),Stepped(width:.076),Stepped(piston:false),
+                Stepped(extraTip:true),Stepped(painted:true),Stepped(bypass:true)})
+                if (!Mixed(rows)) throw new Exception("Unproven stepped chamber or independent bypass was cleared.");
+            Console.WriteLine("PASS stepped piston bore, split cylinder, tapered and flat shoulders, missing and displaced OD rings, and independent bypass.");
+        }
+
         static void CheckOpenings(List<IntegrityFinding> rows, bool matched)
         {
             var openings=new HashSet<long>(rows.Where(r=>r.ChamberOpenings!=null).SelectMany(r=>r.ChamberOpenings));
@@ -105,6 +193,7 @@ namespace FixtureChecker
 
         public static void Run()
         {
+            CheckStepped();
             var installed=RunCase();
             CheckOpenings(installed,true);
             if (Mixed(installed) || installed.Count(r=>r.Check=="Trace")!=2 ||

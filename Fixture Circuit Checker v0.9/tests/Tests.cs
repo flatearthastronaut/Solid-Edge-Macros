@@ -34,6 +34,7 @@ namespace FixtureChecker
                 CounterboreTests.Run();
                 SaePlugTests.Run();
                 CircuitColorTests.Run();
+                CheckDisplayIds();
                 NativeThreadReaderTests.Run();
                 ExternalReaderTests.Run();
                 ExternalTraceTests.Run();
@@ -53,6 +54,13 @@ namespace FixtureChecker
                     using (new OleMessageFilter()) Network17729Tests.Run();
                 if (args.Contains("-Network18895", StringComparer.OrdinalIgnoreCase))
                     using (new OleMessageFilter()) Network18895Tests.Run();
+                if (args.Contains("-Network17863", StringComparer.OrdinalIgnoreCase))
+                    using (new OleMessageFilter()) Network17863Tests.Run();
+                if (args.Contains("-Parts17863", StringComparer.OrdinalIgnoreCase))
+                {
+                    Application.EnableVisualStyles();
+                    using (new OleMessageFilter()) WindowSmoke.Parts17863();
+                }
                 if (args.Contains("-Network17732", StringComparer.OrdinalIgnoreCase))
                 {
                     Application.EnableVisualStyles();
@@ -88,6 +96,27 @@ namespace FixtureChecker
                 return 0;
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        }
+
+        static void CheckDisplayIds()
+        {
+            // Native signed style IDs are local to one document. Conflicting
+            // triangles on a face must not hide an inherited color warning.
+            const int green=-2147483612, dull=-2147483610, red=-2147483604, violet=-2147483588;
+            var ids=new[]{45709,45507,45709,45906,46,47,47,47};
+            var colors=new[]{green,red,green,violet,dull,red,green,red};
+            var map=SolidEdgeSource.DisplayedStyles(ids.Length,ids,colors,null);
+            Require(map.Count==4 && map[45709]==green && map[45507]==red &&
+                map[45906]==violet && map[46]==dull && !map.ContainsKey(47),"Display paint mixed distinct faces.");
+            Require(SolidEdgeSource.DisplayedStyles(1,new[]{45709},new[]{red},null)[45709]==red &&
+                SolidEdgeSource.DisplayedStyles(1,ids,colors,null).Count==0 &&
+                SolidEdgeSource.DisplayedStyles(ids.Length,ids,null,null).Count==0,
+                "Incomplete or cross-part display data supplied a face color.");
+            bool stopped=false;
+            try { SolidEdgeSource.DisplayedStyles(ids.Length,ids,colors,()=>true); }
+            catch (OperationCanceledException) { stopped=true; }
+            Require(stopped,"Display reading ignored cancellation.");
+            Console.WriteLine("PASS displayed face IDs, distinct finishes, incomplete data and cancellation.");
         }
 
         static Surface Example(int id, string color, int kind, double x, params int[] edges)

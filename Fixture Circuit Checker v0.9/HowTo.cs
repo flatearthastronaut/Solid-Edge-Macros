@@ -91,7 +91,7 @@ namespace FixtureChecker
                     "assembly","1   Open the assembly in Solid Edge",
                     "Finish editing in place. The checker can trace selected parts inside subassemblies at any depth. A single part supports clearances and tracing. Use an assembly for joints, seals and plugs.",
                     "load","2   Choose parts beside Load active file",
-                    "Assemblies start with All Visible Parts, including visible parts inside subassemblies. Choose Select circuit parts for colored passages and supported clamp ports, or check individual parts.",
+                    "All Visible Parts includes nested parts. Check a group for its visible copies. Use + to choose individual copies, including hidden ones. Search lists matching instances.",
                     "external","3   Choose what to check",
                     "For drilled passages only, clear both Include boxes in Options. Select Include seals and plugs when the hardware is installed. Select Include external lines to trace color-coded plumbing. You can use either option or both.",
                     "scan","4   Click Run checks",
@@ -119,7 +119,7 @@ namespace FixtureChecker
 
                 sections[3]=Topic("Follow a color-coded circuit",
                     "trace","Color each hydraulic and air drill",
-                    "Use one named style per circuit. Green and Green (dull) are separate circuits. Thread alone is ignored, but threaded ports still count. Counterbores, countersinks and spotfaces can stay uncolored.",
+                    "Face paint overrides the feature color, even on mirrors. Green and Green (dull) stay separate. Thread alone is ignored. Threaded ports still count. Recesses can stay uncolored.",
                     "integrity","Follow shared edges and mating ports",
                     "Traces follow drilled surfaces and aligned openings across selected parts. Clamp ports only means the trace ends at the inlet. The checker skips clamp finishes, screw holes and internal gaps.",
                     "error","Find dead ends",
@@ -150,7 +150,7 @@ namespace FixtureChecker
                     "assembly","Show the body, piston and O-ring",
                     "Choose All Visible Parts to include each chuck. Run a check with Include seals and plugs on to verify the ring. A circuits-only check leaves the seal check pending.",
                     "integrity","Check where the passages open",
-                    "Recognized chamber feeds can open into the piston bore without a contact warning. Check where each feed opens relative to the piston seal. Ports on the same side can still share a chamber.",
+                    "On a straight or stepped bore, the piston O-ring separates feeds on opposite sides. Ports on the same side can still communicate. Check the piston through its full travel.",
                     "error","Locate a missing piston O-ring",
                     "In Sealing & Plugging, click the location. Check the groove, show or install the matching ring and run again. Verify sealing and ring compression throughout the stroke separately.",
                     "review","Recognize a plunger delivery point",
@@ -268,36 +268,33 @@ namespace FixtureChecker
                 {
                     if(diagrams[page]=="picker")
                     {
-                        g.DrawString("All Visible Parts",bold,teal,6,0);
-                        g.DrawString("2 selected",label,ink,152,0);
-                        var examples=new[] {"Body in Chuck","Spacer","Cover"};
+                        g.DrawString("Choose parts",bold,teal,6,0);
+                        g.DrawString("1 of 2 selected",label,ink,130,0);
+                        var examples=new[] {"1 / 2    Riser.par","Instance 1","Instance 2"};
                         for(int i=0;i<3;i++)
                         {
                             int y=22+36*i;
-                            g.FillRectangle(Brushes.White,5,y,216,32);
+                            g.FillRectangle(i==0 ? Brushes.LightCyan : Brushes.White,5,y,216,32);
                             g.DrawRectangle(edge,5,y,216,32);
-                            if(i<2)
+                            if(i==0)
                             {
-                                g.FillRectangle(teal,14,y+8,16,16);
-                                using(var tick=new Pen(Color.White,2))
-                                    g.DrawLines(tick,new[] {new Point(17,y+16),new Point(21,y+20),new Point(27,y+12)});
-                                if(i==0)
-                                {
-                                    Dot(g,"Cyan",new Rectangle(143,y,70,32));
-                                    g.DrawString("Cyan",label,ink,164,y+7);
-                                }
-                                else
-                                {
-                                    g.DrawImage(owner.Glyph("scan",Teal),121,y+8,16,16);
-                                    g.DrawString("Activate",label,teal,141,y+7);
-                                }
+                                g.DrawRectangle(Pens.Teal,13,y+8,15,15);
+                                g.FillRectangle(teal,16,y+15,10,2);
+                                g.DrawRectangle(Pens.Teal,37,y+8,15,15);
+                                g.FillRectangle(teal,40,y+11,10,10);
                             }
                             else
                             {
-                                g.DrawRectangle(Pens.SlateGray,14,y+8,16,16);
-                                g.DrawString("Hidden",label,Brushes.SlateGray,141,y+7);
+                                g.DrawRectangle(Pens.Teal,54,y+8,15,15);
+                                if(i==1)
+                                {
+                                    g.FillRectangle(teal,54,y+8,16,16);
+                                    using(var tick=new Pen(Color.White,2))
+                                        g.DrawLines(tick,new[] {new Point(57,y+16),new Point(61,y+20),new Point(67,y+12)});
+                                }
+                                Dot(g,"Violet",new Rectangle(176,y,34,32));
                             }
-                            g.DrawString(examples[i],label,ink,36,y+7);
+                            g.DrawString(examples[i],i==0 ? bold : label,ink,i==0 ? 61 : 78,y+7);
                         }
                     }
                     else if(diagrams[page]=="findings")

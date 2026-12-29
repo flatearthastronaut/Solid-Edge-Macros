@@ -112,7 +112,10 @@ namespace FixtureChecker
                         string reason = child==null ? Excluded(top) : Excluded(child,item,out local);
                         if (reason!=null)
                         {
-                            Choices.Add(new PartChoice { Name=name, Visible=visible, Reason=reason });
+                            // Disabled copies still belong to the same file
+                            // group. Keep excluded subassemblies separate.
+                            Choices.Add(new PartChoice { Name=name, SourceFile=container ? null : path,
+                                Visible=visible, Reason=reason });
                             continue;
                         }
                         // ThisAsOccurrence belongs to the immediate assembly.
@@ -296,7 +299,8 @@ namespace FixtureChecker
                 if (cancelled != null && cancelled()) throw new OperationCanceledException();
                 var face = (G.Face)Keep(item, faces.Item(i));
                 sample.Color = styles.Read(item, face.Style);
-                if (sample.Color.Length == 0) sample.Color = inherited;
+                if (sample.Color.Length == 0 && !String.IsNullOrEmpty(inherited))
+                    sample.Color = styles.DisplayedPaint(face.ID,inherited,cancelled);
                 if (sample.Circuit.Length > 0 && face.IsParamReversed) return sample.Circuit;
             }
             return null;
