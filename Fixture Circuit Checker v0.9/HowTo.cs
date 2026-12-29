@@ -141,7 +141,7 @@ namespace FixtureChecker
                     "scan","Start a full assembly check",
                     "Choose Run full check in Sealing & Plugging or select Include seals and plugs before Run checks. Each face seal needs a seated ring. A .250 in recess needs .052 in depth and a smaller concentric feed.",
                     "seal","Check plug access and seating",
-                    "At the outside diameter, a recognized Koenig (CV) counterdrill provides plug access. Only its own rim is exempt from contact warnings. The full check verifies plug size, orientation and seating position at SAE and Koenig seats.",
+                    "A Koenig (CV) access rim on the OD is exempt from contact warnings. At SAE and Koenig seats, Review shows the depth offset of an aligned plug in the hole. Missing, wrong-size or misaligned plugs need a Fix.",
                     "error","Investigate file and solid errors",
                     "A broken link can leave a name and placement. Resolve the file before concluding a part is missing. An imported plug may match its seat even when Solid Edge reports an invalid solid.",
                     "info","Know what the results establish",

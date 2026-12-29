@@ -209,7 +209,7 @@ namespace FixtureChecker
             }
             else
             {
-                Plug(plugFace, family, datum);
+                Plug(plugFace, family, datum, bore);
                 if (shared)
                 {
                     var row = results.Last();

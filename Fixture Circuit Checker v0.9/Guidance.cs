@@ -58,6 +58,7 @@ namespace FixtureChecker
             if (InvalidPlug(row)) return "invalidPlug";
             if (IsPlug(row))
             {
+                if (row.PlugDepthReview) return "plugDepth";
                 if (Starts(row,"missing file link")) return "plugFile";
                 if (Starts(row,"No matching plug")) return "missingPlug";
                 return "plug";
@@ -317,6 +318,11 @@ namespace FixtureChecker
                         "Inspect the seals at the outlet.",
                         kind=="banjo" ? "Verify the tube, banjo screw and downstream seals." :
                         "Open the assembly and check the air plunger seal at this outlet.");
+                    break;
+                case "plugDepth":
+                    Set("plug",Count(n,"plug needs","plugs need")+" a seating adjustment",
+                        "The plug is in the hole. Check the depth shown for each plug.",
+                        "Correct the plug's seating depth in the assembly and rerun the check.");
                     break;
                 case "plugFile": case "missingPlug": case "plug":
                     Set("plug",kind=="plugFile" ? Count(n,"unresolved plug file link","unresolved plug file links") :

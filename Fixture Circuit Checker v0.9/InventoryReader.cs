@@ -67,10 +67,15 @@ namespace FixtureChecker
             }
 
             // Placement can be readable even when Solid Edge rejects the
-            // imported solid. The caller can decline to open an inactive plug.
-            public void CheckPlug(Hardware hardware, string path, Func<A.Occurrence> resolve)
+            // imported solid. Never use that solid to establish engagement.
+            public void CheckPlug(Hardware hardware, string path, Func<A.Occurrence> resolve, Func<bool> cancelled)
             {
-                if (invalidPlugs.TryGetValue(path,out hardware.InvalidPlugBody)) return;
+                if (invalidPlugs.TryGetValue(path,out hardware.InvalidPlugBody))
+                {
+                    List<Surface> walls;
+                    if (geometry.TryGetValue(path,out walls)) hardware.Bores=walls;
+                    return;
+                }
                 var local = resolve();
                 if (local == null) return;
                 using (var scope = new ComScope())
@@ -84,6 +89,18 @@ namespace FixtureChecker
                     if (body == null) return;
                     hardware.InvalidPlugBody = !body.Valid;
                     invalidPlugs.Add(path,hardware.InvalidPlugBody);
+                    // A placement alone cannot prove a displaced plug still
+                    // enters its hole. Cache the local cylinders once per file.
+                    // Failure to read them must never relax an offset error.
+                    if (!hardware.InvalidPlugBody)
+                    {
+                        try
+                        {
+                            if (body.IsSolid)
+                                geometry[path]=hardware.Bores=ReadCylinders(body,cancelled,true);
+                        }
+                        catch (COMException) { }
+                    }
                 }
             }
         }
@@ -164,8 +181,8 @@ namespace FixtureChecker
                     if (family == "") continue;
                     if (h.Valid && h.LegacyFaceFamily != null && (visible || o.Activate) && Excluded(o)==null)
                         solids.ReadRingSpan(h,path,()=>activation.Resolve(components,o,true));
-                    if (h.Valid && Hardware.IsPlug(family) && visible && o.Activate)
-                        solids.CheckPlug(h,path,()=>o);
+                    if (h.Valid && Hardware.IsPlug(family) && visible && Excluded(o)==null)
+                        solids.CheckPlug(h,path,()=>activation.Resolve(components,o,true),cancelled);
                     if (!h.Valid || (family != "Transfer" && family != "Clamp")) continue;
                     if ((!visible && !o.Activate) || o.HasBodyOverride || o.IsAdjustablePart)
                     {
@@ -291,7 +308,7 @@ namespace FixtureChecker
                     else if (Hardware.IsPlug(family))
                     {
                         if (visible) solids.CheckPlug(h,path,()=>local.Activate ? local :
-                            (unselected ? null : ResolveHardware(data,h,child,true)));
+                            ResolveHardware(data,h,child,true),cancelled);
                     }
                     else if (!visible && !local.Activate) h.Problem = "show the original solid to inspect the bores";
                     else solids.ReadBores(h,path,()=>local.Activate ? local : ResolveHardware(data,h,child,true),cancelled);
@@ -338,6 +355,15 @@ namespace FixtureChecker
                 var partModel = Keep(scope, models.Item(1));
                 var solid = Keep(scope, partModel.Body) as G.Body;
                 if (solid == null || !solid.Valid || !solid.IsSolid) return list;
+                return ReadCylinders(solid,cancelled,false);
+            }
+        }
+
+        static List<Surface> ReadCylinders(G.Body solid,Func<bool> cancelled,bool plug)
+        {
+            var list=new List<Surface>();
+            using (var scope=new ComScope())
+            {
                 var cylinders = (G.Faces)Keep(scope, solid.Faces[G.FeatureTopologyQueryTypeConstants.igQueryCylinder]);
                 int count = cylinders.Count;
                 for (int i=1; i<=count; ++i)
@@ -345,6 +371,7 @@ namespace FixtureChecker
                 {
                     if (cancelled != null && cancelled()) throw new OperationCanceledException();
                     var face = (G.Face)Keep(item, cylinders.Item(i));
+                    if (plug && face.IsParamReversed) continue; // Ignore internal sockets.
                     var cylinder = (G.Cylinder)Keep(item, face.Geometry);
                     Array p = new double[3], a = new double[3], l = new double[3], h = new double[3];
                     double radius;

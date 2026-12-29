@@ -240,7 +240,7 @@ namespace FixtureChecker
         public string Status, Circuit, Check, Detail;
         public string InvalidSolidName;
         public string SensingFeedColor;
-        public bool DeadEnd, MissingMate, ClampSealReview, AlignedPort;
+        public bool DeadEnd, MissingMate, ClampSealReview, AlignedPort, PlugDepthReview;
         public bool External;
         public Surface First, Against;
         public Surface[] Members;

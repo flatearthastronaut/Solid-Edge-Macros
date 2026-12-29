@@ -46,13 +46,17 @@ namespace FixtureChecker
 
         // Measure the axial length in part coordinates. A tilted cylinder's
         // range includes a projection of its diameter as well as its length.
-        static bool FaceSealDepth(Surface f)
+        static double AxialLength(Surface f)
         {
             int i = Math.Abs(f.Axis[0])>=Math.Abs(f.Axis[1]) ? 0 : 1;
             if (Math.Abs(f.Axis[2])>Math.Abs(f.Axis[i])) i=2;
             double a = Math.Abs(f.Axis[i]);
-            double depth = (f.High[i]-f.Low[i]-2*f.Radius*Math.Sqrt(Math.Max(0,1-a*a)))/a;
-            return Math.Abs(depth-.052)<=.0001;
+            return (f.High[i]-f.Low[i]-2*f.Radius*Math.Sqrt(Math.Max(0,1-a*a)))/a;
+        }
+
+        static bool FaceSealDepth(Surface f)
+        {
+            return Math.Abs(AxialLength(f)-.052)<=.0001;
         }
 
         string FaceSeal(Surface f)

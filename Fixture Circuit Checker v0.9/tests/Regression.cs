@@ -80,7 +80,13 @@ namespace FixtureChecker
             Require(One(bore,data,check).Status == "Error","Unresolved plug");
             plug.Problem = null;
             plug.Pose.Offset = new V(0,0,.14);
-            Require(One(bore,data,check).Status == "Error","Wrong plug depth");
+            Require(One(bore,data,check).Status == "Error","Offset with no proof of engagement");
+            var stem=Face(42,.3125,-.30,0,51,52);
+            plug.Bores.Add(stem);
+            var depth=One(bore,data,check);
+            Require(depth.Status=="Review" && depth.PlugDepthReview && depth.Detail.Contains("inward"),
+                "A centered SAE stem still in the tap needs a seating warning.");
+            plug.Bores.Clear();
             plug.Pose.Offset = new V(0,0,.133);
             plug.Pose.Z = new V(0,0,1);
             Require(One(bore,data,check).Status == "Error","Reversed plug");

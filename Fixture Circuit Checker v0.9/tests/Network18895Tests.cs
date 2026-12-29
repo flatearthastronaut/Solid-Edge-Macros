@@ -26,8 +26,12 @@ namespace FixtureChecker
                 string prefix="assembly part_18895.asm:"+i+" / 18895_sub_assembly.asm:1 / ";
                 string body=prefix+"BODY_18895.par:1", stop=prefix+"PART STOP_18895.par:1";
                 foreach (int id in new[]{5287,5579})
-                    if (scan.Integrity.Count(r=>r.Check=="Koenig 6 mm plug" && r.First.Selection==body && r.First.Id==id)!=1)
-                        throw new Exception("Missing or duplicate plug verification at "+body+" "+id);
+                {
+                    var plug=scan.Integrity.Single(r=>r.Check=="Koenig 6 mm plug" && r.First.Selection==body && r.First.Id==id);
+                    string amount=(id==5287 ? .006 : .016).ToString("0.000");
+                    if (plug.Status!="Review" || !plug.PlugDepthReview || !plug.Detail.Contains(amount+" in outward"))
+                        throw new Exception("Expected a seating warning on the original assembly at "+body+" "+id);
+                }
                 foreach (int id in new[]{332,917})
                     if (scan.Integrity.Count(r=>r.PlungerProfile!=null && r.First.Selection==stop && r.First.Id==id)!=1)
                         throw new Exception("Expected one fitted plunger at "+stop+" "+id);

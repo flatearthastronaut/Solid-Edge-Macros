@@ -16,7 +16,28 @@ namespace FixtureChecker
             return Add("Review", check, f, "Open the assembly to verify hardware at this opening.");
         }
 
-        void Plug(Surface f, string family, V datum)
+        // Only downgrade a depth error when a coaxial outside wall of
+        // the plug still occupies the seat. The .35 in diagnostic search
+        // radius alone can also find a loose plug outside the part.
+        bool PlugInBore(Hardware part,Surface bore,V axis)
+        {
+            V center=assembly.Plate.World(bore.Mid);
+            double half=AxialLength(bore)*.5;
+            foreach (var wall in part.Bores)
+            {
+                if (wall.Inside || !Aligned(part,wall,assembly.Plate.World(bore.Point),axis)) continue;
+                // SAE shanks reach the threaded diameter. A Koenig sleeve
+                // runs against the counterdrill, not the smaller feed.
+                if (Hardware.IsSaePlug(part.Family) ? wall.Radius<bore.Radius-Position :
+                    Math.Abs(wall.Radius-bore.Radius)>Position) continue;
+                double offset=(part.Pose.World(wall.Mid)-center).Dot(axis);
+                double span=AxialLength(wall)*.5;
+                if (Math.Min(half,offset+span)-Math.Max(-half,offset-span)>Position) return true;
+            }
+            return false;
+        }
+
+        void Plug(Surface f, string family, V datum,Surface tap=null)
         {
             string check = family + " plug";
             if (assembly == null) { MissingAssembly(f, check); return; }
@@ -30,6 +51,7 @@ namespace FixtureChecker
             int atSeat = close.Count(p => p.Gap <= Position);
             var part = close.Count == 0 ? null : close[0].Part;
             string reason = null;
+            bool depthReview=false;
             if (part == null) reason = "No matching plug at this access opening.";
             else if (atSeat > 1) reason = "Multiple plugs occupy the same seat.";
             else if (!part.Valid) reason = part.Problem + ".";
@@ -39,11 +61,19 @@ namespace FixtureChecker
             {
                 V delta=PlugShoulder(part)-point;
                 double depth=delta.Dot(axis);
-                reason = delta.Radial(axis)<=Position && Math.Abs(depth)>Position &&
-                    PlugOutward(part).Dot(axis)<=-Parallel ?
-                    String.Format("Plug is {0:0.000} in {1} from the expected seat. Check depth.",
-                        Math.Abs(depth),depth<0 ? "outward" : "inward") :
-                    "Plug is off center or at the wrong depth.";
+                if (delta.Radial(axis)>Position || Math.Abs(depth)<=Position)
+                    reason="Plug is off center or at the wrong depth.";
+                else if (PlugOutward(part).Dot(axis)>-Parallel)
+                    reason="Plug is tilted or reversed.";
+                else
+                {
+                    var bore=tap ?? f;
+                    depthReview=!part.InvalidPlugBody && !claimed.Contains(part) && PlugInBore(part,bore,axis) &&
+                        !close.Skip(1).Any(p=>p.Part.Valid && PlugInBore(p.Part,bore,axis));
+                    reason=String.Format("Plug is {0:0.000} in {1} from the expected seat. {2}",
+                        Math.Abs(depth),depth<0 ? "outward" : "inward",
+                        depthReview ? "Correct the seating depth." : "Check plug engagement.");
+                }
             }
             else if (PlugOutward(part).Dot(axis) > -Parallel)
                 reason = "Plug is tilted or reversed.";
@@ -55,8 +85,9 @@ namespace FixtureChecker
                 warning.Focus = datum;
                 warning.InvalidSolidName = part.Name;
             }
-            var result = Add(reason == null ? "Matched" : "Error", check, f,
+            var result = Add(reason == null ? "Matched" : depthReview ? "Review" : "Error", check, f,
                 (reason ?? "Size, axis and seating datum match.") + (part == null ? "" : "  " + part.Name));
+            result.PlugDepthReview=depthReview;
             result.Focus = datum;
         }
 

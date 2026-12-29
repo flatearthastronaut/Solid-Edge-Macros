@@ -59,9 +59,44 @@ namespace FixtureChecker
             Require(wrong.Status=="Error" && wrong.Detail.Contains("Wrong plug"),"A different plug size passed.");
             plug.Family="Koenig 6 mm";
             plug.Pose.Offset=datum+new V(.020,0,0);
+            Require(verify().Status=="Error","Placement alone cannot prove a displaced plug is in the bore.");
+            // The local sleeve projects in +X from the library reference.
+            // The assembly can be right on axis and still need a depth edit.
+            var sleeve=Drill(8,"Sleeve",6.0/25.4,0,.3/25.4,.249,55,56);
+            sleeve.Inside=false;
+            sleeve.Origin=new double[3];
+            sleeve.Low[1]=-sleeve.Radius;
+            sleeve.High[1]=sleeve.Radius;
+            plug.Bores.Add(sleeve);
             var depth=verify();
-            Require(depth.Status=="Error" && depth.Detail.Contains(.020.ToString("0.000")+" in outward"),
-                "A plug at the wrong depth needs a directional measurement.");
+            Require(depth.Status=="Review" && depth.PlugDepthReview &&
+                depth.Detail.Contains(.020.ToString("0.000")+" in outward"),
+                "A plug inside the seat needs a directional depth warning.");
+            var group=Advice.Groups(new[]{depth,missing},new Finding[0]);
+            Require(group.Count==2 && group.First().Error && group.First().Items.Single()==missing &&
+                !group.Last().Error && group.Last().Tab==1 && group.Last().Key=="plugDepth.review" &&
+                group.Last().Items.Single()==depth,"Depth warnings must be separate from missing plug fixes.");
+            plug.Pose.Offset=datum-new V(.006,0,0);
+            var inward=verify();
+            Require(inward.Status=="Review" && inward.Detail.Contains("inward"),"Inward depth warning.");
+            plug.Pose.Offset=datum+new V(.006,.010,0);
+            Require(verify().Status=="Error","A laterally displaced plug cannot be a depth warning.");
+            plug.Pose.Offset=datum+new V(.016,0,0);
+            hardware.Parts.Add(new Hardware {Family=plug.Family,Pose=plug.Pose,Bores=plug.Bores});
+            Require(verify().Status=="Error","Two displaced plugs cannot verify each other.");
+            hardware.Parts.RemoveAt(1);
+            plug.InvalidPlugBody=true;
+            Require(verify().Status=="Error","Invalid geometry cannot establish engagement.");
+            plug.InvalidPlugBody=false;
+            sleeve.Inside=true;
+            Require(verify().Status=="Error","An internal socket cannot stand in for the plug sleeve.");
+            sleeve.Inside=false;
+            // Move only the detached mock seat entrance, leaving the plug
+            // outside the solid but well within the diagnostic search radius.
+            seat.High[0]=1.65;
+            plug.Pose.Offset=datum+new V(.12,0,0);
+            Require(verify().Status=="Error","A nearby plug entirely outside the hole must remain a fix.");
+            seat.High[0]=entry;
             plug.Pose.Offset=datum;
             plug.Pose.X=new V(-1,0,0);
             Require(verify().Status=="Error","A reversed plug passed.");
