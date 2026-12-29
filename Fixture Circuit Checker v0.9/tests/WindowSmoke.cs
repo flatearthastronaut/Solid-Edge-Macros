@@ -34,6 +34,11 @@ namespace FixtureChecker
             if (!offlineWindow) base.OnShown(e);
         }
 
+        internal void TestReadout(bool visible)
+        {
+            Notice("zoom",visible?"Gap   0.073 in":"",visible?"Minimum distance between the selected faces.":"");
+        }
+
         internal string TestToolTip(Control field) { return tips.GetToolTip(field); }
 
         // A matched port is deliberately absent from the issue list. Exercise
@@ -552,6 +557,7 @@ namespace FixtureChecker
                 lines.PointToScreen(Point.Empty).Y<exclude.PointToScreen(Point.Empty).Y &&
                 options.PointToScreen(new Point(0,options.Height)).Y<=Find<Button>(form,"CircuitTab").PointToScreen(Point.Empty).Y,
                 "The options or circuit tabs are out of order.");
+            Require(exclude.Right<=exclude.Parent.ClientSize.Width,"The counterbore option was clipped.");
             foreach (var key in new[]{"IncludeHardware","IncludeExternal","ExcludeCounterbores","Passages","Holes",
                 "MaxSensingDiameter","Cutoff","HighlightAll","Reset","CircuitTab","HardwareTab","QuickGuide","HowTo"})
             {
@@ -608,10 +614,23 @@ namespace FixtureChecker
                             "Each side of a gap must identify its occurrence and feature, with a three-place gap.");
                 }
                 Capture(form,"options-default");
+                CheckHelp(form);
                 form.Size=form.MinimumSize;
                 Application.DoEvents();
                 CheckOptionLayout(form);
                 Capture(form,"options-minimum");
+                Require(list.Font.Name=="Segoe UI Semibold" && list.Font.SizeInPoints>=11 &&
+                    Find<Label>(form,"PairCount").Font.SizeInPoints>=10,"Small labels or thin results text.");
+                var bottom=pairs.Last();
+                list.CurrentCell=bottom.Cells[0];
+                bottom.Selected=true;
+                list.FirstDisplayedScrollingRowIndex=0;
+                form.TestReadout(true);
+                Application.DoEvents();
+                var shown=list.GetRowDisplayRectangle(bottom.Index,false);
+                Require(shown.Height==bottom.Height && shown.Top>=0 && shown.Bottom<=list.ClientSize.Height,
+                    "Distance message covered the selected row.");
+                form.TestReadout(false);
                 Press(form,"CollapseAll");
                 Require(list.RowCount==2 && Find<Button>(form,"CollapseAll").Text.Trim()=="Expand all",
                     "Collapse all left rows or the wrong action.");

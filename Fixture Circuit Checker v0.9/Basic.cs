@@ -174,7 +174,7 @@ namespace FixtureChecker
             grid.Columns.Add(new DataGridViewTextBoxColumn {Name="Issue",AutoSizeMode=DataGridViewAutoSizeColumnMode.Fill,
                 SortMode=DataGridViewColumnSortMode.NotSortable});
             // Rows keep their own type scale when the tab labels grow.
-            rowBold=new Font(Font,FontStyle.Bold);
+            rowBold=new Font("Segoe UI",Font.SizeInPoints,FontStyle.Bold);
             grid.Disposed+=delegate { rowBold.Dispose(); };
             grid.CellPainting+=PaintIssue;
             grid.CellMouseEnter+=delegate(object s,DataGridViewCellEventArgs e) {
@@ -217,6 +217,22 @@ namespace FixtureChecker
             selected[section]=row.Tag;
             traceIssue.Enabled=TraceFor(row.Tag)!=null;
             ShowHit(row.Tag);
+        }
+
+        // Revealing the distance readout takes a little space from the grid.
+        // Keep the chosen row fully visible, scrolling only as far as needed.
+        void KeepSelectedRowVisible()
+        {
+            if(!issueList.Visible || issueList.SelectedRows.Count==0) return;
+            var row=issueList.SelectedRows[0];
+            int top=issueList.FirstDisplayedScrollingRowIndex;
+            if(top<0 || row.Index<top || row.Tag is Advice) return;
+            int bottom=0;
+            for(int i=top;i<=row.Index;i++) bottom+=issueList.Rows[i].Height;
+            int next=top;
+            while(bottom>issueList.ClientSize.Height && next<row.Index)
+                bottom-=issueList.Rows[next++].Height;
+            if(next!=top) issueList.FirstDisplayedScrollingRowIndex=next;
         }
 
         static string IssueText(object item,bool tooltip=false)
@@ -334,7 +350,7 @@ namespace FixtureChecker
 
         void PaintHeading(Graphics g,int w,int h,int u,Advice group)
         {
-            int mid=h/2,x=u*13;
+            int mid=h/2,x=u*12;
             bool open=expanded[section].Contains(group.Key);
             Color severity=group.Error?Danger:Amber;
             using(var brush=new SolidBrush(severity)) g.FillRectangle(brush,0,6,4,h-12);
@@ -371,7 +387,7 @@ namespace FixtureChecker
             var hit=item as IntegrityFinding;
             var first=pair!=null?pair.First:hit.First;
             string color=pair!=null?pair.Circuit:hit.Circuit;
-            int mid=h/2,x=u*12,end=w-4*u;
+            int mid=h/2,x=u*12,end=w-3*u;
             using(var brush=new SolidBrush(picked?Teal:Line)) g.FillRectangle(brush,u,0,picked?4:2,h);
             LineText(g,ordinal.ToString(),Font,Muted,u*2,0,3*u,h);
             // Similar swatches can identify different circuits. Give both
@@ -380,7 +396,7 @@ namespace FixtureChecker
             // infer a second passage from the name of an uncolored feature.
             var styles=pair==null ? (color ?? "").Split(new[]{" + "},StringSplitOptions.None) :
                 pair.Other!="Other" && !String.IsNullOrEmpty(pair.Other) ? new[]{color,pair.Other} : new[]{color};
-            if(pair!=null) x=u*13;
+            if(pair!=null) x=u*11;
             if(styles.Length==2)
             {
                 if(pair==null) x=u*14;
@@ -399,7 +415,7 @@ namespace FixtureChecker
             var bold=rowBold;
             if(pair!=null)
             {
-                int gapX=end-u*8,againstX=x+(gapX-x)/2;
+                int gapX=end-u*7,againstX=x+(gapX-x)/2;
                 var labels=new GapRow(pair);
                 PaintGapSide(g,labels.FirstComponent,labels.FirstFeature,x,mid,againstX-x-5,u);
                 PaintGapSide(g,labels.SecondComponent,labels.SecondFeature,againstX,mid,gapX-againstX-5,u);

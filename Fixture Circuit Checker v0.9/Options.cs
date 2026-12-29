@@ -74,7 +74,7 @@ namespace FixtureChecker
             var heading=Strip(2,Picture(Glyph("slider",Teal,18)),title,new Label { AutoSize=true },sensingHint,reset);
             frame.Controls.Add(heading,0,0);
             var settings=new TableLayoutPanel {ColumnCount=3,RowCount=3,Dock=DockStyle.Fill,Margin=new Padding(0,4,0,0)};
-            foreach(float width in new[]{35f,31f,34f}) settings.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,width));
+            foreach(float width in new[]{37f,29f,34f}) settings.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,width));
             for(int i=0;i<3;i++) settings.RowStyles.Add(new RowStyle(SizeType.Percent,100f/3));
             frame.Controls.Add(settings,0,1);
             frame.Paint+=delegate(object sender,PaintEventArgs e) {

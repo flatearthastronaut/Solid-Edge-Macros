@@ -38,8 +38,8 @@ namespace FixtureChecker
             MinimizeBox=false;
             MaximizeBox=list;
             AutoScaleMode=AutoScaleMode.Font;
-            Font=bodyFont=new Font("Segoe UI",10);
-            titleFont=new Font(Font.FontFamily,13,FontStyle.Bold);
+            Font=bodyFont=new Font("Segoe UI Semibold",10.5f);
+            titleFont=new Font("Segoe UI",13,FontStyle.Bold);
             ForeColor=Ink;
             BackColor=Color.White;
             ClientSize=new Size(list?870:800,list?350+Math.Min(missing.Length,8)*34:274);

@@ -160,7 +160,7 @@ namespace FixtureChecker
                     Set("gap",Count(n,"gap","gaps")+" below "+
                         (common ? Inches(first.Target,true) : "the selected limits"),
                         (n==1 ? "Measured gap " : "Smallest gap ")+Inches(first.Gap.Value,false)+". Check wall thickness.",
-                        "Check whether the drills can move farther apart or this gap is an acceptable exception.");
+                        "Check whether the drills can move apart or the gap is acceptable.");
                     break;
                 case "contact":
                     Set("contact",Count(n,"contact","contacts")+" to check",

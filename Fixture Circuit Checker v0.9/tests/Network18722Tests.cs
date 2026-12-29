@@ -103,6 +103,9 @@ namespace FixtureChecker
                 Console.WriteLine("Hole_56 [{0}] to Hole_50 [3775], exclude={1}, gap={2:0.000000} in",
                     pair.First.Id,exclude,pair.Gap);
                 InspectGap(form,grid,grid.Rows.Cast<DataGridViewRow>().Single(r=>r.Tag==pair),sets,before,view);
+                var visible=grid.GetRowDisplayRectangle(grid.CurrentCell.RowIndex,false);
+                Require(visible.Top>=0 && visible.Height==grid.CurrentRow.Height && visible.Bottom<=grid.ClientSize.Height,
+                    "The measured row was clipped by the distance readout.");
                 if(exclude) Capture(form,"18722-gap");
                 Require(Status(form).Contains("Cyan "+CheckerWindow.GapSurface(pair.First)) &&
                     Status(form).Contains("Magenta "+CheckerWindow.GapSurface(pair.Second)),

@@ -48,7 +48,9 @@ namespace FixtureChecker
         void Notice(string icon,string heading,string text)
         {
             var ink=icon=="error"?Danger:icon=="review"?Amber:Teal;
+            bool opening=heading.Length>0 && !signal.Parent.Visible;
             signal.Parent.Visible=heading.Length>0;
+            if(opening && (icon=="zoom" || icon=="trace")) KeepSelectedRowVisible();
             status.Text=heading;
             tips.SetToolTip(status,heading);
             tips.SetToolTip(signal,heading);

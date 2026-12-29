@@ -7,7 +7,7 @@ namespace FixtureChecker
     internal sealed partial class CheckerWindow
     {
         static readonly Color Ink=Color.FromArgb(28,53,66), Teal=Color.FromArgb(0,100,104),
-            Muted=Color.FromArgb(75,99,113), Pale=Color.FromArgb(237,244,246),
+            Muted=Color.FromArgb(49,75,89), Pale=Color.FromArgb(237,244,246),
             Line=Color.FromArgb(207,222,227), Danger=Color.FromArgb(174,43,44),
             Amber=Color.FromArgb(142,82,0), Good=Color.FromArgb(14,110,80);
 
@@ -35,11 +35,11 @@ namespace FixtureChecker
             return b;
         }
 
-        Label Caption(string text, bool bold=false, Color? color=null, float size=10)
+        Label Caption(string text, bool bold=false, Color? color=null, float size=10.5f)
         {
             return new Label { Text=text, AutoSize=true, UseMnemonic=false, ForeColor=color??Ink,
                 Anchor=AnchorStyles.Left, Margin=new Padding(4,3,5,3),
-                Font=new Font(Font.FontFamily,size,bold?FontStyle.Bold:FontStyle.Regular) };
+                Font=new Font(bold?"Segoe UI":"Segoe UI Semibold",Math.Max(size,10.5f),bold?FontStyle.Bold:FontStyle.Regular) };
         }
 
         // The variable dimension receives all remaining space. Auto-sized controls
@@ -133,7 +133,7 @@ namespace FixtureChecker
             var categories=new TableLayoutPanel { Name="ResultTabs",RowCount=1,ColumnCount=2,
                 Height=Font.Height*3+6,Dock=DockStyle.Top,Margin=new Padding(0,0,0,1) };
             categories.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            var tabFont=new Font(Font.FontFamily,12,FontStyle.Bold);
+            var tabFont=new Font("Segoe UI",12.5f,FontStyle.Bold);
             categories.Disposed+=delegate { tabFont.Dispose(); };
             for(int i=0;i<2;i++)
             {
@@ -176,7 +176,7 @@ namespace FixtureChecker
             bar.Padding=new Padding(6,3,4,3);
             bar.Margin=new Padding(0,7,0,2);
             layout.Controls.Add(bar,0,5);
-            var readOnly=Caption("No model saves   /   Run again after edits",false,Muted,9);
+            var readOnly=Caption("No model saves   /   Rerun after edits",false,Muted,9);
             readOnly.Anchor=AnchorStyles.Right;
             tips.SetToolTip(readOnly,"The checker does not save or change model geometry. Run again after editing the model.");
             tips.SetToolTip(scanLabel,"Scope and run number of the completed scan. Switches in Options apply to the next run.");

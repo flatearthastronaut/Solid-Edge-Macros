@@ -59,7 +59,9 @@ namespace FixtureChecker
             Text = Title;
             using (var file = typeof(CheckerWindow).Assembly.GetManifestResourceStream("FixtureChecker.Icon"))
                 Icon = new Icon(file);
-            Font = new Font("Segoe UI",10);
+            // Use the actual semibold face for the smaller Segoe text. GDI's
+            // regular weight loses thin strokes on some shop-floor displays.
+            Font = new Font("Segoe UI Semibold",11);
             ForeColor = Ink;
             BackColor = Color.White;
             StartPosition = FormStartPosition.CenterScreen;
