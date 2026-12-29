@@ -24,6 +24,7 @@ namespace FixtureChecker
             if (row.Check=="Fitting" && row.External) return 1;
             switch (row.Check)
             {
+                case "Thread mismatch": case "Fitting seal":
                 case "O-ring": case "Piston O-ring": case "Transfer": case "Block-off":
                 case "Unfed recess": case "Banjo feed": case "Air outlet":
                     return 1;
@@ -85,7 +86,14 @@ namespace FixtureChecker
                     return "ring";
                 case "Hydraulic inlet": case "Air inlet":
                     return Starts(row,"Coupler has a missing file link") ? "inletFile" : "inlet";
-                case "Fitting": return "fitting";
+                case "Thread mismatch": return "threadMismatch";
+                case "Fitting seal": return "fittingSeal";
+                case "Fitting":
+                    // An ordinary SAE fitting placement and a plug occupying
+                    // the same port as a stem need different corrective actions.
+                    if (row.External && Starts(row,"Plug and fitting occupy")) return "fittingConflict";
+                    if (row.External && row.Status=="Review") return "threadUnknown";
+                    return "fitting";
                 case "Air outlet": return "airSeal";
                 case "Block-off": return "stop";
                 case "Transfer": return "transfer";
@@ -245,6 +253,26 @@ namespace FixtureChecker
                     Set("open",Count(n,"unclassified opening","unclassified openings"),
                         "Identify the intended connection or closure.",
                         "Check the hole type and confirm whether a fitting, plug or mating port belongs here.");
+                    break;
+                case "threadMismatch":
+                    Set("threadMismatch",Count(n,"fitting thread mismatch","fitting thread mismatches"),
+                        "The fitting and port call for different threads.",
+                        "Compare both thread callouts. Correct the fitting or the tapped port.");
+                    break;
+                case "threadUnknown":
+                    Set("threadUnknown",Count(n,"fitting thread needs","fitting threads need")+" verification",
+                        "The checker could not confirm both thread callouts.",
+                        "Check the port and fitting specifications. Add missing Thread features and run again.");
+                    break;
+                case "fittingSeal":
+                    Set("fittingSeal",Count(n,"fitting seal needs","fitting seals need")+" review",
+                        "Threads match. Check the seating surface and seal.",
+                        "Threads match. Confirm the fitting seats correctly and has the required seal.");
+                    break;
+                case "fittingConflict":
+                    Set("inlet",Count(n,"port has","ports have")+" both a plug and a fitting",
+                        "Two components occupy the same port.",
+                        "Check which component belongs at this opening and correct the assembly.");
                     break;
                 case "port": case "fitting":
                     Set("inlet",kind=="port" ? Count(n,"port needs","ports need")+" identification" :

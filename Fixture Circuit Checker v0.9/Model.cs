@@ -7,7 +7,11 @@ namespace FixtureChecker
     {
         public const int Plane = 6, Cone = 7, Cylinder = 10;
         public int Id, Kind;
-        public string Feature, Thread, Selection;
+        public string Feature, Thread, ThreadStandard, Selection;
+        // Native thread evidence follows this face ID and survives an
+        // occurrence copy. Missing hand data must never default to right hand.
+        public bool? ThreadLeft;
+        public bool ThreadConflict;
         string color;
         public string Color
         {

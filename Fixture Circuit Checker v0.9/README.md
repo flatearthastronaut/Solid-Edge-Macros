@@ -12,7 +12,7 @@ The yellow bar shows the active file, the parts to check and **Run checks**. The
 4. Open **Circuit Clearance & Connections**. Expand an issue or choose **Expand all**. For each gap, both sides show the component occurrence above the feature and face ID. Hover to see both full paths. Click the row to zoom to the pair and its minimum distance.
 5. When the hardware is ready, open **Sealing & Plugging** and click **Run full check**. This starts a new assembly scan. You can also select **Include seals and plugs** before **Run checks**. Changing the checkbox alone only changes the next run.
 
-**How to Use this Macro** or **F1** opens nine illustrated topics. **Quick guide** provides a one-screen reminder. Use **Load active file** after switching files or editing the design. Rerun after geometry, hardware or placement changes. A standalone part supports local clearance and tracing. Joints and hardware require an assembly.
+**How to Use this Macro** or **F1** opens ten illustrated topics, including **Fitting threads**. **Quick guide** provides a one-screen reminder. Use **Load active file** after switching files or editing the design. Rerun after geometry, hardware or placement changes. A standalone part supports local clearance and tracing. Joints and hardware require an assembly.
 
 The checker makes no geometry edits and never requests a save. Solid Edge can mark an assembly modified after zooming or highlighting, even after restoring the camera. You do not need to save the assembly for the checker. Keep any design edits you made yourself.
 
@@ -37,7 +37,21 @@ Expand an external connection issue to inspect the tube and fitting. Click a pat
 - A socket needs a unique opposing axis, an end within .002 in and a socket diameter from the tube OD through .010 in larger. These thresholds identify modeled connections. They do not specify manufacturing fits. The checker follows shared inside walls through steps, bends and tees, then checks for a stem inside an aligned SAE tap or colored clamp side port.
 - The complete Solid Edge style name identifies a circuit, including its finish. For example, **Green** and **Green (dull)** can identify two clamp circuits, while **Red** and **Red (dull)** can identify two unclamp circuits. A physical path joining different styles flags a possible cross-feed under **Fix**, even when the swatches look alike. Color alone never joins separate paths. A path that joins only clamp side ports needs a manual supply check.
 - An unused mounting inlet can end at a backing or plug if the same clamp has a matching external feed. The checker requires one matching side port, an aligned fitting and a tube connected at both ends. The spacer passage, clamp feed, side port and tube must share the complete circuit style. It keeps the two paths separate. A different clamp instance, finish or loose tube cannot excuse a dead end.
-- Enable **Include seals and plugs** to check the unused inlet for a matching plug or an O-ring and a mating face. Missing closures still produce errors. Check fitting seating, thread and seal compatibility separately. An aligned tube or stem does not establish a seal. Clearance settings still measure drilled passages only. Review external routing clearance, bend limits and hose ratings separately.
+- Enable **Include seals and plugs** to check the unused inlet for a matching plug or an O-ring and a mating face. Missing closures still produce errors. Clearance settings still measure drilled passages only. Review external routing clearance, bend limits and hose ratings separately.
+
+## Compare fitting threads
+
+Select **Include external lines** and **Include seals and plugs**. Show the tubes and fittings, include the parts with the mating ports and click **Run checks**. Expand the fitting groups in **Sealing & Plugging** and click a row to locate the joint.
+
+For a fitting stem aligned with a drilled SAE port or a clamp side inlet, the checker compares the native thread callouts at that connection. It checks nominal size, pitch, series and hand for supported straight inch and metric threads with explicit pitch. Check thread fit classes and engagement depth separately.
+
+Use a Solid Edge **Thread** feature on the fitting end that enters the port. Use a tapped **Hole** or an internal **Thread** feature on the port. Confirm the actual thread specification before adding a feature. A smooth cylinder, a face style named **Thread** or a supplier file name cannot establish thread pitch.
+
+- **Fix — Fitting thread mismatch.** Compare the fitting and port callouts with the intended size, pitch, series and hand. Correct the fitting or the tapped port and run the checks again.
+- **Review — Fitting thread needs verification.** The checker could not establish a unique match from the available thread data. Check both specifications and add any missing features.
+- **Review — Threads match.** Check that the fitting seats correctly and has the required seal. A thread match alone cannot verify seating, seal compression or leak tightness.
+
+An open or ambiguous connection remains under **Circuit Clearance & Connections**. A plug and a fitting occupying the same port need correction even if their threads agree.
 
 ## Review results
 
@@ -164,6 +178,8 @@ Run `Test.cmd -Network17733` with the original Assembly 17733.asm active, both c
 Run `Test.cmd -Network17734` with Assembly 17734.asm active and both clamps visible. The test checks the red and green alignment reviews, the invalid-solid warning, the existing valid clamp connections, separate circuit traces and plate-only zoom and reset.
 
 Run `Test.cmd -Network18722` with ASSEMBLY_18722.asm active. This opt-in UI test checks all six blue Hole_70 connections and O-rings with **Select circuit parts** and the **All Visible Parts** default. Both runs check the two Hole_54 and two Hole_56 ports against the four matching gripper openings and individual .250 OD rings. The gripper bodies stay outside both clearance lists. The test verifies the six .040 in Hole_19 outlets at the .0625 in limit, then lowers the limit to .039 in and checks that the same tips require color again. It also checks the 15 tubes, 30 socket matches, 22 fitting outlets, two possible cross-feeds between dull and plastic styles, both component labels, the gap slider, closest points, joint and full-path previews, view reset and activation cleanup.
+
+The full 18722 run also checks 22 distinct 7/16-20 UNF right-hand thread pairs, including 12 plate taps and 10 clamp inlets. It verifies that selecting a fitting highlights the engaged walls and that the seating and seal checks remain under review. The offline tests cover wrong sizes, pitches, series and hands, conflicting evidence, unthreaded parts and unrelated threads at the other end of a fitting.
 
 Run `Test.cmd -Piston17733` on that same assembly to test each missing ring separately. The test omits one occurrence at a time from the in-memory copy, verifies the failing groove and the five remaining matches, previews the empty middle groove on both chucks and checks a manual selection of the two bodies. It never changes component visibility or removes a CAD part.
 

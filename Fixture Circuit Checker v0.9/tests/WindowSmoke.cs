@@ -531,15 +531,22 @@ namespace FixtureChecker
             Require(help.Visible && form.Enabled, "Help should leave the checker available.");
             Press(form,"HowTo");
             Require(form.OwnedForms.Single(f=>f.Name=="MacroHelp")==help,"Duplicate help window.");
-            for(int i=0;i<9;i++)
+            for(int i=0;i<10;i++)
             {
                 if (i>0) Press(help,"Next");
                 Require(Find<Button>(help,"Topic"+i).ForeColor==Color.White,"Wrong help topic");
                 Capture(help,"help-"+i);
             }
             Require(Find<Button>(help,"Topic7").Text.Trim()=="External lines","Missing external line guide.");
-            Require(Find<Button>(help,"Topic8").Text.Trim()=="Air sensing","Missing sensing outlet guide.");
+            Require(Find<Button>(help,"Topic8").Text.Trim()=="Fitting threads","Missing fitting thread guide.");
+            Require(Find<Button>(help,"Topic9").Text.Trim()=="Air sensing","Missing sensing outlet guide.");
             Press(help,"Previous");
+            help.Size=help.MinimumSize;
+            Application.DoEvents();
+            var picture=Find<Button>(help,"Topic8").Parent.Controls.OfType<PictureBox>().Single();
+            Require(picture.Visible && picture.AccessibleName=="Fitting threads" && picture.Height>=80,
+                "The fitting thread illustration must fit below the help topics even in a small window.");
+            Capture(help,"help-threads-minimum");
             Press(help,"Topic0");
             Press(help,"CloseHelp");
             Require(help.IsDisposed && form.Enabled,"Help did not close normally.");

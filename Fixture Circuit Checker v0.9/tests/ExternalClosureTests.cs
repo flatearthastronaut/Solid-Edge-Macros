@@ -92,6 +92,7 @@ namespace FixtureChecker
             var rowsFull=scan(data,true);
             Require(!branch(rowsFull).DeadEnd && seal(rowsFull).Status=="Error",
                 "Externally supplied clamp still requires a seal on its blocked branch.");
+            FittingThreadTests.Clamp(scan,data,parts["clamp"].Last());
             var ring=new Hardware {Name="seal",Family="P4300 500",Pose=new Pose {Offset=new V(0,0,.052)},
                 Center=new V(0,0,.026)};
             hw.Parts.Add(ring);

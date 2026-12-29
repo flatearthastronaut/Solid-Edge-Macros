@@ -32,6 +32,7 @@ namespace FixtureChecker
                 CounterboreTests.Run();
                 SaePlugTests.Run();
                 CircuitColorTests.Run();
+                NativeThreadReaderTests.Run();
                 ExternalReaderTests.Run();
                 ExternalTraceTests.Run();
                 ExternalClosureTests.Run();

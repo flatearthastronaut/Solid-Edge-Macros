@@ -25,9 +25,9 @@ namespace FixtureChecker
         sealed class HelpWindow : Form
         {
             readonly CheckerWindow owner;
-            static readonly string[] names={"Starting a check","Reviewing findings","Clearance rules","Circuit tracing","Connections","Plugs and seals","Piston chambers","External lines","Air sensing"};
-            static readonly string[] icons={"assembly","overview","clearance","trace","integrity","seal","seal","external","inlet"};
-            static readonly string[] diagrams={"picker","findings","counterbores","path","joint","plug","piston","external","sensing"};
+            static readonly string[] names={"Starting a check","Reviewing findings","Clearance rules","Circuit tracing","Connections","Plugs and seals","Piston chambers","External lines","Fitting threads","Air sensing"};
+            static readonly string[] icons={"assembly","overview","clearance","trace","integrity","seal","seal","external","threads","inlet"};
+            static readonly string[] diagrams={"picker","findings","counterbores","path","joint","plug","piston","external","threads","sensing"};
             readonly ToolTip hints=new ToolTip {InitialDelay=350,ReshowDelay=100,AutoPopDelay=12000,ShowAlways=true};
             readonly Button[] links=new Button[names.Length];
             readonly Control[] sections=new Control[names.Length];
@@ -64,15 +64,19 @@ namespace FixtureChecker
                 var menu=Stack(names.Length+1,names.Length);
                 menu.BackColor=Color.FromArgb(245,249,250);
                 menu.Padding=new Padding(6,6,6,10);
+                // Reserve four button heights for the illustration even at
+                // minimum window size. Fixed-height links can crowd it out.
+                menu.RowStyles[names.Length]=new RowStyle(SizeType.Percent,4);
                 main.Controls.Add(menu,0,0);
                 var content=new Panel {Dock=DockStyle.Fill,Margin=new Padding(18,0,0,0)};
                 main.Controls.Add(content,1,0);
                 for(int i=0;i<names.Length;i++)
                 {
                     int n=i;
+                    menu.RowStyles[i]=new RowStyle(SizeType.Percent,1);
                     var b=new Button { Name="Topic"+i,Text="  "+names[i],TextAlign=ContentAlignment.MiddleLeft,
                         ImageAlign=ContentAlignment.MiddleLeft,TextImageRelation=TextImageRelation.ImageBeforeText,
-                        Padding=new Padding(9,4,3,4),Dock=DockStyle.Top,Height=38,Margin=new Padding(0,1,0,2),
+                        Padding=new Padding(9,0,3,0),Dock=DockStyle.Fill,Margin=new Padding(0,1,0,1),
                         FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,UseVisualStyleBackColor=false };
                     b.FlatAppearance.BorderSize=0;
                     b.Click+=delegate { SelectTopic(n); };
@@ -155,12 +159,21 @@ namespace FixtureChecker
                     "assembly","Show the plumbing in Solid Edge",
                     "Select the drilled parts and clamps. Show both ends of each tube and its fittings. A matching side line on the same clamp can explain an unused mounting inlet.",
                     "external","Select Include external lines",
-                    "Click Run checks to trace visible tubes. Select Include seals and plugs to check the unused inlet for an O-ring and backing or a matching plug.",
+                    "Click Run checks to trace visible tubes. Select Include seals and plugs to compare fitting threads and check unused inlets for an O-ring and backing or a matching plug.",
                     "trace","Check both ends of each line",
                     "Expand a connection issue and inspect each tube end and fitting. Tube and passage styles must match, including the finish. A connection between Red and Red (dull) flags a possible cross-feed.",
                     "review","Check the installation separately",
                     "The clearance limits apply to drilled passages. Check hose routing clearances, seals at tube joints and pressure ratings separately.");
-                sections[8]=Topic("Recognize open air sensing holes",
+                sections[8]=Topic("Compare fitting and port threads",
+                    "external","Select both assembly checks",
+                    "Show the tubes and fittings. Select Include external lines and Include seals and plugs. Run checks and open Sealing & Plugging.",
+                    "threads","Use Solid Edge thread features",
+                    "Apply a Thread feature to the fitting end that enters the port. Use a tapped Hole or internal Thread feature on the port. The Thread face style alone gives no pitch.",
+                    "error","Fix a thread mismatch",
+                    "Click the row to locate the joint. Compare both callouts with the design. Check the thread size, pitch, series and hand before changing either part.",
+                    "review","Review the remaining checks",
+                    "If a thread is unverified, check both specifications and add any missing features. When threads match, confirm the fitting seats correctly and has the required seal.");
+                sections[9]=Topic("Recognize open air sensing holes",
                     "inlet","Check the tip and the fixture side",
                     "An air sensing hole opens at the part stop and has a face seal at the fixture. The passage can step down to a smaller tip or run straight through a short stop.",
                     "slider","Set the maximum outlet diameter",
@@ -311,6 +324,14 @@ namespace FixtureChecker
                     else if(diagrams[page]=="path") DrawPath(g,bold,ink);
                     else if(diagrams[page]=="joint") DrawJoint(g,bold,ink);
                     else if(diagrams[page]=="external") DrawExternal(g,bold,ink);
+                    else if(diagrams[page]=="threads")
+                    {
+                        g.DrawString("Fitting and port",bold,ink,64,2);
+                        IssueArt.Draw(g,new Rectangle(0,26,112,74),"threadMismatch");
+                        IssueArt.Draw(g,new Rectangle(114,26,112,74),"fittingSeal");
+                        g.DrawString("Wrong pitch",bold,ink,18,104);
+                        g.DrawString("Check seal",bold,ink,136,104);
+                    }
                     else if(diagrams[page]=="sensing") DrawSensing(g,bold,ink);
                     else if(diagrams[page]=="piston")
                     {

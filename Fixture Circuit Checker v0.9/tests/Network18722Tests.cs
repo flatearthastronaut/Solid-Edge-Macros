@@ -191,6 +191,41 @@ namespace FixtureChecker
             Press(form,"RestoreView");
         }
 
+        // Verify native evidence at each actual joint. Counting the same
+        // repeated fitting 22 times would miss the split elbow and the
+        // angled ports on both handed clamp models.
+        static void CheckFittingThreads18722(CheckerWindow form,CombinedScan scan,
+            F.HighlightSets sets,int before,F.View view,Camera start)
+        {
+            var rows=scan.Integrity.Where(r=>r.External &&
+                (r.Check=="Fitting seal" || r.Check=="Thread mismatch" || r.Check=="Fitting")).ToArray();
+            foreach(var r in rows)
+                Console.WriteLine("{0} {1} [{2}] / {3} [{4}] {5}",r.Check,r.First.Selection,
+                    r.First.Id,r.Against.Selection,r.Against.Id,r.Detail);
+            Require(rows.Length==22 && rows.Select(r=>r.Against.Selection).Distinct().Count()==22 &&
+                rows.All(r=>r.Check=="Fitting seal" && r.Status=="Review" && r.First.Inside && !r.Against.Inside &&
+                    r.First.Thread=="7/16-20 UNF" && r.Against.Thread==r.First.Thread &&
+                    r.First.ThreadLeft==false && r.Against.ThreadLeft==false && r.Against.Diameter(.4375) &&
+                    Advice.TabFor(r)==1 && r.Detail.StartsWith("Threads match") && r.Detail.Contains("seal")),
+                "All 22 threads should match while seating and sealing remain under review.");
+            var clamp=rows.Where(r=>r.First.Selection.Contains("14-6209-01")).ToArray();
+            Require(clamp.Length==10 && clamp.All(r=>r.First.Diameter(.392) &&
+                    (r.First.Color=="Green" || r.First.Color=="Red")) &&
+                rows.Count(r=>r.First.Selection.StartsWith("MTG PLATE") && r.First.Diameter(.3906))==12,
+                "The twelve tapped plate walls and ten colored clamp walls must keep their original roles.");
+            foreach(var row in new[]{clamp.First(),rows.First(r=>r.First.Selection.StartsWith("MTG PLATE"))})
+            {
+                form.PreviewForTest(row);
+                Require(sets.Count==before+2 && !Find<Control>(form,"MessageBar").Visible,
+                    "Preview must highlight both threads without a duplicate footer.");
+                CheckSet(sets,before+1,1,Color.Cyan);
+                CheckSet(sets,before+2,1,Color.Magenta);
+                Press(form,"RestoreView");
+                Require(sets.Count==before && start.Matches(new Camera(view)),"Thread preview cleanup failed.");
+            }
+            Console.WriteLine("PASS 18722 matching threads on 12 plate and 10 clamp ports, separate seal reviews and paired previews.");
+        }
+
         // Run only against the open example, never as part of offline tests.
         public static void Network18722()
         {
@@ -235,6 +270,7 @@ namespace FixtureChecker
                     Require(Findings<IntegrityFinding>(second).Length==39 && !Findings<Finding>(second).Any(),
                         "Expected 39 sealing and plugging findings on their own tab.");
                     Capture(form,"18722-hardware");
+                    CheckFittingThreads18722((CheckerWindow)form,scan,sets,before,view,start);
                     Press(form,"CircuitTab");
                     CheckSensing18722(form,scan,sets,before);
                     var end=sockets.First(r=>r.Circuit=="Blue");

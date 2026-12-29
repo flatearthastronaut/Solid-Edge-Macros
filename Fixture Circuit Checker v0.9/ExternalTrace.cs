@@ -242,11 +242,14 @@ namespace FixtureChecker
                 var body=other.Path.Body;
                 bool conflict=body.assembly!=null && body.assembly.Parts.Any(h=>h.Pose!=null && Hardware.IsPlug(h.Family) &&
                     (PlugShoulder(h)-other.Point).Radial(other.Inward)<=Position && (PlugShoulder(h)-other.Point).Length<=other.Face.Radius);
-                var seat=body.Add(conflict?"Error":"Review","Fitting",other.Face,
-                    (conflict ? "Plug and fitting occupy the same port. " : "Aligned fitting. Verify thread, seating and seal. ")+socket.Face.Selection);
-                seat.Focus=other.Local;
-                seat.External=true;
-                seat.Against=socket.Face;
+                if (conflict)
+                {
+                    var seat=body.Add("Error","Fitting",other.Face,"Plug and fitting occupy the same port. "+socket.Face.Selection);
+                    seat.Focus=other.Local;
+                    seat.External=true;
+                    seat.Against=socket.Face;
+                }
+                else CheckFittingThreads(socket,other);
             }
         }
     }

@@ -65,6 +65,7 @@ namespace FixtureChecker
             data.Tubes.Add(line);
             data.Candidates.Add("adapter");
             data.Extra["adapter"]=Adapter("adapter");
+            FittingThreadTests.Run(parts,locations,data);
             Func<ExternalInventory,List<IntegrityFinding>> scan=external=>TraceEngine.CheckAssembly(
                 parts,locations,null,null,null,requireColors:true,includeHardware:false,external:external);
             var off=scan(null).Single(r=>r.Check=="Trace");

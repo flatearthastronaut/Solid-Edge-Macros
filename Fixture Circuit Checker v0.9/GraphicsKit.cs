@@ -185,6 +185,11 @@ namespace FixtureChecker
                             g.DrawLine(p,12,2,12,15);
                             g.DrawLines(p,Points(7,7, 12,2, 17,7));
                             break;
+                        case "threads":
+                            g.DrawRectangle(p,4,2,16,5);
+                            g.DrawLines(p,Points(7,7, 7,19, 10,22, 14,22, 17,19, 17,7));
+                            for (int y=12;y<=20;y+=4) g.DrawLine(p,6,y,18,y-3);
+                            break;
                         case "inlet":
                             g.DrawLines(p,Points(3,14, 3,20, 21,20, 21,14));
                             g.DrawLine(p,12,2,12,15);

@@ -150,10 +150,126 @@ namespace FixtureChecker
             }
         }
 
-        sealed class Owner
+        // One feature can own several faces, and one of those faces can
+        // also belong to a native Thread. Merge values per ID so the thread
+        // never propagates to another cylinder in the same imported solid.
+        internal struct Owner
         {
-            public string Name, Color, Thread;
+            public string Name, Color, Thread, Standard;
+            public bool? Left;
+            public bool ThreadConflict;
             public bool Counterdrill, NativeHole;
+
+            // A pattern with different inputs cannot identify which tap
+            // belongs to a particular copy. An overlapping cut, in contrast,
+            // often carries no thread data and leaves a prior tap intact.
+            public void MergeThread(Owner other,bool pattern)
+            {
+                bool missing=String.IsNullOrWhiteSpace(Thread);
+                bool absent=String.IsNullOrWhiteSpace(other.Thread);
+                ThreadConflict=ThreadConflict || other.ThreadConflict || (pattern && missing!=absent) ||
+                    (!missing && !absent && !String.Equals(Thread,other.Thread,StringComparison.OrdinalIgnoreCase)) ||
+                    (Left.HasValue && other.Left.HasValue && Left!=other.Left) ||
+                    (!String.IsNullOrEmpty(Standard) && !String.IsNullOrEmpty(other.Standard) &&
+                        !String.Equals(Standard,other.Standard,StringComparison.OrdinalIgnoreCase));
+                if (ThreadConflict)
+                {
+                    Thread=Standard=null;
+                    Left=null;
+                    return;
+                }
+                if (missing) Thread=other.Thread;
+                if (String.IsNullOrEmpty(Standard)) Standard=other.Standard;
+                if (!Left.HasValue) Left=other.Left;
+            }
+
+            public void Apply(Surface surface)
+            {
+                if (!String.IsNullOrEmpty(Name)) surface.Feature=Name;
+                if (surface.Color.Length==0) surface.Color=Color;
+                surface.Thread=Thread;
+                surface.ThreadStandard=Standard;
+                surface.ThreadLeft=Left;
+                surface.ThreadConflict=ThreadConflict;
+                surface.Counterdrill=Counterdrill;
+                surface.NativeHole=NativeHole;
+            }
+        }
+
+        static Owner ThreadData(P.HoleData data)
+        {
+            var info=new Owner();
+            if (data==null) return info;
+            try { info.Thread=(data.ThreadDescription ?? "").Trim(); }
+            catch (COMException) { return info; }
+            if (String.IsNullOrEmpty(info.Thread)) return info;
+            try { info.Standard=(data.Standard ?? "").Trim(); }
+            catch (COMException) { } // Legacy tables can omit the standard.
+            try
+            {
+                // Solid Edge 2026 exposes a long, not a VARIANT_BOOL.
+                int hand=data.IsThreadLeftHanded;
+                if (hand==0 || hand==1 || hand==-1) info.Left=hand!=0;
+            }
+            catch (COMException) { } // Keep unknown hand distinct from RH.
+            return info;
+        }
+
+        static Owner HoleOwner(P.Hole hole,ComScope item)
+        {
+            var data=(P.HoleData)Keep(item,(object)hole.HoleData);
+            var info=ThreadData(data);
+            info.NativeHole=true;
+            info.Counterdrill=data.HoleType==P.FeaturePropertyConstants.igCounterdrillHole;
+            return info;
+        }
+
+        static Owner HoleGroup(object feature,ComScope item)
+        {
+            var hole=feature as P.Hole;
+            if (hole!=null) return HoleOwner(hole,item);
+            var user=feature as P.UserDefinedPattern;
+            var pattern=feature as P.Pattern;
+            var owner=new Owner();
+            if (user==null && pattern==null) return owner;
+            Array seeds=new object[0];
+            if (user!=null) user.GetInputFeatures(ref seeds);
+            else pattern.GetInputFeatures(ref seeds);
+            if (seeds==null) return owner;
+            foreach (object seed in seeds) item.Own(seed);
+            // A mixed pattern containing taps and unrelated geometry cannot
+            // safely donate one tap to every wall. Keep its direct owners.
+            foreach (object seed in seeds) if (!(seed is P.Hole)) return owner;
+            foreach (object seed in seeds)
+            {
+                var next=HoleOwner((P.Hole)seed,item);
+                if (!owner.NativeHole) owner=next;
+                else
+                {
+                    owner.MergeThread(next,true);
+                    owner.Counterdrill &= next.Counterdrill;
+                }
+            }
+            return owner;
+        }
+
+        internal static void RecordOwner(Dictionary<int,Owner> owners,int id,Owner owner,bool threadOverlay)
+        {
+            Owner prior;
+            if (owners.TryGetValue(id,out prior))
+            {
+                // Preserve the geometry feature and its original paint when
+                // a cosmetic thread also claims the same cylinder. Explicit
+                // face paint still takes precedence in Owner.Apply.
+                if (threadOverlay || String.IsNullOrEmpty(owner.Color))
+                {
+                    if (String.IsNullOrEmpty(prior.Color)) prior.Color=owner.Color;
+                    prior.MergeThread(owner,false);
+                    owner=prior;
+                }
+                else owner.MergeThread(prior,false);
+            }
+            owners[id]=owner;
         }
 
         // Features.Item returns different IDispatch interfaces (holes, patterns,
@@ -242,55 +358,57 @@ namespace FixtureChecker
                 {
                     Report(cancelled, progress, ScanStage.Features, i - 1, count);
                     object feature = Keep(item, features.Item(i));
+                    // Read native threads through the dedicated collection
+                    // after all physical feature owners have been recorded.
+                    if (feature is P.Thread) continue;
                     var owned = Keep(item, Member(feature, "Faces", BindingFlags.GetProperty, (int)G.FeatureTopologyQueryTypeConstants.igQueryAll)) as G.Faces;
                     if (owned == null) continue;
-                    var owner = new Owner {
-                        Name = Convert.ToString(Member(feature, "Name", BindingFlags.GetProperty)),
-                        Color = styles.Read(item, Member(feature, "GetStyle", BindingFlags.InvokeMethod))
-                    };
-                    // The port spotface and tap can belong to separate features.
-                    // Keep native evidence for each face, even for unpainted taps.
-                    var inputs = new List<P.Hole>();
-                    if (feature is P.Hole) inputs.Add((P.Hole)feature);
-                    var pattern = feature as P.UserDefinedPattern;
-                    if (pattern != null)
-                    {
-                        // A user-defined pattern can own several original taps.
-                        // A mixed group must never donate a thread to a neighbor.
-                        Array seeds = new object[0];
-                        pattern.GetInputFeatures(ref seeds);
-                        foreach (object seed in seeds)
-                        {
-                            item.Own(seed);
-                            if (seed is P.Hole) inputs.Add((P.Hole)seed);
-                        }
-                        if (inputs.Count != seeds.Length) inputs.Clear();
-                    }
-                    for (int index = 0; index < inputs.Count; ++index)
-                    {
-                        var data = (P.HoleData)Keep(item, (object)inputs[index].HoleData);
-                        bool counterdrill = data.HoleType == P.FeaturePropertyConstants.igCounterdrillHole;
-                        string thread;
-                        try { thread = data.ThreadDescription; }
-                        catch (COMException) { thread = null; }
-                        owner.NativeHole = true;
-                        owner.Counterdrill = counterdrill && (index == 0 || owner.Counterdrill);
-                        owner.Thread = index == 0 || owner.Thread == thread ? thread : null;
-                    }
-                    int size = owned.Count;
-                    for (int j = 1; j <= size; ++j)
-                    using (var faceScope = new ComScope())
-                    {
-                        if (cancelled != null && cancelled()) throw new OperationCanceledException();
-                        int id = ((G.Face)Keep(faceScope, owned.Item(j))).ID;
-                        // A later unpainted cut can also report a face of a
-                        // previously painted drill. Keep the drill's evidence.
-                        if (owner.Color.Length != 0 || !owners.ContainsKey(id)) owners[id] = owner;
-                    }
+                    var owner=HoleGroup(feature,item);
+                    owner.Name=Convert.ToString(Member(feature,"Name",BindingFlags.GetProperty));
+                    owner.Color=styles.Read(item,Member(feature,"GetStyle",BindingFlags.InvokeMethod));
+                    RecordFaces(owners,owned,owner,false,cancelled);
+                }
+                // A Thread placed on an imported BodyFeature is independent
+                // of the original solid. Its own faces, rather than its name,
+                // identify the tagged end of an elbow, tee or adapter.
+                var threads=Keep(scope,model.Threads);
+                int threadCount=threads==null ? 0 : threads.Count;
+                for (int i=1; i<=threadCount; ++i)
+                using (var item=new ComScope())
+                {
+                    if (cancelled!=null && cancelled()) throw new OperationCanceledException();
+                    var thread=Keep(item,threads.Item(i));
+                    if (thread==null || thread.Suppress) continue;
+                    // Solid Edge can retain a failed Thread with plausible
+                    // HoleData. Never use its old designation as evidence of
+                    // a match, even if the original cylinder still exists.
+                    object description;
+                    if (thread.GetStatusEx(out description)!=P.FeatureStatusConstants.igFeatureOK) continue;
+                    var owned=Keep(item,(object)thread.Faces[G.FeatureTopologyQueryTypeConstants.igQueryAll]) as G.Faces;
+                    if (owned==null || owned.Count==0) continue;
+                    P.HoleData data;
+                    try { data=Keep(item,(object)thread.HoleData) as P.HoleData; }
+                    catch (COMException) { data=null; }
+                    var owner=ThreadData(data);
+                    owner.Name=thread.Name;
+                    owner.Color=styles.Read(item,Member(thread,"GetStyle",BindingFlags.InvokeMethod));
+                    RecordFaces(owners,owned,owner,true,cancelled);
                 }
                 Report(cancelled, progress, ScanStage.Features, count, count);
             }
             return owners;
+        }
+
+        static void RecordFaces(Dictionary<int,Owner> owners,G.Faces owned,Owner owner,bool overlay,Func<bool> cancelled)
+        {
+            int size = owned.Count;
+            for (int j = 1; j <= size; ++j)
+            using (var faceScope = new ComScope())
+            {
+                if (cancelled != null && cancelled()) throw new OperationCanceledException();
+                int id = ((G.Face)Keep(faceScope, owned.Item(j))).ID;
+                RecordOwner(owners,id,owner,overlay);
+            }
         }
 
         static double[] Vector(Array coordinates, double divisor)
@@ -325,16 +443,9 @@ namespace FixtureChecker
                 int id = face.ID;
                 faces.Add(id, face);
                 Owner owner;
-                owners.TryGetValue(id, out owner);
                 var surface = new Surface { Id = id, Color = styles.Read(item, face.Style),
-                    Feature = owner == null || String.IsNullOrEmpty(owner.Name) ? "Face " + id : owner.Name };
-                if (owner != null)
-                {
-                    surface.Thread = owner.Thread;
-                    surface.Counterdrill = owner.Counterdrill;
-                    surface.NativeHole = owner.NativeHole;
-                }
-                if (surface.Color.Length == 0 && owner != null) surface.Color = owner.Color;
+                    Feature = "Face " + id };
+                if (owners.TryGetValue(id, out owner)) owner.Apply(surface);
                 ReadShape(face,surface,item,false);
                 result.Add(surface);
             }
