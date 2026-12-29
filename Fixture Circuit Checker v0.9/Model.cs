@@ -241,6 +241,9 @@ namespace FixtureChecker
         public string InvalidSolidName;
         public string SensingFeedColor;
         public bool DeadEnd, MissingMate, ClampSealReview, AlignedPort, PlugDepthReview;
+        // A branch may stop at a joint even when other branches still flow.
+        // DeadEnd is reserved for the entire traced path.
+        public bool BlockedJoint;
         public bool External;
         public Surface First, Against;
         public Surface[] Members;

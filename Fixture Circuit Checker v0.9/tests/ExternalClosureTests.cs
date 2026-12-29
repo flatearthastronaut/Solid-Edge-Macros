@@ -87,10 +87,10 @@ namespace FixtureChecker
             Func<List<IntegrityFinding>,IntegrityFinding> seal=rows=>rows.Single(r=>r.Check=="O-ring" && r.First==seat);
             Require(branch(scan(null,false)).DeadEnd,"An unchecked side port cannot justify the blocked branch.");
             var rowsEarly=scan(data,false);
-            Require(!branch(rowsEarly).DeadEnd && !rowsEarly.Any(r=>r.Check=="O-ring"),
+            Require(!branch(rowsEarly).DeadEnd && !rowsEarly.Any(r=>r.Check=="O-ring" || r.BlockedJoint),
                 "Circuits only should recognize the side line without checking rings.");
             var rowsFull=scan(data,true);
-            Require(!branch(rowsFull).DeadEnd && seal(rowsFull).Status=="Error",
+            Require(!branch(rowsFull).DeadEnd && !rowsFull.Any(r=>r.BlockedJoint) && seal(rowsFull).Status=="Error",
                 "Externally supplied clamp still requires a seal on its blocked branch.");
             FittingThreadTests.Clamp(scan,data,parts["clamp"].Last());
             var ring=new Hardware {Name="seal",Family="P4300 500",Pose=new Pose {Offset=new V(0,0,.052)},
@@ -99,7 +99,7 @@ namespace FixtureChecker
             Require(seal(scan(data,true)).Status=="Error","A wrong ring cannot seal the unused port.");
             ring.Family="P4300 438";
             rowsFull=scan(data,true);
-            Require(seal(rowsFull).Status=="Matched" && !branch(rowsFull).DeadEnd &&
+            Require(seal(rowsFull).Status=="Matched" && !branch(rowsFull).DeadEnd && !rowsFull.Any(r=>r.BlockedJoint) &&
                 !branch(rowsFull).Detail.Contains("No confirmed supply"),"A sealed branch still requested a second flow opening.");
             backed=false;
             Require(scan(data,true).Any(r=>r.First==seat && r.MissingMate && r.Status=="Error"),

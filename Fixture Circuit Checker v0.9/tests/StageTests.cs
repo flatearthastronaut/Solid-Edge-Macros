@@ -107,8 +107,30 @@ namespace FixtureChecker
             backing.High=new[]{1.0,1.0,1.0};
             parts["plate"]=new List<Surface> {backing};
             rows=TraceEngine.CheckAssembly(parts,poses,null,null,null,(f,p,d)=>f==backing,includeHardware:false);
-            Require(rows.Any(r=>r.Check=="Connection" && r.Against==backing && r.Status=="Review") &&
+            Require(rows.Any(r=>r.Check=="Connection" && r.Against==backing && r.Status=="Review" &&
+                r.BlockedJoint && Advice.TabFor(r)==0 && r.Detail.Contains("dead end")) &&
                 rows.Single(r=>r.Check=="Trace").DeadEnd,"An actual blocked port must stay visible.");
+
+            // Add a side outlet so the main path can still flow. Only the
+            // branch facing the solid plate should need a dead-end review.
+            var tee=new List<Surface>(block);
+            tee[4]=Face("block",5,.25,.052,1,8,2,9);
+            var side=Face("block",6,.125,0,.5,9,10);
+            side.Axis=new[]{1.0,0,0};
+            side.Origin=new[]{0.0,0,.5};
+            side.Low=new[]{0.0,-.0625,.4375};
+            side.High=new[]{.5,.0625,.5625};
+            var deck=Face("block",7,0,0,0,10,12,13);
+            deck.Low=new[]{.5,-1.0,0};
+            deck.High=new[]{.5,1.0,1};
+            tee.Add(side);
+            tee.Add(deck);
+            parts["block"]=tee;
+            rows=TraceEngine.CheckAssembly(parts,poses,null,null,null,(f,p,d)=>f==backing,includeHardware:false);
+            Require(!rows.Single(r=>r.Check=="Trace").DeadEnd &&
+                rows.Single(CombinedScan.Issue).BlockedJoint && rows.Single(CombinedScan.Issue).Against==backing,
+                "An open route through a tee must not hide the local dead end or fail the whole path.");
+            parts["block"]=block;
             parts.Remove("plate");
             poses["block"].Placement=null;
             Require(early().Single().Status=="Traced","An isolated part cannot prove its mate is missing.");

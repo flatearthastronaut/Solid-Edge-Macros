@@ -292,14 +292,16 @@ namespace FixtureChecker
             bodies["manifold"]=new List<Surface> {flat};
             rows=TraceEngine.CheckAssembly(bodies,locations,hw,null,null,(f,p,d)=>f==flat);
             Require(!rows.Any(x=>x.MissingMate) && rows.Any(x=>x.Check=="Block-off" &&
-                x.Status=="Review" && x.Against==flat),"Physical backing must remain a possible block-off.");
+                x.Status=="Review" && x.Against==flat && x.BlockedJoint && Advice.TabFor(x)==0),
+                "A flat backing must stay visible on the circuit tab during a full scan.");
             rows=TraceEngine.CheckAssembly(bodies,locations,hw,null,null,(f,p,d)=>false);
             Require(rows.Single(x=>x.MissingMate).First==gland,"Trimmed-away stock cannot back a seal.");
             bodies["manifold"]=original;
             bodies["plate"].RemoveAt(3);
             bodies["plate"][2].Edges=new[]{11};
             rows=check();
-            Require(rows.Single(x=>x.Check=="Block-off").Status=="Review" &&
+            var stop=rows.Single(x=>x.Check=="Block-off");
+            Require(stop.Status=="Review" && stop.BlockedJoint && Advice.TabFor(stop)==0 &&
                 !rows.Single(x=>x.Check=="Trace").Members.Contains(gland) &&
                 rows.Single(x=>x.Check=="O-ring").Status=="Matched","Blind gland merged into a fluid path.");
             Require(ClearanceResults.Members(new[]{new Finding {Gap=0, FirstFaces=new[]{gland,gland},

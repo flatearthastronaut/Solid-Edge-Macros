@@ -16,10 +16,11 @@ namespace FixtureChecker
         public bool Error;
         public object[] Items;
 
-        // Keep general joint alignment on the circuit tab even for the early
-        // design check, which can report a geometric stop as a Connection.
+        // A stop between selected parts belongs on the circuit tab at both
+        // stages. Missing mates and seal failures have separate hardware rows.
         public static int TabFor(IntegrityFinding row)
         {
+            if (row.BlockedJoint) return 0;
             if (row.MissingMate || row.ClampSealReview || IsPlug(row) || InvalidPlug(row)) return 1;
             if (row.Check=="Fitting" && row.External) return 1;
             switch (row.Check)
@@ -53,6 +54,7 @@ namespace FixtureChecker
 
         static string Kind(IntegrityFinding row)
         {
+            if (row.BlockedJoint) return "blockedJoint";
             if (row.MissingMate) return "mate";
             if (row.ClampSealReview) return "clampSeal";
             if (InvalidPlug(row)) return "invalidPlug";
@@ -179,6 +181,11 @@ namespace FixtureChecker
                     Set("gap",Count(n,"gap could","gaps could")+" not be measured",
                         "Verify these distances in Solid Edge.",
                         "Measure the closest walls manually and compare the distance with the selected minimum.");
+                    break;
+                case "blockedJoint":
+                    Set("stop",Count(n,"possible dead end at a joint","possible dead ends at joints"),
+                        "Confirm each blocked port is intentional, even if it has a seal.",
+                        "Click the joint to inspect both faces. Trace the circuit and confirm whether flow should stop here.");
                     break;
                 case "dead": case "deadCross":
                     Set("dead",Count(n,"circuit dead end","circuit dead ends")+

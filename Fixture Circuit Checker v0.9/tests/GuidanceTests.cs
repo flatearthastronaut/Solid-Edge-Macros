@@ -65,8 +65,10 @@ namespace FixtureChecker
             matched.First=port;
             var unknown=Check("New check","Unfamiliar geometry.");
             var uncolored=Check("Component","No recognized passage colors in this selection.");
-            var joint=Check("Connection","Blind seal pocket. Verify the intended stop. Geometry only.");
-            var circuits=new[] {dead,unknown,uncolored,joint,Check("Color"),Check("Port"),Check("Fitting"),
+            var joint=Check("Connection","Blind pocket.");
+            var backed=Check("Block-off","Flat face.");
+            joint.BlockedJoint=backed.BlockedJoint=true;
+            var circuits=new[] {dead,unknown,uncolored,joint,backed,Check("Connection"),Check("Color"),Check("Port"),Check("Fitting"),
                 Check("Open end"),Check("Hydraulic inlet"),Check("Air inlet"),Check("Breakout")};
             var hardware=new[] {mate,Check("O-ring"),Check("SAE #10 plug"),Check("Koenig 12 mm plug"),
                 Check("Block-off"),Check("Unfed recess"),Check("Air outlet"),Check("Banjo feed"),
@@ -77,6 +79,10 @@ namespace FixtureChecker
             var passed=new[]{matched,Check("Trace","","Traced"),Check("Connection","","Matched")};
             var groups=Advice.Groups(all.Concat(passed),new Finding[0]);
             var shown=groups.SelectMany(g=>g.Items).ToList();
+            var stops=groups.Single(g=>g.Items.Contains(joint));
+            Require(stops.Tab==0 && !stops.Error && stops.Icon=="stop" &&
+                stops.Title=="2 possible dead ends at joints" && stops.Items.SequenceEqual(new object[]{joint,backed}),
+                "Keep local stops together and distinct from whole-path errors and ordinary joint reviews.");
             Require(shown.Count==all.Length && all.All(r=>shown.Count(x=>x==r)==1),
                 "Each issue must survive exactly once. Passed rows must stay out of the findings.");
             Require(groups.All(g=>!String.IsNullOrEmpty(g.Title) && !String.IsNullOrEmpty(g.Icon) &&

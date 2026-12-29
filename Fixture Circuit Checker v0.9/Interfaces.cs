@@ -220,8 +220,8 @@ namespace FixtureChecker
             var face = other == null ? m.Backing : other.Face;
             string target = face.Selection + "  /  " + face.Caption;
             string status = cap ? "Review" : "Matched";
-            string reason = other == null ? "Possible flat backing. Verify a blocked end is intended." :
-                cap ? "Blind seal pocket. Verify the intended stop." : "Opposing openings aligned.";
+            string reason = other == null ? "Possible dead end at a flat face. Confirm the port should be blocked." :
+                cap ? "Dead end at a blind seal pocket. Confirm the port should be blocked." : "Opposing openings aligned.";
             if (m.SealMate!=null && !cap)
             {
                 if (m.UnverifiedFeed) status="Review";
@@ -230,6 +230,10 @@ namespace FixtureChecker
                     " Trace stops at the visible port of this BOM-excluded part." : " Trace stops at this unselected part.");
             }
             bool backedInlet=alternateInlet && other==null && m.Backing!=null && m.Ring!=null;
+            // A matching ring proves neither flow nor design intent. Carry
+            // the same local stop through both stages, except for the unused
+            // inlet of a component with a confirmed external feed.
+            bool blockedJoint=cap && !backedInlet;
             if (backedInlet)
             {
                 // The installed tube explains the stop. A geometric backing
@@ -252,6 +256,7 @@ namespace FixtureChecker
             if (!includeHardware)
             {
                 var joint = Add(status,"Connection",m.Face,reason+" Geometry only.  /  "+target);
+                joint.BlockedJoint = blockedJoint;
                 joint.Focus = m.Local;
                 joint.Against = face;
                 return;
@@ -271,6 +276,7 @@ namespace FixtureChecker
                 seat = null;
             }
             var row = Add(status,cap ? "Block-off" : "Connection",m.Face,reason + "  /  " + target);
+            row.BlockedJoint = blockedJoint;
             row.ClampSealReview = !cap && other.Path.ClampPort && other.Path.Feed!=null && seat==null;
             row.Focus = m.Local;
             row.Against = face;

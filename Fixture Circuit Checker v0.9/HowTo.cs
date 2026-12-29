@@ -132,8 +132,8 @@ namespace FixtureChecker
                     "Select both parts to trace through a joint. Centers must align within .002 in. At a face seal, the checker can match a visible port on a part excluded from the BOM. The trace stops at that port.",
                     "integrity","Check the mating faces",
                     "In All Visible Parts, a port can align even on an invalid solid. Expand the alignment warning and click the row to see the passage. Verify internal flow and sealing separately.",
-                    "review","Review a possible block-off",
-                    "A flat face covering a port or a blind pocket can indicate a deliberate closure. The trace stops there. Verify the intended block-off, the mating faces and the seal before accepting it.",
+                    "review","Review possible dead ends at joints",
+                    "A flat face or blind seal pocket can block a branch. On the circuit tab, click the joint to inspect both faces. Confirm the stop is intentional even when the O-ring matches.",
                     "seal","Find an exposed face seal",
                     "Show the mating parts. A full check can find a seat and feed on an unselected part. In Sealing & Plugging, review exposed ports even if a ring is present.");
 
