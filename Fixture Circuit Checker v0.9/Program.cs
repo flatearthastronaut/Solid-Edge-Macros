@@ -160,6 +160,7 @@ namespace FixtureChecker
         {
             ClearPreview(false);
             snapshot = null;
+            tips.SetToolTip(fileName,fileName.Text);
             cache = null;
             ResetSelection();
             updating = true;
@@ -299,11 +300,14 @@ namespace FixtureChecker
                 // the file associated with those faces for the finished run.
                 var location=data.Locations.Values.FirstOrDefault();
                 if(location!=null && !String.IsNullOrEmpty(location.Document))
-                {
                     fileName.Text=System.IO.Path.GetFileName(location.Document);
-                    tips.SetToolTip(fileName,location.Document);
-                }
+                // Attach the completed scope to the file. Pending Options edits
+                // must never change the scope or line count of this scan.
                 ++scanNumber;
+                string scope=data.ExternalChecked ? data.TubeCount+(data.TubeCount==1?" external line":" external lines")+
+                    (data.HardwareChecked?" + hardware":"") : ScanScope(false,data.HardwareChecked);
+                tips.SetToolTip(fileName,(location==null ? fileName.Text : location.Document)+Environment.NewLine+
+                    "Run "+scanNumber+"   /   "+scope+Environment.NewLine+"Run checks again after editing the model.");
                 if (data.AllowedUncoloredDrills.HasValue)
                     colorWarning.Text=data.Circuits.Count==0 ? "No colored passages" :
                         "Uncolored drills allowed   /   "+data.AllowedUncoloredDrills.Value;

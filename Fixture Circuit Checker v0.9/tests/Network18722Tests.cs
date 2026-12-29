@@ -151,11 +151,13 @@ namespace FixtureChecker
                 InspectGap(form,grid,grid.Rows.Cast<DataGridViewRow>().Single(r=>r.Tag==pair),sets,before,view);
                 var visible=grid.GetRowDisplayRectangle(grid.CurrentCell.RowIndex,false);
                 Require(visible.Top>=0 && visible.Height==grid.CurrentRow.Height && visible.Bottom<=grid.ClientSize.Height,
-                    "The measured row was clipped by the distance readout.");
+                    "The measured row was clipped during preview.");
                 if(exclude) Capture(form,"18722-gap");
-                Require(Status(form).Contains("Cyan "+CheckerWindow.GapSurface(pair.First)) &&
-                    Status(form).Contains("Magenta "+CheckerWindow.GapSurface(pair.Second)),
-                    "Preview should identify the two measured faces.");
+                string hint=form.TestToolTip(Find<Button>(form,"RestoreView"));
+                Require(!Find<Control>(form,"MessageBar").Visible &&
+                    hint.Contains("Cyan "+CheckerWindow.GapSurface(pair.First)) &&
+                    hint.Contains("Magenta "+CheckerWindow.GapSurface(pair.Second)),
+                    "Preview should identify the measured faces without a footer.");
                 Press(form,"RestoreView");
             }
             option.Checked=true;

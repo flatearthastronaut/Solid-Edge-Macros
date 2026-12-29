@@ -87,7 +87,7 @@ namespace FixtureChecker
             KeyDown+=delegate(object sender,KeyEventArgs e) {
                 if(e.KeyCode==Keys.F1) { e.Handled=true; e.SuppressKeyPress=true; OpenHelp(); }
             };
-            restore=ActionButton("RestoreView","Reset view","restore","Clear highlights and restore the camera and both clearance limits.");
+            restore=ActionButton("RestoreView","Reset view","restore",ResetHint);
             var title=Caption(Title,true,Ink,14);
             var version=Caption(" v0.9 ",true,Teal,9);
             version.BackColor=Pale;
@@ -164,12 +164,9 @@ namespace FixtureChecker
             bar.Padding=new Padding(6,3,4,3);
             bar.Margin=new Padding(0,7,0,2);
             layout.Controls.Add(bar,0,4);
-            var readOnly=Caption("No model saves   /   Rerun after edits",false,Muted,9);
-            readOnly.Anchor=AnchorStyles.Right;
-            tips.SetToolTip(readOnly,"The checker does not save or change model geometry. Run again after editing the model.");
-            tips.SetToolTip(scanLabel,"Scope and run number of the completed scan. Switches in Options apply to the next run.");
-            layout.Controls.Add(Strip(4,Legend("Passage",Color.FromArgb(0,202,218)),
-                Legend("Other feature",Color.FromArgb(210,37,185)),Legend("Circuit trace",Color.FromArgb(247,206,30)),colorWarning,scanLabel,readOnly),0,5);
+            // Both AutoSize rows collapse completely in normal results. Keep
+            // the override warning independent of temporary messages.
+            layout.Controls.Add(colorWarning,0,5);
 
             guidePage=BuildGuide();
             basicPage=BuildBasic();
@@ -180,7 +177,7 @@ namespace FixtureChecker
             // Keep the tabs and their shared page in one coordinate system.
             // The list can scroll or shrink for a message without moving the tabs.
             var frame=new TableLayoutPanel { Name="ResultsFrame",RowCount=2,ColumnCount=2,
-                Dock=DockStyle.Fill,Margin=new Padding(3,0,3,9) };
+                Dock=DockStyle.Fill,Margin=new Padding(3,0,3,1) };
             frame.RowStyles.Add(new RowStyle(SizeType.Absolute,Font.Height*3+9));
             frame.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             var tabFont=new Font("Segoe UI",12.5f,FontStyle.Bold);
@@ -221,19 +218,6 @@ namespace FixtureChecker
                 e.Graphics.DrawPolygon(edge,new[] {
                     new Point(left,topLeft),new Point(step,topLeft),new Point(step,topRight),
                     new Point(right,topRight),new Point(right,bottom),new Point(left,bottom) });
-        }
-
-        Control Legend(string text, Color color)
-        {
-            var label=Caption(text,false,Muted,9);
-            label.Padding=new Padding(19,0,8,0);
-            tips.SetToolTip(label,text=="Passage"?"Cyan marks the selected passage.":text=="Other feature"?
-                "Magenta marks the second feature or all holes highlighted by the slider.":"Yellow follows the connected route.");
-            label.Paint+=delegate(object sender,PaintEventArgs e) {
-                using(var brush=new SolidBrush(color)) e.Graphics.FillRectangle(brush,1,(label.Height-10)/2,12,10);
-                e.Graphics.DrawRectangle(Pens.DarkSlateGray,1,(label.Height-10)/2,12,10);
-            };
-            return label;
         }
 
         Control BuildGuide()

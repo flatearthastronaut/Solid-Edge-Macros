@@ -34,10 +34,9 @@ namespace FixtureChecker
             if (!offlineWindow) base.OnShown(e);
         }
 
-        internal void TestReadout(bool visible)
-        {
-            Notice("zoom",visible?"Gap   0.073 in":"",visible?"Minimum distance between the selected faces.":"");
-        }
+        internal void TestPreviewHint(string text) { PreviewHint(text); }
+        internal void TestWarning() { Notice("review","Clearance check incomplete","Check the limits in Options."); }
+        internal string TestScope { get { return tips.GetToolTip(fileName); } }
 
         internal string TestToolTip(Control field) { return tips.GetToolTip(field); }
 
@@ -474,13 +473,12 @@ namespace FixtureChecker
 
         // The assembly options choose work for a future scan. Use the real
         // accessible controls with an offline picker and again after a live
-        // circuits-only scan to catch changes to the completed run's label.
+        // circuits-only scan to catch changes to the completed run's tooltip.
         static void CheckExternalOption(CheckerWindow form)
         {
             var lines=Find<CheckBox>(form,"IncludeExternal");
             var hardware=Find<CheckBox>(form,"IncludeHardware");
-            var label=Find<Label>(form,"ScanLabel");
-            string scope=label.Text;
+            string scope=form.TestScope;
             var last=form.TestSnapshot;
             Require(lines.Text=="Include external lines" && lines.AccessibleName==lines.Text &&
                 lines.Enabled && lines.TabStop && !lines.Checked && !hardware.Checked &&
@@ -488,14 +486,14 @@ namespace FixtureChecker
             lines.AccessibilityObject.DoDefaultAction();
             Require(lines.Checked && !hardware.Checked && Status(form).Contains("external lines"),
                 "External lines must be selectable without checking seals and plugs.");
-            Require(lines.Checked && (!form.Visible || lines.Visible) && label.Text==scope && Object.ReferenceEquals(last,form.TestSnapshot),
+            Require(lines.Checked && (!form.Visible || lines.Visible) && form.TestScope==scope && Object.ReferenceEquals(last,form.TestSnapshot),
                 "The external option was applied to an earlier run.");
             hardware.AccessibilityObject.DoDefaultAction();
             Require(lines.Checked && hardware.Checked,"Both assembly checks must be selectable together.");
             lines.AccessibilityObject.DoDefaultAction();
             Require(!lines.Checked && hardware.Checked,"Turning off external lines changed the hardware option.");
             hardware.AccessibilityObject.DoDefaultAction();
-            Require(!lines.Checked && !hardware.Checked && label.Text==scope && Object.ReferenceEquals(last,form.TestSnapshot),
+            Require(!lines.Checked && !hardware.Checked && form.TestScope==scope && Object.ReferenceEquals(last,form.TestSnapshot),
                 "A pending checkbox change replaced or relabeled an existing scan.");
         }
 
@@ -572,6 +570,9 @@ namespace FixtureChecker
             var file=Find<Control>(form,"FileBar");
             var options=Find<Control>(form,"Options");
             var frame=Find<Control>(form,"ResultsFrame");
+            Require(form.Controls.Find("ScanLabel",true).Length==0 &&
+                !Find<Control>(form,"MessageBar").Visible && frame.Parent.ClientSize.Height-frame.Bottom<=12,
+                "Normal results must fill the space formerly used by the footer on both tabs.");
             foreach(string name in new[]{"LoadParts","ActiveFile","Part","Check"})
                 Require(file.Contains(Find<Control>(form,name)),name+" must be in the file bar.");
             foreach(string name in new[]{"CircuitTab","HardwareTab","IssueList"})
@@ -684,12 +685,21 @@ namespace FixtureChecker
                 list.CurrentCell=bottom.Cells[0];
                 bottom.Selected=true;
                 list.FirstDisplayedScrollingRowIndex=0;
-                form.TestReadout(true);
+                int fullHeight=list.Height;
+                form.TestPreviewHint("Gap   0.073 in");
                 Application.DoEvents();
+                var reset=Find<Button>(form,"RestoreView");
+                var bar=Find<Control>(form,"MessageBar");
+                Require(!bar.Visible && list.Height==fullHeight && form.TestToolTip(reset).Contains("0.073 in"),
+                    "A gap selection must provide details without shrinking the results.");
                 var shown=list.GetRowDisplayRectangle(bottom.Index,false);
                 Require(shown.Height==bottom.Height && shown.Top>=0 && shown.Bottom<=list.ClientSize.Height,
-                    "Distance message covered the selected row.");
-                form.TestReadout(false);
+                    "Selected gap was clipped.");
+                form.TestWarning();
+                Require(bar.Visible && list.Height<fullHeight,"An actionable warning must still appear.");
+                form.TestPreviewHint(null);
+                Require(!bar.Visible && list.Height==fullHeight && !form.TestToolTip(reset).Contains("0.073 in"),
+                    "A fitting preview must clear the previous hint without adding a selection banner.");
                 Press(form,"CollapseAll");
                 Require(list.RowCount==2 && Find<Button>(form,"CollapseAll").Text.Trim()=="Expand all",
                     "Collapse all left rows or the wrong action.");
@@ -1057,7 +1067,6 @@ namespace FixtureChecker
                     {
                         WaitForWork(form);
                         var hardware=Find<CheckBox>(form,"IncludeHardware");
-                        var label=Find<Label>(form,"ScanLabel");
                         var hardwareTab=Find<Button>(form,"HardwareTab");
                         Require(Find<PartPicker>(form,"Part").AllVisibleSelected &&
                             !hardware.Checked && Find<Control>(form,"Options").Visible,
@@ -1066,7 +1075,7 @@ namespace FixtureChecker
                         CheckHelp(form);
                         Require(RunChecks(form,"plug-colors")==null,"Unexpected color warning.");
                         Capture(form,"circuits-only");
-                        Require(hardwareTab.Text.Contains("Not checked") && label.Text.Contains("Run 1"),"Incorrect scan scope.");
+                        Require(hardwareTab.Text.Contains("Not checked") && form.TestScope.Contains("Run 1"),"Incorrect scan scope.");
                         CheckExternalOption(form);
                         var list=Find<DataGridView>(form,"IssueList");
                         Require(list.Visible && Find<CheckBox>(form,"ExcludeCounterbores").Checked,"Default exclusion not available.");
@@ -1087,7 +1096,7 @@ namespace FixtureChecker
                         Press(form,"QuickGuide");
                         Press(form,"QuickGuide");
                         Require(list.SelectedRows.Count==1 && list.SelectedRows[0].Tag==dead.Items[1] &&
-                            Findings<IntegrityFinding>(list).All(x=>Advice.TabFor(x)==0) && label.Text.Contains("Run 1") &&
+                            Findings<IntegrityFinding>(list).All(x=>Advice.TabFor(x)==0) && form.TestScope.Contains("Run 1") &&
                             sets.Count==before+1 && inspected.Matches(new Camera(view)),"Quick guide changed the selection, camera or scan.");
                         Click(list,list.Rows[1]);
                         Press(form,"RestoreView");
@@ -1096,12 +1105,12 @@ namespace FixtureChecker
                         Require(list.RowCount==collapsed && list.Rows[0].Tag is Advice,"A second click should collapse the issue.");
                         Press(form,"HardwareTab");
                         hardware.Checked=true;
-                        Require(hardwareTab.Text.Contains("Not checked") && label.Text.Contains("Run 1"),"Checkbox rewrote earlier results.");
+                        Require(hardwareTab.Text.Contains("Not checked") && form.TestScope.Contains("Run 1"),"Checkbox rewrote earlier results.");
                         hardware.Checked=false;
                         Capture(form,"hardware-deferred");
                         Press(form,"RunFull");
                         WaitForWork(form,true);
-                        Require(hardware.Checked && !hardwareTab.Text.Contains("Not checked") && label.Text.Contains("Run 2"),"Missing full scan.");
+                        Require(hardware.Checked && !hardwareTab.Text.Contains("Not checked") && form.TestScope.Contains("Run 2"),"Missing full scan.");
                         Capture(form,"hardware-full");
                         var mates=(Advice)list.Rows[0].Tag;
                         Require(mates.Items.Length==3 && mates.Items.Cast<IntegrityFinding>().All(x=>x.MissingMate),
@@ -1370,8 +1379,7 @@ namespace FixtureChecker
                                 "A spotface or entrance land still participates in the 21922 clearance scan.");
                             Require(defaultRows.Count(x=>x.Status=="Contact")==5,
                                 "Preserve all five pre-existing contacts on the actual drilled faces.");
-                            var label=Find<Label>(form,"ScanLabel");
-                            var run=label.Text;
+                            var run=form.TestScope;
                             var drill=defaultRows.FirstOrDefault(r=>r.First.Id==24797 && r.Second.Id==3882);
                             Console.WriteLine("21922 nearest after exclusion: "+String.Join(", ",defaultRows
                                 .Where(r=>r.Second.Id==3882).Select(r=>r.First.Caption+" = "+r.Gap)));
@@ -1389,7 +1397,7 @@ namespace FixtureChecker
                                 included.Length,defaultRows.Length,drill.Gap);
                             exclusion.Checked=true;
                             Require(exclusion.Checked && Findings<Finding>(ExpandedList(form)).Length==defaultRows.Length &&
-                                run==label.Text && form.TestSnapshot==scan,
+                                run==form.TestScope && form.TestSnapshot==scan,
                                 "Restoring exclusion lost the clearance set or ran another scan.");
                         }
                         foreach (var gap in defaultRows.Take(12))

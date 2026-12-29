@@ -15,7 +15,6 @@ namespace FixtureChecker
             AccessibleName="Include external lines", AutoSize=true,Anchor=AnchorStyles.Left,Margin=new Padding(0,3,12,3)};
         readonly CheckBox includeHardware=new CheckBox {Name="IncludeHardware",Text="Include seals and plugs",
             AutoSize=true,Anchor=AnchorStyles.Left,Margin=new Padding(0,3,12,3)};
-        readonly Label scanLabel=new Label {Name="ScanLabel",AutoSize=true,Anchor=AnchorStyles.Right,ForeColor=Teal};
         Control basicPage;
         bool PendingHardware { get { return section==1 && (snapshot==null || !snapshot.HardwareChecked); } }
 
@@ -156,9 +155,6 @@ namespace FixtureChecker
                 button.Invalidate();
             }
             if(moved) sectionButtons[section].Parent.Invalidate();
-            scanLabel.Text=snapshot==null?"":"Run "+scanNumber+"   /   "+
-                (snapshot.ExternalChecked ? snapshot.TubeCount+(snapshot.TubeCount==1?" external line":" external lines")+
-                    (snapshot.HardwareChecked?" + hardware":"") : ScanScope(false,snapshot.HardwareChecked));
         }
 
         void ChangeSection(int target)

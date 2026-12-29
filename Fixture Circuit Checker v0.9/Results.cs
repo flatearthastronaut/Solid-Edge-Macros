@@ -45,12 +45,24 @@ namespace FixtureChecker
             return "curved face";
         }
 
+        const string ResetHint="Clear highlights and restore the camera and both clearance limits.";
+
+        // A successful selection already has a highlighted row and CAD preview.
+        // Keep additional measurement and trace information on the control
+        // that clears the preview, without changing the list's height.
+        void PreviewHint(string text)
+        {
+            tips.SetToolTip(restore,String.IsNullOrEmpty(text) ? ResetHint : ResetHint+Environment.NewLine+text);
+            Notice("info","","");
+            KeepSelectedRowVisible();
+        }
+
         void Notice(string icon,string heading,string text)
         {
             var ink=icon=="error"?Danger:icon=="review"?Amber:Teal;
             bool opening=heading.Length>0 && !signal.Parent.Visible;
             signal.Parent.Visible=heading.Length>0;
-            if(opening && (icon=="zoom" || icon=="trace")) KeepSelectedRowVisible();
+            if(opening) KeepSelectedRowVisible();
             status.Text=heading;
             tips.SetToolTip(status,heading);
             tips.SetToolTip(signal,heading);
@@ -212,7 +224,11 @@ namespace FixtureChecker
             }
             highlights=null;
             preview=null;
-            if(restore!=null) restore.Enabled=false;
+            if(restore!=null)
+            {
+                restore.Enabled=false;
+                tips.SetToolTip(restore,ResetHint);
+            }
         }
 
         void ShowHit(object row)
@@ -255,18 +271,18 @@ namespace FixtureChecker
                             "   /   Gold line joins the closest points" : "   /   Distance line unavailable";
                     if (pair.Gap.HasValue)
                         heading+="   /   Cyan "+GapSurface(pair.First)+"   /   Magenta "+GapSurface(pair.Second);
-                    Notice("zoom",heading,
+                    PreviewHint(heading+Environment.NewLine+
                         "Cyan   "+pair.First.Selection+"   "+pair.First.Caption+"     /     Magenta   "+
                         pair.Second.Selection+"   "+pair.Second.Caption+"     "+pair.Reason);
                 }
                 else if(hit.Check=="Trace")
                 {
                     var names=Components(hit.Members);
-                    Notice("trace",hit.Circuit+" trace in yellow    /    "+names.Length+
-                        (names.Length==1?" part":" parts")+"    /    Hover below for the full list",String.Join("    /    ",names));
-                    tips.SetToolTip(detail,String.Join(Environment.NewLine,names)+Environment.NewLine+hit.Detail);
+                    PreviewHint(hit.Circuit+" trace in yellow    /    "+names.Length+
+                        (names.Length==1?" part":" parts")+Environment.NewLine+
+                        String.Join(Environment.NewLine,names)+Environment.NewLine+hit.Detail);
                 }
-                else Notice("zoom",hit.Circuit+"   /   "+hit.Check,hit.Detail);
+                else PreviewHint(null);
             }
             catch(Exception ex)
             {

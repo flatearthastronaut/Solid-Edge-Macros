@@ -219,8 +219,8 @@ namespace FixtureChecker
             ShowHit(row.Tag);
         }
 
-        // Revealing the distance readout takes a little space from the grid.
-        // Keep the chosen row fully visible, scrolling only as far as needed.
+        // Keep the chosen row fully visible, including after a warning
+        // temporarily takes space from the grid.
         void KeepSelectedRowVisible()
         {
             if(!issueList.Visible || issueList.SelectedRows.Count==0) return;
