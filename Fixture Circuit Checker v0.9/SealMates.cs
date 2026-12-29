@@ -9,14 +9,17 @@ namespace FixtureChecker
         // A matching diameter or a ring in space cannot prove a fluid port.
         // Require the actual recess wall and the smaller bore to share the
         // two edges of the same annular floor. A blind pocket is not a feed.
-        bool HasSealFeed(Surface seat)
+        Surface SealFeed(Surface seat)
         {
-            if (!seat.Inside || seat.Edges.Length!=2) return false;
+            if (!seat.Inside || seat.Edges.Length!=2) return null;
             var floors=adjacent[seat].Where(f=>f.Kind==Surface.Plane && f.Edges.Length==2).ToArray();
-            if (floors.Length!=1) return false;
+            if (floors.Length!=1) return null;
             var inner=adjacent[floors[0]].Where(f=>f!=seat).ToArray();
-            return inner.Length==1 && inner[0].Inside && seat.Coaxial(inner[0]) && inner[0].Radius<seat.Radius;
+            return inner.Length==1 && inner[0].Inside && seat.Coaxial(inner[0]) && inner[0].Radius<seat.Radius ?
+                inner[0] : null;
         }
+
+        bool HasSealFeed(Surface seat) { return SealFeed(seat)!=null; }
 
         static void PairSealMates(IEnumerable<Path> connected,Inventory hardware,HashSet<string> accessories,
             Func<string,Tuple<ScanLocation,List<Surface>>> readMate,Func<bool> cancel)

@@ -11,7 +11,8 @@ namespace FixtureChecker
             Func<Surface,V,V,bool> hasFace = null, bool requireColors = false,
             Func<CircuitColorException,bool> allowUncolored = null, bool includeHardware = true,
             List<PortRecess> recesses = null, ExternalInventory external = null,
-            Func<string,Tuple<ScanLocation,List<Surface>>> readMate = null, double maxSensingDiameter=DefaultSensingDiameter)
+            Func<string,Tuple<ScanLocation,List<Surface>>> readMate = null, double maxSensingDiameter=DefaultSensingDiameter,
+            ExcludedPortReader readExcluded = null)
         {
             if (!(maxSensingDiameter>0) || Double.IsInfinity(maxSensingDiameter))
                 throw new ArgumentOutOfRangeException("maxSensingDiameter");
@@ -81,6 +82,9 @@ namespace FixtureChecker
             // was not selected can prove an interface, never bridge two paths.
             if (includeHardware && hardware!=null && readMate!=null)
                 PairSealMates(networks.SelectMany(n=>n),hardware,accessories,readMate,cancel);
+            // A visible body left out of the BOM can still receive fluid.
+            // Look at its mounting ports only after the selected graph is fixed.
+            if (readExcluded!=null) PairExcludedPorts(networks.SelectMany(n=>n),readExcluded,cancel);
             foreach (var network in networks)
                 IdentifySensingOutlets(network,solids,maxSensingDiameter,hasFace,cancel);
             if (requireColors) RequireColors(paths,networks,locations,cancel,allowUncolored);
@@ -216,6 +220,10 @@ namespace FixtureChecker
                         String.Format("Openings do not align. Center separation {0:0.0000} in. Check position and axes.",(n.Point-m.Point).Length));
                     issue.Against = n.Face;
                     issue.Focus = m.Local;
+                    // Even if a nearby excluded port is offset or ambiguous,
+                    // the seat on the selected plate still needs its own ring.
+                    if (n.ExcludedPort && includeHardware && body.assembly!=null && m.Ring!=null)
+                        body.Seal(m.Face,m.Point,m.Inward,m.Ring,body.selection).Focus=m.Local;
                     ++unknown;
                     continue;
                 }

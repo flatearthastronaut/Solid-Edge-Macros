@@ -62,7 +62,7 @@ namespace FixtureChecker
                     CheckStep(parent,child.Visible,ExternalChild(child) && local!=null && ExternalCandidate(local)
                         ? null : "External line changed. Run checks again.");
                 }
-                else CheckStep(parent,child.Visible,Excluded(child,lifetime,out local));
+                else CheckStep(parent,child.Visible,Excluded(child,lifetime,out local,excludedMate));
                 nested.Add(child);
                 locals.Add(local);
                 // Borrow only solid geometry for analysis. Native references
@@ -75,6 +75,7 @@ namespace FixtureChecker
         bool PathCurrent()
         {
             if (visibleOnly && !occurrence.Visible) return false;
+            if (excludedMate && !IsExcludedMate()) return false;
             string name = occurrence.Name;
             foreach (var child in nested)
             {

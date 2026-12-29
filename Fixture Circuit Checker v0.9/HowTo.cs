@@ -125,19 +125,19 @@ namespace FixtureChecker
 
                 sections[4]=Topic("Check connections between parts",
                     "assembly","Use actual assembly positions",
-                    "Select both parts to trace through a joint. A full check also looks for a matching face seal and feed in an unselected part. The trace stops at that interface. Port centers must align within .002 in.",
+                    "Select both parts to trace through a joint. Centers must align within .002 in. At a face seal, the checker can match a visible port on a part excluded from the BOM. The trace stops at that port.",
                     "integrity","Check the mating faces",
                     "In All Visible Parts, a port can align even on an invalid solid. Expand the alignment warning and click the row to see the passage. Verify internal flow and sealing separately.",
                     "review","Review a possible block-off",
                     "A flat face covering a port or a blind pocket can indicate a deliberate closure. The trace stops there. Verify the intended block-off, the mating faces and the seal before accepting it.",
                     "seal","Find an exposed face seal",
-                    "In Sealing & Plugging, look for face seals with no mating surface. A seated O-ring needs an opposing face that covers the seal. Show all required components when using All Visible Parts.");
+                    "Show the mating parts. A full check can find a seat and feed on an unselected part. In Sealing & Plugging, review exposed ports even if a ring is present.");
 
                 sections[5]=Topic("Verify plugs and seals",
                     "scan","Start a full assembly check",
                     "Open Sealing & Plugging and choose Run full check to scan again with hardware. You can also select Include seals and plugs before Run checks. A seated plug can turn a possible flow path into a dead end.",
                     "seal","Check the seat and alignment",
-                    "Check plug size, axis and depth at SAE and Koenig (CV) seats. Each recognized face-seal recess needs its own ring of the expected family, centered and seated at the correct depth and orientation.",
+                    "Check plug size, axis and depth at SAE and Koenig (CV) seats. Each face seal needs its own correctly seated ring. A .250 in recess must be .052 in deep with a smaller concentric feed.",
                     "error","Investigate file and solid errors",
                     "A broken link can leave a name and placement. Resolve the file before concluding a part is missing. An imported plug may match its seat even when Solid Edge reports an invalid solid.",
                     "info","Know what the results establish",

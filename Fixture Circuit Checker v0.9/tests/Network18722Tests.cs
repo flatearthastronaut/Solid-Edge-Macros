@@ -34,6 +34,51 @@ namespace FixtureChecker
             return joints.Single(j=>j.First.Id==4567);
         }
 
+        // The two grippers reuse both local port IDs. Verify the full parent
+        // occurrence and the individual ring so a swapped pair cannot pass.
+        static void CheckGripperSeals(CheckerWindow form,int previewSeat,F.HighlightSets sets,int before,F.View view,Camera start)
+        {
+            var scan=form.TestSnapshot;
+            var expected=new[] {
+                new { Seat=3941, Hole="Hole_54", Gripper=1, Port=1954, Ring=1 },
+                new { Seat=4099, Hole="Hole_56", Gripper=1, Port=1994, Ring=2 },
+                new { Seat=4020, Hole="Hole_54", Gripper=2, Port=1954, Ring=3 },
+                new { Seat=4178, Hole="Hole_56", Gripper=2, Port=1994, Ring=4 }
+            };
+            IntegrityFinding preview=null;
+            foreach(var e in expected)
+            {
+                string body="ASS'Y-PART_18722.asm:"+e.Gripper+" / GRS33-5-32x8-L11-UB99-FSR2_Open-Extend.asm:1"+
+                    " / BODY_GRS33-5-32x8-L11-UB99-FSR2_Open-Extend.par:1";
+                var rows=scan.Integrity.Where(r=>r.First!=null && r.First.Selection.StartsWith("MTG PLATE") &&
+                    r.First.Feature==e.Hole && r.First.Id==e.Seat).ToArray();
+                foreach(var row in rows.Where(r=>r.Check!="Trace"))
+                    Console.WriteLine(row.First.Caption+" "+row.Status+" "+row.Check+" "+row.Detail);
+                var joint=rows.SingleOrDefault(r=>r.Check=="Connection");
+                var seal=rows.SingleOrDefault(r=>r.Check=="O-ring");
+                Require(joint!=null && joint.Status=="Matched" && joint.First.Diameter(.250) &&
+                    joint.Against!=null && joint.Against.Selection==body && joint.Against.Id==e.Port &&
+                    joint.Against.Diameter(2.0/25.4) && !rows.Any(r=>r.Check=="Open end" || r.MissingMate),
+                    "Expected an aligned gripper port for plate seat "+e.Seat+" at "+body+".");
+                Require(seal!=null && seal.Status=="Matched" && seal.First==joint.First &&
+                    seal.Detail.EndsWith("O-RING 250 OD.par:"+e.Ring,StringComparison.OrdinalIgnoreCase),
+                    "Wrong or unverified .250 O-ring at plate seat "+e.Seat+".");
+                Require(scan.PreviewLocations.ContainsKey(body) && scan.PreviewLocations[body].ExcludedMate &&
+                    !scan.Locations.ContainsKey(body) && !scan.Integrity.Any(r=>r.Check=="Trace" &&
+                        r.Members.Any(m=>m.Selection==body)) &&
+                    !scan.Measurements.Concat(scan.WithCounterbores).Any(g=>g.First.Selection==body || g.Second.Selection==body),
+                    "The excluded gripper body must be available for joint previews only, outside both clearance lists.");
+                if(e.Seat==previewSeat) preview=joint;
+            }
+            form.PreviewForTest(preview);
+            Require(sets.Count==before+2,"Gripper port preview failed. "+Status(form));
+            CheckSet(sets,before+1,1,Color.Cyan);
+            CheckSet(sets,before+2,1,Color.Magenta);
+            Press(form,"RestoreView");
+            Require(sets.Count==before && start.Matches(new Camera(view)) && form.TestSnapshot==scan,
+                "Reset view must clear the gripper port preview without losing the scan.");
+        }
+
         static void Manual18722(F.HighlightSets sets,int before,F.View view,Camera start)
         {
             using (var form=new CheckerWindow(false,true,true))
@@ -65,6 +110,7 @@ namespace FixtureChecker
                     CheckSet(sets,before+2,1,Color.Magenta);
                     Press(form,"RestoreView");
                     Require(sets.Count==before && start.Matches(new Camera(view)),"Mating port preview cleanup failed.");
+                    CheckGripperSeals(form,3941,sets,before,view,start);
                 }
                 finally { form.Close(); }
             }
@@ -166,6 +212,7 @@ namespace FixtureChecker
                     Require(scan.HardwareChecked && scan.ExternalChecked && scan.TubeCount==15,
                         "The full run should find all 15 visible tubes.");
                     CheckBlueSeals(scan,false);
+                    CheckGripperSeals((CheckerWindow)form,4178,sets,before,view,start);
                     var rows=scan.Integrity;
                     var sockets=rows.Where(r=>r.Detail.StartsWith("External tube end aligns")).ToList();
                     var stems=rows.Where(r=>r.Detail.StartsWith("Fitting reaches")).ToList();
@@ -178,8 +225,9 @@ namespace FixtureChecker
                     int circuits=Findings<IntegrityFinding>(grid).Length+gaps;
                     int fix=Findings<IntegrityFinding>(grid).Count(r=>r.Status=="Error");
                     Console.WriteLine("18722 circuit findings={0}, fix={1}, clearance pairs={2}",circuits,fix,gaps);
-                    Require(gaps==65 && circuits==76 && fix==2 && scan.Locations.Count==156,
-                        "Expected the original v0.8 full-run circuit counts for the 156 visible parts.");
+                    Require(gaps==65 && circuits==72 && fix==2 && scan.Locations.Count==156 &&
+                        !scan.Integrity.Any(r=>r.Check=="Open end"),
+                        "Expected four resolved gripper openings and unchanged gap and cross-feed counts on 156 parts.");
                     Press(form,"HardwareTab");
                     var second=ExpandedList(form);
                     Require(Findings<IntegrityFinding>(second).Length==39 && !Findings<Finding>(second).Any(),

@@ -24,6 +24,8 @@ namespace FixtureChecker
                 PreviewTests.Geometry();
                 Regression.Run();
                 InterfaceTests.Run();
+                SmallSealTests.Run();
+                ExcludedPortTests.Run();
                 SensingTests.Run();
                 PortAlignmentTests.Run();
                 SaeClearanceTests.Run();

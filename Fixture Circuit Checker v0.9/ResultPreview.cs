@@ -17,7 +17,7 @@ namespace FixtureChecker
         public Pose Placement;
         // Tube surfaces are already in assembly inches. Track the actual
         // occurrence pose separately so zoom never transforms them twice.
-        public bool ExternalTube;
+        public bool ExternalTube, ExcludedMate;
         public Pose TubePose;
         public string TubeStyle;
         public int Window, Occurrence, Generation;
@@ -28,7 +28,7 @@ namespace FixtureChecker
             if (Window != live.Window || Occurrence != live.Occurrence || Generation != live.Generation || Branch != live.Branch ||
                 Document != live.Document || Part != live.Part || Selection != live.Selection ||
                 (Placement != null && !Placement.SamePlacement(live.Placement)) ||
-                ExternalTube != live.ExternalTube || (ExternalTube &&
+                ExcludedMate != live.ExcludedMate || ExternalTube != live.ExternalTube || (ExternalTube &&
                     (TubeStyle != live.TubeStyle || TubePose == null || !TubePose.SamePlacement(live.TubePose))))
                 throw new InvalidOperationException("The active view, part or geometry changed. Reload the file and check again.");
         }
@@ -141,7 +141,7 @@ namespace FixtureChecker
                 return new ScanLocation {
                     Window = window.hWnd, Document = occurrence == null ? part.FullName : Assembly(active).FullName,
                     Part = part.FullName, Selection = selection, Generation = generation,
-                    Placement = CurrentPlacement(), Branch = BranchIds(),
+                    Placement = CurrentPlacement(), Branch = BranchIds(), ExcludedMate = excludedMate,
                     Occurrence = occurrence == null ? 0 : occurrence.OccurrenceID
                 };
             }

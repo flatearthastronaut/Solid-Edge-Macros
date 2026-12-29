@@ -82,13 +82,13 @@ namespace FixtureChecker
                 var o = source.occurrence;
                 if (o == null) return;
                 if (!o.Activate || source.locals.Exists(local => !local.Activate) ||
-                    (source.externalTube && source.nested.Count==0 ? !ExternalCandidate(o) : Excluded(o)!=null))
+                    (source.externalTube && source.nested.Count==0 ? !ExternalCandidate(o) : Excluded(o,source.excludedMate)!=null))
                     throw new InvalidOperationException("The selected component changed. Run checks again.");
                 for (int i=0;i<source.nested.Count;++i)
                 {
                     var child=source.nested[i];
                     if (source.externalTube && i==source.nested.Count-1
-                        ? !ExternalChild(child) || !ExternalCandidate(source.locals[i]) : Excluded(child)!=null)
+                        ? !ExternalChild(child) || !ExternalCandidate(source.locals[i]) : Excluded(child,source.excludedMate)!=null)
                         throw new InvalidOperationException("The selected component changed. Run checks again.");
                 }
             }

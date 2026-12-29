@@ -96,13 +96,15 @@ namespace FixtureChecker
         public List<Surface> Bores = new List<Surface>();
         public bool Valid { get { return String.IsNullOrEmpty(Problem) && Pose != null; } }
         public bool Ring { get { return IsRing(Family); } }
-        // The two older files have no material suffix. Their face-seal
+        // Older files have no material suffix. Their face-seal
         // identity needs independent size evidence. Keep the .500 model's
         // normal air-plunger classification for all other checks.
         public string LegacyFaceFamily
         {
             get
             {
+                if (String.Equals(FileName,"O-RING 250 OD.par",StringComparison.OrdinalIgnoreCase) ||
+                    String.Equals(FileName,"O-RING .250 OD.par",StringComparison.OrdinalIgnoreCase)) return "P4300 250";
                 if (String.Equals(FileName,"O-RING .500 OD.par",StringComparison.OrdinalIgnoreCase)) return "P4300 500";
                 if (String.Equals(FileName,"O-RING 438 OD.par",StringComparison.OrdinalIgnoreCase)) return "P4300 438";
                 return null;
@@ -168,6 +170,7 @@ namespace FixtureChecker
             if (file.StartsWith("FITTING ASSY, 90DEG ") && file.EndsWith(".ASM")) return "SAE #4 angle";
             switch (file.Replace('_',' ').Replace(" ."," "))
             {
+                case "O-RING 250 OD P4300": return "P4300 250";
                 case "O-RING 375 OD": case "O-RING 375 OD P4300": return "P4300";
                 case "O-RING 438 OD P4300": return "P4300 438";
                 case "O-RING 500 OD P4300": return "P4300 500";

@@ -165,7 +165,14 @@ namespace FixtureChecker
         static bool LegacyFaceRing(Hardware ring, string family)
         {
             if (!ring.LocalRingSpan.HasValue || ring.LegacyFaceFamily != family) return false;
-            double od = family == "P4300 500" ? .500 : .4375;
+            double od;
+            switch (family)
+            {
+                case "P4300 250": od=.250; break;
+                case "P4300 438": od=.4375; break;
+                case "P4300 500": od=.500; break;
+                default: return false;
+            }
             V span = ring.LocalRingSpan.Value;
             return Math.Abs(span.X-od) <= Position && Math.Abs(span.Y-od) <= Position &&
                 Math.Abs(span.Z-.052) <= Position;

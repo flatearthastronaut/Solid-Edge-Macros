@@ -26,7 +26,7 @@ namespace FixtureChecker
         const double MetresPerInch = .0254;
         readonly ComScope lifetime = new ComScope();
         readonly ActivationScope activation;
-        readonly bool ownActivation, visibleOnly, externalTube;
+        readonly bool ownActivation, visibleOnly, externalTube, excludedMate;
         readonly Dictionary<int, G.Face> faces = new Dictionary<int, G.Face>();
         readonly F.Application app;
         readonly object active;
@@ -63,25 +63,26 @@ namespace FixtureChecker
         public SolidEdgeSource(string selectedPart, ActivationScope session=null, bool visibleOnly=false, bool preview=false)
             : this(selectedPart,session,visibleOnly,preview,false) { }
 
-        // Only an identified line may reopen its assembly-specific body.
-        // Require visibility and resolve the actual occurrence each time.
+        // Only a verified tube or mating-port location may reopen through
+        // its specialized reader. Never turn that exception into a selection.
         internal static SolidEdgeSource OpenResult(ScanLocation scan,ActivationScope session,bool visibleOnly,bool preview=false)
         {
-            return new SolidEdgeSource(scan.Selection,session,visibleOnly || scan.ExternalTube,
-                preview || scan.ExternalTube,false,scan.ExternalTube);
+            return new SolidEdgeSource(scan.Selection,session,visibleOnly || scan.ExternalTube || scan.ExcludedMate,
+                preview || scan.ExternalTube,false,scan.ExternalTube,scan.ExcludedMate);
         }
 
         // Only the isolated port reader may inspect a solid which failed
         // validation. Never make it a normal scan, measurement or preview.
         readonly bool expectedValid;
         private SolidEdgeSource(string selectedPart, ActivationScope session, bool visibleOnly, bool preview,
-            bool portInspection,bool externalTube=false)
+            bool portInspection,bool externalTube=false,bool excludedMate=false)
         {
             if (String.IsNullOrWhiteSpace(selectedPart)) throw new InvalidOperationException("Select a part first.");
             selectionName = selectedPart;
             expectedValid = !portInspection;
             this.visibleOnly = visibleOnly;
             this.externalTube = externalTube;
+            this.excludedMate = excludedMate;
             ownActivation = session == null;
             activation = session ?? new ActivationScope();
             try
@@ -91,7 +92,7 @@ namespace FixtureChecker
                 part = active as P.PartDocument;
                 if (part != null)
                 {
-                    if (externalTube || part.Name != selectedPart) throw new InvalidOperationException("The active part changed. Refresh the part list.");
+                    if (externalTube || excludedMate || part.Name != selectedPart) throw new InvalidOperationException("The active part changed. Refresh the part list.");
                 }
                 else
                 {
@@ -102,10 +103,12 @@ namespace FixtureChecker
                         throw new InvalidOperationException("The selected component changed. Refresh the part list.");
                     if (externalTube && path.Length==1)
                         CheckStep(path[0],occurrence.Visible,ExternalCandidate(occurrence) ? null : "External line changed. Run checks again.");
-                    else CheckStep(path[0],occurrence.Visible,Excluded(occurrence));
+                    else CheckStep(path[0],occurrence.Visible,Excluded(occurrence,excludedMate));
                     bool reuse = !ownActivation && !preview;
                     var resolved = path.Length==1 ? activation.Resolve(occurrences,occurrence,reuse) :
                         ResolveBranch(occurrences,path,reuse);
+                    if (excludedMate && !IsExcludedMate())
+                        throw new InvalidOperationException("Mating component changed. Run checks again.");
                     platePose = CurrentPlacement();
                     if (externalTube)
                     {

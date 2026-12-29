@@ -180,11 +180,14 @@ namespace FixtureChecker
             }
         }
 
-        static string Excluded(A.Occurrence o)
+        // Only the isolated mating-port lookup may relax BOM membership.
+        // Even in that lookup, a reference or suppressed component is never
+        // evidence of a connection. The picker retains its normal filters.
+        static string Excluded(A.Occurrence o,bool allowBomExclusion=false)
         {
             // Inactivity only defers the geometry read. Suppression and broken
             // links must not be undone as a side effect of running the checker.
-            if (!o.IncludeInBom || o.ReferenceOnly || o.DisplayAsReference) return "Reference or excluded from BOM";
+            if ((!allowBomExclusion && !o.IncludeInBom) || o.ReferenceOnly || o.DisplayAsReference) return "Reference or excluded from BOM";
             if (o.FileMissing()) return "Missing file link";
             if (o.IsNongraphic) return "Non-graphic component";
             if (o.HasSuppressionVariable())
@@ -195,23 +198,23 @@ namespace FixtureChecker
             return null;
         }
 
-        static string Excluded(A.SubOccurrence child)
+        static string Excluded(A.SubOccurrence child,bool allowBomExclusion=false)
         {
             A.Occurrence local;
-            using (var scope = new ComScope()) return Excluded(child,scope,out local);
+            using (var scope = new ComScope()) return Excluded(child,scope,out local,allowBomExclusion);
         }
 
-        static string Excluded(A.SubOccurrence child, ComScope scope, out A.Occurrence local)
+        static string Excluded(A.SubOccurrence child, ComScope scope, out A.Occurrence local,bool allowBomExclusion=false)
         {
             local=null;
-            if (child.ExcludeFromReports || child.DisplayAsDraftReference) return "Reference or excluded from BOM";
+            if ((!allowBomExclusion && child.ExcludeFromReports) || child.DisplayAsDraftReference) return "Reference or excluded from BOM";
             if (child.FileMissing()) return "Missing file link";
             if (child.UseSimplified) return "Simplified geometry";
             if (!child.Subassembly && (child.HasBodyOverride || child.IsAdjustablePart)) return "Assembly-specific geometry";
             // Suppression and non-graphic flags live on the local occurrence.
             // Check these before resolving anything inactive.
             local = Keep(scope,(A.Occurrence)child.ThisAsOccurrence);
-            return local==null ? "Unresolved component" : Excluded(local);
+            return local==null ? "Unresolved component" : Excluded(local,allowBomExclusion);
         }
 
         static PartChoice ProbePart(P.PartDocument part, string name, Func<bool> cancelled)

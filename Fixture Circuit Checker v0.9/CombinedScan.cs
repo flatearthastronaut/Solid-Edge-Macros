@@ -187,9 +187,8 @@ namespace FixtureChecker
                     foreach (var face in local.Faces) face.Selection = selection;
                     // Selecting an O-ring or plug must not remove it from the
                     // assembly inventory used by the plate's seat checks.
-                    // Before assembly completion, skip the BOM, nested hardware
-                    // and unselected occurrences entirely. The selected faces
-                    // already provide the joint geometry and color evidence.
+                    // Before assembly completion, skip the hardware inventory.
+                    // Port alignment is independent of installed O-rings.
                     if (includeHardware && bodies.Count==0 && location.Placement!=null)
                         hardware = source.ReadHardware(cancel,update,new HashSet<string>(selections));
                     if (!String.IsNullOrWhiteSpace(location.Part)) cache.Add(key,local);
@@ -251,6 +250,18 @@ namespace FixtureChecker
                     return null;
                 };
             }
+            ExcludedPortReader readExcluded=null;
+            if (snapshot.Assembly)
+                readExcluded=points=>{
+                    var mates=SolidEdgeSource.ReadExcludedPorts(points,first,session,cancel,progress);
+                    // Only the UI and the final placement verification need
+                    // these locations. Never enlarge the user's selection.
+                    if (mates.Count!=0 && snapshot.PreviewLocations==snapshot.Locations)
+                        snapshot.PreviewLocations=new Dictionary<string,ScanLocation>(snapshot.Locations);
+                    foreach (var mate in mates)
+                        snapshot.PreviewLocations.Add(mate.Item1.Selection,mate.Item1);
+                    return mates;
+                };
             snapshot.Integrity = TraceEngine.CheckAssembly(bodies,snapshot.PreviewLocations,hardware,cancel,progress,
                 (face,p,d) => {
                     if (cancel()) throw new OperationCanceledException();
@@ -268,7 +279,7 @@ namespace FixtureChecker
                     if (!allowUncolored(error)) return false;
                     snapshot.AllowedUncoloredDrills=error.Missing.Length;
                     return true;
-                },snapshot.HardwareChecked,recesses,external,readMate,maxSensingDiameter)
+                },snapshot.HardwareChecked,recesses,external,readMate,maxSensingDiameter,readExcluded)
                 .OrderBy(x => x.Status == "Error" ? 0 : x.Status == "Review" ? 1 : 2)
                 .ThenBy(x => x.Circuit).ThenBy(x => x.Check).ToList();
             // A side port can be the only place a conflicting style appears.

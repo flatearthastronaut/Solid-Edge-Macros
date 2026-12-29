@@ -31,6 +31,7 @@ namespace FixtureChecker
             public string Ring;
             public Mouth Peer;
             public Mouth SealMate;
+            public bool ExcludedPort;
             public bool UnverifiedFeed;
             public bool SealMatched;
             public PortRecess AlignedRecess;
@@ -54,11 +55,16 @@ namespace FixtureChecker
             return Math.Abs(depth-.052)<=.0001;
         }
 
-        static string FaceSeal(Surface f)
+        string FaceSeal(Surface f)
         {
             if (f.Kind != Surface.Cylinder) return null;
             if (Gland(f)) return "P4300";
             if (!FaceSealDepth(f)) return null;
+            // A short quarter-inch bore alone is ambiguous. Require a deck
+            // at one rim and a two-edge floor leading to a smaller coaxial
+            // bore at the other. An ordinary blind hole has no such feed.
+            if (f.Diameter(.250) && HasSealFeed(f) &&
+                adjacent[f].Any(p=>p.Kind==Surface.Plane && Boundary(p))) return "P4300 250";
             if (f.Diameter(.440) || f.Diameter(.438)) return "P4300 438";
             if (f.Diameter(.500)) return "P4300 500";
             if (f.Diameter(.625)) return "P4300 625";
@@ -214,7 +220,8 @@ namespace FixtureChecker
             {
                 if (m.UnverifiedFeed) status="Review";
                 reason=(m.UnverifiedFeed ? "Face-seal recess aligned. Verify the feed and opening sizes." :
-                    "Face-seal port and feed aligned.")+" Trace stops at this unselected part.";
+                    "Face-seal port and feed aligned.")+(other.ExcludedPort ?
+                    " Trace stops at the visible port of this BOM-excluded part." : " Trace stops at this unselected part.");
             }
             bool backedInlet=alternateInlet && other==null && m.Backing!=null && m.Ring!=null;
             if (backedInlet)
