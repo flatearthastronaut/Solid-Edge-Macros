@@ -369,6 +369,17 @@ namespace FixtureChecker
             // A long file name can push the occurrence number off a narrow
             // column. Preserve the suffix even when the name needs ellipsis.
             int at=component.LastIndexOf(':'),reserve=0,number;
+            // Give the job number and occurrence priority over the extension.
+            // The tooltip and copied text always retain the complete file name.
+            if(TextRenderer.MeasureText(g,component,rowBold).Width>width)
+            {
+                int end=at>0?at:component.Length;
+                if(end>=4 && String.Equals(component.Substring(end-4,4),".par",StringComparison.OrdinalIgnoreCase))
+                {
+                    component=component.Remove(end-4,4);
+                    at-=4;
+                }
+            }
             if(at>0 && Int32.TryParse(component.Substring(at+1),out number) &&
                TextRenderer.MeasureText(g,component,rowBold).Width>width)
             {
@@ -389,33 +400,35 @@ namespace FixtureChecker
             string color=pair!=null?pair.Circuit:hit.Circuit;
             int mid=h/2,x=u*12,end=w-3*u;
             using(var brush=new SolidBrush(picked?Teal:Line)) g.FillRectangle(brush,u,0,picked?4:2,h);
-            LineText(g,ordinal.ToString(),Font,Muted,u*2,0,3*u,h);
+            LineText(g,ordinal.ToString(),Font,Muted,pair==null?u*2:u+6,0,pair==null?3*u:2*u,h);
             // Similar swatches can identify different circuits. Give both
             // names their own line so the distinguishing finish stays visible.
             // Clearance comparisons already carry both circuit names. Never
             // infer a second passage from the name of an uncolored feature.
             var styles=pair==null ? (color ?? "").Split(new[]{" + "},StringSplitOptions.None) :
                 pair.Other!="Other" && !String.IsNullOrEmpty(pair.Other) ? new[]{color,pair.Other} : new[]{color};
-            if(pair!=null) x=u*11;
+            // A narrower number gutter leaves more room for both occurrences.
+            int styleX=pair==null?u*5:u*3;
+            if(pair!=null) x=u*9+u/2;
             if(styles.Length==2)
             {
                 if(pair==null) x=u*14;
                 for(int i=0;i<2;i++)
                 {
                     int y=mid-u+i*u;
-                    Dot(g,styles[i],new Rectangle(u*5,y,22,u));
-                    LineText(g,styles[i],Font,Ink,u*5+23,y,x-u*5-26,u);
+                    Dot(g,styles[i],new Rectangle(styleX,y,22,u));
+                    LineText(g,styles[i],Font,Ink,styleX+23,y,x-styleX-26,u);
                 }
             }
             else
             {
-                if(!String.IsNullOrWhiteSpace(color) && color!="Assembly") Dot(g,color,new Rectangle(u*5,0,22,h));
-                LineText(g,color,Font,Ink,u*5+23,0,x-u*5-26,h);
+                if(!String.IsNullOrWhiteSpace(color) && color!="Assembly") Dot(g,color,new Rectangle(styleX,0,22,h));
+                LineText(g,color,Font,Ink,styleX+23,0,x-styleX-26,h);
             }
             var bold=rowBold;
             if(pair!=null)
             {
-                int gapX=end-u*7,againstX=x+(gapX-x)/2;
+                int gapX=end-u*6-u/2,againstX=x+(gapX-x)/2;
                 var labels=new GapRow(pair);
                 PaintGapSide(g,labels.FirstComponent,labels.FirstFeature,x,mid,againstX-x-5,u);
                 PaintGapSide(g,labels.SecondComponent,labels.SecondFeature,againstX,mid,gapX-againstX-5,u);

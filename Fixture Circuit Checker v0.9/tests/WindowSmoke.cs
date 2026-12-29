@@ -613,6 +613,17 @@ namespace FixtureChecker
                             text.Contains(.073.ToString("0.000")+" in"),
                             "Each side of a gap must identify its occurrence and feature, with a three-place gap.");
                 }
+                // Use a long plate name at both widths to check how much of
+                // each occurrence can be read with the heavier result font.
+                var plate=new Surface { Selection="MTG PLATE_ALT-CHICK 5FP1550-20-70_18722.par:1", Feature="Hole_56", Id=6294 };
+                var other=new Surface { Selection=plate.Selection, Feature="Hole_50", Id=3775 };
+                scan.Measurements.Add(new Finding { First=plate, Second=other, FirstFaces=new[]{plate},SecondFaces=new[]{other},
+                    Circuit="Red plastic",Other="Other",Status="Review",Gap=.112786512 });
+                Press(form,"Reset");
+                Capture(form,"options-long-names");
+                scan.Measurements.RemoveAt(scan.Measurements.Count-1);
+                Press(form,"Reset");
+                pairs=list.Rows.Cast<DataGridViewRow>().Where(r=>r.Tag is Finding).ToArray();
                 Capture(form,"options-default");
                 CheckHelp(form);
                 form.Size=form.MinimumSize;
