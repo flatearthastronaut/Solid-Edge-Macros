@@ -179,6 +179,17 @@ namespace FixtureChecker
                 Pose=new Pose { Z=a.Z, Offset=origin+a.Z*.052 },Center=origin+a.Z*.026 };
             hw.Parts.Add(ring);
             Require(check().Single(x=>x.Check=="O-ring").Status=="Matched","Inward ring axis and datum");
+            foreach (double d in new[]{.4375,.438,.440,.625,.630})
+            {
+                gland.Radius=d/2;
+                string family=d<.5 ? "P4300 438" : "P4300 625";
+                ring.Family=family;
+                Require(check().Single(x=>x.Check=="O-ring").Status=="Matched","Wrong seal family at "+d);
+                ring.Family="P4300";
+                Require(check().Single(x=>x.Check=="O-ring").Status=="Error","Wrong ring passed at "+d);
+            }
+            gland.Radius=.440/2;
+            ring.Family="P4300 438";
             // A selected library part's unpainted bore must not compete
             // with the actual mate, and its ring must still be checked.
             var accessory = Wall("Seal",2,.25,0,.10,10,11);

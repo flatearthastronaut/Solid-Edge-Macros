@@ -117,9 +117,13 @@ namespace FixtureChecker
             spacer.Bores.Add(Face(18,.094,.052,.9));
             data.Parts.Add(spacer);
             Require(One(plate,data,"O-ring").Status=="Error","Missing ring");
+            spacer.Bores[0]=Face(17,.380,0,.052);
+            Require(One(plate,data,"O-ring").Status=="Error","Rounded 3/8 recess hid a missing seal");
             var ring = new Hardware { Family="P4300",Name="O-RING 375 OD P4300.par:7",
                 Pose=new Pose {Offset=new V(0,0,-.052)}, Center=new V(0,0,-.026) };
             data.Parts.Add(ring);
+            Require(One(plate,data,"O-ring").Status=="Matched","Rounded 3/8 recess lost its ring family");
+            spacer.Bores[0]=Face(17,.375,0,.052);
             Require(One(plate,data,"O-ring").Status=="Matched","Complete ring");
             ring.Problem="missing file link";
             Require(One(plate,data,"O-ring").Status=="Error","Ghost ring");

@@ -56,6 +56,8 @@ namespace FixtureChecker
                     using (new OleMessageFilter()) Network18895Tests.Run();
                 if (args.Contains("-Network17863", StringComparer.OrdinalIgnoreCase))
                     using (new OleMessageFilter()) Network17863Tests.Run();
+                if (args.Contains("-Teeter17863", StringComparer.OrdinalIgnoreCase))
+                    using (new OleMessageFilter()) Network17863Tests.TeeterBlocks();
                 if (args.Contains("-Tombstone17863", StringComparer.OrdinalIgnoreCase))
                     using (new OleMessageFilter()) Network17863Tests.Tombstone();
                 if (args.Contains("-Parts17863", StringComparer.OrdinalIgnoreCase))

@@ -69,9 +69,11 @@ namespace FixtureChecker
             // bore at the other. An ordinary blind hole has no such feed.
             if (f.Diameter(.250) && HasSealFeed(f) &&
                 adjacent[f].Any(p=>p.Kind==Surface.Plane && Boundary(p))) return "P4300 250";
-            if (f.Diameter(.440) || f.Diameter(.438)) return "P4300 438";
+            // Accept exact fractional and common rounded nominal diameters.
+            // Do not widen the fit tolerance to every diameter in between.
+            if (f.Diameter(.4375) || f.Diameter(.438) || f.Diameter(.440)) return "P4300 438";
             if (f.Diameter(.500)) return "P4300 500";
-            if (f.Diameter(.625)) return "P4300 625";
+            if (f.Diameter(.625) || f.Diameter(.630)) return "P4300 625";
             return null;
         }
 

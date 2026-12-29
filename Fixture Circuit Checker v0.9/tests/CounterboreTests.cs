@@ -166,13 +166,16 @@ namespace FixtureChecker
             CheckSmallSeal();
             CheckOtherSide();
             CheckSae();
-            foreach(double d in new[]{.375,.438,.440,.500,.625})
+            foreach(double d in new[]{.375,.380,.4375,.438,.440,.500,.625,.630})
             {
                 var faces=Recess(d);
                 Require(TraceEngine.ClearanceFaces(faces,null).Select(f=>f.Id).SequenceEqual(new[]{1,4,5}) &&
                     TraceEngine.ClearanceFaces(faces,null,false).SequenceEqual(faces),"Unexpected face seal classification for "+d);
+                var altered=Recess(d,.060);
+                Require(TraceEngine.ClearanceFaces(altered,null).SequenceEqual(altered),
+                    "A wrong-depth counterbore was excluded at "+d);
             }
-            foreach(var ordinary in new[]{Recess(.440,.060),Recess(.390),Recess(.250)})
+            foreach(var ordinary in new[]{Recess(.377),Recess(.390),Recess(.439),Recess(.628),Recess(.250)})
                 Require(TraceEngine.ClearanceFaces(ordinary,null).SequenceEqual(ordinary),"An ordinary counterbore was excluded.");
             var cap=Recess(.440);
             cap[3].Edges=new[]{11};

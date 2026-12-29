@@ -132,6 +132,41 @@ namespace FixtureChecker
                     f.Color=="Violet"),"Missing per-face Violet paint at "+id);
         }
 
+        // Each occurrence has the same face IDs. Check both cached views by
+        // occurrence so measuring the same part eight times cannot pass.
+        public static void TeeterBlocks()
+        {
+            var names=FixtureChoices().Where(p=>p.Available && p.Visible &&
+                p.Name.EndsWith("teeter block 17863.par:1",StringComparison.OrdinalIgnoreCase))
+                .Select(p=>p.Name).Distinct().ToArray();
+            Require(names.Length==8,"Expected eight visible teeter blocks on Assembly 17863.asm.");
+            var limits=new Targets();
+            var scan=CombinedScan.Read(names,limits,()=>false,null,
+                allowUncolored:e=>e.Missing.Length>0,includeHardware:false);
+            var full=scan.At(limits,false).Configured();
+            var drilled=scan.At(limits,true);
+            var normal=drilled.Configured();
+            var raised=drilled.Below(301);
+            foreach (string name in names)
+            {
+                Func<Finding,bool> pair=r=>r.First.Selection==name && r.Second.Selection==name &&
+                    ((r.First.Feature=="Hole_21" && r.Second.Feature=="Hole_31") ||
+                     (r.First.Feature=="Hole_31" && r.Second.Feature=="Hole_21"));
+                var lip=full.Single(pair);
+                Require(Math.Abs(lip.Gap.Value-.1125)<1e-6 && !normal.Any(pair),
+                    "Check counterbore exclusion on "+name);
+                var feed=raised.Single(pair);
+                Require(Math.Abs(feed.Gap.Value-.300)<1e-6 &&
+                    Scan.FacePair(feed.First.Id,feed.Second.Id)==Scan.FacePair(4550,5806) &&
+                    !feed.FirstFaces.Concat(feed.SecondFaces).Any(f=>new[]{4529,4542,5785,5798}.Contains(f.Id)),
+                    "Check drilled gap and highlighted walls on "+name);
+                foreach (double gap in new[]{.0976,.16885})
+                    Require(normal.Any(r=>r.First.Selection==name && r.Gap.HasValue &&
+                        Math.Abs(r.Gap.Value-gap)<1e-6),"Missing unrelated gap on "+name);
+            }
+            Console.WriteLine("PASS eight 17863 teeter blocks: .1125 recesses, .300 drills, both adjacent gaps retained.");
+        }
+
         public static void Run()
         {
             var risers=MirroredRisers(FixtureChoices());

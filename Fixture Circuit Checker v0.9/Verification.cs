@@ -115,14 +115,9 @@ namespace FixtureChecker
 
         static bool Gland(Surface f)
         {
-            if (!f.Diameter(.375)) return false;
-            V span = new V(f.High) - new V(f.Low), axis = f.Normal;
-            // A face-seal recess is a complete shallow cylinder. Projecting
-            // its AABB onto the dominant local axis handles either drill side.
-            double a = Math.Max(Math.Abs(axis.X), Math.Max(Math.Abs(axis.Y), Math.Abs(axis.Z)));
-            double width = a == Math.Abs(axis.X) ? span.X : (a == Math.Abs(axis.Y) ? span.Y : span.Z);
-            double depth = (width - .375 * Math.Sqrt(Math.Max(0,1-a*a))) / a;
-            return Math.Abs(depth - .052) < .0001;
+            // Transfer hardware uses the same 3/8 ring with either pocket.
+            // Project the actual modeled diameter for a tilted recess.
+            return (f.Diameter(.375) || f.Diameter(.380)) && FaceSealDepth(f);
         }
 
         static bool Aligned(Hardware h, Surface bore, V point, V axis)
@@ -144,7 +139,7 @@ namespace FixtureChecker
             if (pockets.Count != 1)
             {
                 Add(pockets.Count == 0 ? "Review" : "Error", "Transfer", f, pockets.Count == 0 ?
-                    "No aligned .375 x .052 recess found. Verify mating hardware or close the open end." :
+                    "No aligned .375 or .380 in recess, .052 in deep. Verify mating hardware or close the open end." :
                     "Multiple components occupy this seal seat.");
                 return;
             }
