@@ -73,7 +73,7 @@ namespace FixtureChecker
 
         void BuildWindow()
         {
-            var layout=Stack(7,4);
+            var layout=Stack(6,3);
             layout.Padding=new Padding(16,8,16,7);
             Controls.Add(layout);
             // Use the original PNG for the in-window logo. Converting the
@@ -117,7 +117,13 @@ namespace FixtureChecker
             fileName.TextAlign=ContentAlignment.MiddleLeft;
             fileName.Dock=DockStyle.Fill;
             var file=Strip(1,load,fileName);
-            var source=new TableLayoutPanel {Dock=DockStyle.Top, AutoSize=true,RowCount=1,ColumnCount=4,Margin=new Padding(0,5,0,7)};
+            var source=new TableLayoutPanel { Name="FileBar",Dock=DockStyle.Top,AutoSize=true,RowCount=1,ColumnCount=4,
+                Margin=new Padding(3,5,3,7),Padding=new Padding(6,4,4,4),BackColor=Color.FromArgb(255,248,209) };
+            source.Paint+=delegate(object sender,PaintEventArgs e) {
+                using(var edge=new Pen(Color.FromArgb(227,195,83)))
+                    e.Graphics.DrawRectangle(edge,0,0,source.Width-1,source.Height-1);
+            };
+            source.SizeChanged+=delegate { source.Invalidate(); };
             source.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,52));
             source.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,48));
             source.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -130,25 +136,7 @@ namespace FixtureChecker
             layout.Controls.Add(source,0,1);
             layout.Controls.Add(BuildOptions(),0,2);
 
-            var categories=new TableLayoutPanel { Name="ResultTabs",RowCount=1,ColumnCount=2,
-                Height=Font.Height*3+6,Dock=DockStyle.Top,Margin=new Padding(0,0,0,1) };
-            categories.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            var tabFont=new Font("Segoe UI",12.5f,FontStyle.Bold);
-            categories.Disposed+=delegate { tabFont.Dispose(); };
-            for(int i=0;i<2;i++)
-            {
-                int n=i;
-                categories.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-                var tab=new ResultTab(i==0?"CircuitTab":"HardwareTab",
-                    i==0?"Circuit Clearance & Connections":"Sealing & Plugging",tabFont);
-                sectionButtons[i]=tab;
-                tab.Click+=delegate { ChangeSection(n); };
-                tips.SetToolTip(tab,i==0?"Review gap distances, possible cross-feeds and unverified paths.":
-                    "Review plugs, O-rings, fittings and mating faces. Include seals and plugs to check these on the next run.");
-                categories.Controls.Add(tab,i,0);
-            }
-            layout.Controls.Add(categories,0,3);
-            layout.Controls.Add(body,0,4);
+            layout.Controls.Add(BuildResultsFrame(),0,3);
 
             var message=Stack(2,1);
             status=Caption("",true);
@@ -175,16 +163,64 @@ namespace FixtureChecker
             bar.Height=3*Font.Height+9;
             bar.Padding=new Padding(6,3,4,3);
             bar.Margin=new Padding(0,7,0,2);
-            layout.Controls.Add(bar,0,5);
+            layout.Controls.Add(bar,0,4);
             var readOnly=Caption("No model saves   /   Rerun after edits",false,Muted,9);
             readOnly.Anchor=AnchorStyles.Right;
             tips.SetToolTip(readOnly,"The checker does not save or change model geometry. Run again after editing the model.");
             tips.SetToolTip(scanLabel,"Scope and run number of the completed scan. Switches in Options apply to the next run.");
             layout.Controls.Add(Strip(4,Legend("Passage",Color.FromArgb(0,202,218)),
-                Legend("Other feature",Color.FromArgb(210,37,185)),Legend("Circuit trace",Color.FromArgb(247,206,30)),colorWarning,scanLabel,readOnly),0,6);
+                Legend("Other feature",Color.FromArgb(210,37,185)),Legend("Circuit trace",Color.FromArgb(247,206,30)),colorWarning,scanLabel,readOnly),0,5);
 
             guidePage=BuildGuide();
             basicPage=BuildBasic();
+        }
+
+        Control BuildResultsFrame()
+        {
+            // Keep the tabs and their shared page in one coordinate system.
+            // The list can scroll or shrink for a message without moving the tabs.
+            var frame=new TableLayoutPanel { Name="ResultsFrame",RowCount=2,ColumnCount=2,
+                Dock=DockStyle.Fill,Margin=new Padding(3,0,3,9) };
+            frame.RowStyles.Add(new RowStyle(SizeType.Absolute,Font.Height*3+9));
+            frame.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            var tabFont=new Font("Segoe UI",12.5f,FontStyle.Bold);
+            frame.Disposed+=delegate { tabFont.Dispose(); };
+            for(int i=0;i<2;i++)
+            {
+                int n=i;
+                frame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+                var tab=new ResultTab(i==0?"CircuitTab":"HardwareTab",
+                    i==0?"Circuit Clearance & Connections":"Sealing & Plugging",tabFont);
+                sectionButtons[i]=tab;
+                tab.Click+=delegate { ChangeSection(n); };
+                tips.SetToolTip(tab,i==0?"Review gap distances, possible cross-feeds and unverified paths.":
+                    "Review plugs, O-rings, fittings and mating faces. Include seals and plugs to check these on the next run.");
+                frame.Controls.Add(tab,i,0);
+            }
+            body.Margin=new Padding(8,0,8,8);
+            frame.Controls.Add(body,0,1);
+            frame.SetColumnSpan(body,2);
+            frame.Paint+=PaintResultsFrame;
+            frame.SizeChanged+=delegate { frame.Invalidate(); };
+            return frame;
+        }
+
+        void PaintResultsFrame(object sender,PaintEventArgs e)
+        {
+            // Follow the actual button edges, including at odd window widths.
+            // The two-pixel stroke sits in the margins, clear of the pointer
+            // below the active tab and the scrollbar inside the page.
+            var size=((Control)sender).ClientSize;
+            var active=sectionButtons[section];
+            int seam=sectionButtons[1-section].Bottom+1;
+            int left=1, right=size.Width-1, bottom=size.Height-1;
+            if(right<=left || bottom<=seam) return;
+            int step=section==0 ? active.Right+1 : active.Left-1;
+            int topLeft=section==0 ? 1 : seam, topRight=section==0 ? seam : 1;
+            using(var edge=new Pen(Color.FromArgb(0,128,94),2))
+                e.Graphics.DrawPolygon(edge,new[] {
+                    new Point(left,topLeft),new Point(step,topLeft),new Point(step,topRight),
+                    new Point(right,topRight),new Point(right,bottom),new Point(left,bottom) });
         }
 
         Control Legend(string text, Color color)

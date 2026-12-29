@@ -567,6 +567,47 @@ namespace FixtureChecker
             }
         }
 
+        static void CheckSectionFrames(CheckerWindow form,bool sealing)
+        {
+            var file=Find<Control>(form,"FileBar");
+            var options=Find<Control>(form,"Options");
+            var frame=Find<Control>(form,"ResultsFrame");
+            foreach(string name in new[]{"LoadParts","ActiveFile","Part","Check"})
+                Require(file.Contains(Find<Control>(form,name)),name+" must be in the file bar.");
+            foreach(string name in new[]{"CircuitTab","HardwareTab","IssueList"})
+                Require(frame.Contains(Find<Control>(form,name)),name+" must be in the results frame.");
+            Require(file.Left==options.Left && file.Width==options.Width && file.Bottom<=options.Top &&
+                frame.Left==options.Left && frame.Width==options.Width && frame.Top>=options.Bottom,
+                "The file bar, options and results frames must stay aligned.");
+            using(var image=new Bitmap(file.Width,file.Height))
+            {
+                file.DrawToBitmap(image,file.ClientRectangle);
+                Require(image.GetPixel(0,file.Height/2).ToArgb()==Color.FromArgb(227,195,83).ToArgb() &&
+                    image.GetPixel(2,file.Height/2).ToArgb()==Color.FromArgb(255,248,209).ToArgb(),
+                    "The file bar lost its gold border or pale yellow fill.");
+            }
+            // Inspect the rendered controls together. A child tab can cover the
+            // line painted by its parent even when the parent draws it correctly.
+            using(var image=new Bitmap(frame.Width,frame.Height))
+            {
+                frame.DrawToBitmap(image,frame.ClientRectangle);
+                int w=image.Width,h=image.Height,green=Color.FromArgb(0,128,94).ToArgb();
+                // Mirror the sealing view so the selected tab is always on the left.
+                Func<int,int,bool> edge=(x,y)=>image.GetPixel(sealing?w-1-x:x,y).ToArgb()==green;
+                int tabWidth=Enumerable.Range(0,w).TakeWhile(x=>edge(x,0)).Count();
+                int seam=Enumerable.Range(0,h).TakeWhile(y=>!edge(w-1,y)).Count();
+                var list=Find<Control>(frame,"IssueList");
+                int listTop=frame.PointToClient(list.PointToScreen(Point.Empty)).Y;
+                Require(tabWidth>w/3 && tabWidth<2*w/3 && seam>0 && seam<listTop,
+                    "The outline must follow the selected tab above the issue list.");
+                Require(Enumerable.Range(0,seam).All(y=>edge(tabWidth-1,y)) &&
+                    Enumerable.Range(tabWidth,w-tabWidth).All(x=>edge(x,seam)) &&
+                    Enumerable.Range(0,h).All(y=>edge(0,y) && (y<seam || edge(w-1,y))) &&
+                    Enumerable.Range(0,w).All(x=>edge(x,h-1)),
+                    "The green outline must connect the active tab to the entire results list.");
+            }
+        }
+
         static void CheckBasicOffline()
         {
             var scan=new CombinedScan { Assembly=true, HardwareChecked=true, Envelope=new Targets(.5,.5),
@@ -596,9 +637,15 @@ namespace FixtureChecker
                 form.Show();
                 Application.DoEvents();
                 CheckOptionLayout(form);
+                CheckSectionFrames(form,false);
                 var list=Find<DataGridView>(form,"IssueList");
                 Require(list.RowCount==2 && Findings<Advice>(list).Length==2,
                     "A new scan must start with two collapsed issue groups in this example.");
+                Capture(form,"frame-circuits");
+                Press(form,"HardwareTab");
+                CheckSectionFrames(form,true);
+                Capture(form,"frame-sealing");
+                Press(form,"CircuitTab");
                 CheckIssueTab(form,scan,0);
                 var pairs=list.Rows.Cast<DataGridViewRow>().Where(r=>r.Tag is Finding).ToArray();
                 Require(pairs.Length==2 && Find<Button>(form,"CollapseAll").Text.Trim()=="Collapse all",
@@ -629,6 +676,7 @@ namespace FixtureChecker
                 form.Size=form.MinimumSize;
                 Application.DoEvents();
                 CheckOptionLayout(form);
+                CheckSectionFrames(form,false);
                 Capture(form,"options-minimum");
                 Require(list.Font.Name=="Segoe UI Semibold" && list.Font.SizeInPoints>=11 &&
                     Find<Label>(form,"PairCount").Font.SizeInPoints>=10,"Small labels or thin results text.");
@@ -654,6 +702,9 @@ namespace FixtureChecker
                 Press(form,"HardwareTab");
                 CheckIssueTab(form,scan,1);
                 CheckOptionLayout(form);
+                CheckSectionFrames(form,true);
+                Press(form,"CircuitTab");
+                CheckSectionFrames(form,false);
                 form.Close();
             }
         }

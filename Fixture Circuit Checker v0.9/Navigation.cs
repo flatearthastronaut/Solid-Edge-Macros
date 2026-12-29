@@ -70,6 +70,7 @@ namespace FixtureChecker
         {
             public string Heading, Badge;
             public bool Active;
+            public int PointerHeight { get { return Math.Max(6,Font.Height/3); } }
             bool hover;
 
             public ResultTab(string name,string heading,Font font)
@@ -82,7 +83,6 @@ namespace FixtureChecker
                 Cursor=Cursors.Hand;
                 FlatStyle=FlatStyle.Flat;
                 FlatAppearance.BorderSize=0;
-                Margin=new Padding(4,0,4,0);
                 UseVisualStyleBackColor=false;
                 SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.UserPaint,true);
             }
@@ -93,7 +93,7 @@ namespace FixtureChecker
             {
                 var g=e.Graphics;
                 g.Clear(Color.White);
-                int point=Math.Max(6,Font.Height/3), h=Height-point, mid=h/2;
+                int point=PointerHeight, h=Height-point, mid=h/2;
                 Color fill=Active?Teal:Color.FromArgb(230,245,245);
                 if(hover && Enabled) fill=Active?Color.FromArgb(0,120,123):Color.FromArgb(208,236,236);
                 using(var b=new SolidBrush(fill))
@@ -134,6 +134,8 @@ namespace FixtureChecker
         void UpdateNavigation()
         {
             includeExternal.Enabled=includeHardware.Enabled=!busy && !standalone;
+            // A fresh file or circuits-only run can also reset the selected tab.
+            bool moved=!sectionButtons[section].Active;
             for(int i=0;i<2;i++)
             {
                 var button=sectionButtons[i];
@@ -141,7 +143,10 @@ namespace FixtureChecker
                 string suffix=i==1 && (snapshot==null || !snapshot.HardwareChecked) ? "Not checked" :
                     snapshot==null ? "" : (i==0 && cache==null) || snapshot.Circuits.Count==0 ? "Incomplete" :
                     count+" "+(count==1?"finding":"findings");
+                // Leave space under the inactive button for the frame line.
+                // Only the active tab extends into the page with its pointer.
                 button.Active=section==i;
+                button.Margin=new Padding(i==0?2:5,2,i==0?5:2,button.Active?0:button.PointerHeight+1);
                 button.Enabled=!busy;
                 button.Badge=suffix.EndsWith("finding") || suffix.EndsWith("findings")?count.ToString():suffix;
                 button.Text=button.Heading+(suffix==""?"":"   /   "+suffix);
@@ -150,6 +155,7 @@ namespace FixtureChecker
                 button.Image=Glyph(i==0?"integrity":"seal",button.ForeColor,26);
                 button.Invalidate();
             }
+            if(moved) sectionButtons[section].Parent.Invalidate();
             scanLabel.Text=snapshot==null?"":"Run "+scanNumber+"   /   "+
                 (snapshot.ExternalChecked ? snapshot.TubeCount+(snapshot.TubeCount==1?" external line":" external lines")+
                     (snapshot.HardwareChecked?" + hardware":"") : ScanScope(false,snapshot.HardwareChecked));

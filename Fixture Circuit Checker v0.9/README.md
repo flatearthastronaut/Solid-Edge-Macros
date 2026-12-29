@@ -4,6 +4,8 @@ Check hydraulic and air passages while designing the fixture. Once the hardware 
 
 ## Start here
 
+The yellow bar shows the active file, the parts to check and **Run checks**. The green outline connects the selected tab to its results. Switching tabs keeps the current scan.
+
 1. Open the assembly and finish any in-place edit. Run **Compiled Executables\Fixture Circuit Checker v0.9.exe**.
 2. Assemblies start in **All Visible Parts** each time you load a file. This includes eligible visible parts inside subassemblies, inactive parts and uncolored mates. To narrow the scan, open the parts list and choose **Select circuit parts** for colored passages and supported clamp ports, or check individual rows. Both buttons apply to the whole list even when search hides rows. Click **OK**.
 3. In **Options**, select **Include seals and plugs** when the hardware is in place. Select **Include external lines** to follow color-coded tubing. Both are off on a normal launch. Set the two minimums and maximum sensing diameter here. Click **Run checks**.
