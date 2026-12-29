@@ -38,13 +38,16 @@ namespace FixtureChecker
             public List<Finding> Pairs = new List<Finding>();
             public List<Finding> WithCounterbores;
             public HashSet<long> ChamberOpenings;
+            public HashSet<int> PlungerProfile;
 
             // Identical body files can have different installed pistons or
             // missing seals. Only reuse clearances for the same openings.
-            public bool SameOpenings(HashSet<long> openings)
+            public bool SameOpenings(HashSet<long> openings,HashSet<int> profile=null)
             {
-                return ChamberOpenings==openings ||
-                    (ChamberOpenings!=null && openings!=null && ChamberOpenings.SetEquals(openings));
+                return (ChamberOpenings==openings ||
+                    (ChamberOpenings!=null && openings!=null && ChamberOpenings.SetEquals(openings))) &&
+                    (PlungerProfile==profile ||
+                    (PlungerProfile!=null && profile!=null && PlungerProfile.SetEquals(profile)));
             }
 
             public void Measure(Targets envelope,Func<int,int,double> distance,Func<bool> cancel,Action<ScanProgress> progress,
@@ -56,7 +59,8 @@ namespace FixtureChecker
                 // feed color only after the local entrance rules reset them.
                 if (sensing!=null)
                     foreach (var tip in sensing) tip.First.InferredCircuit=tip.SensingFeedColor;
-                Pairs=Scan.Run(drilled,complete,envelope,distance,cancel,progress,out WithCounterbores,ChamberOpenings);
+                Pairs=Scan.Run(drilled,complete,envelope,distance,cancel,progress,out WithCounterbores,
+                    ChamberOpenings,PlungerProfile);
             }
 
             public LocalPart CopyFor(string name, Func<bool> cancel,List<Surface> existing=null)
@@ -64,7 +68,8 @@ namespace FixtureChecker
                 // On the second pass the tracer already has the surfaces for
                 // this occurrence. Reuse those exact instances for both sets
                 // so a selected gap still resolves to its connected circuit.
-                var copy = new LocalPart { Faces = existing ?? new List<Surface>(Faces.Count), ChamberOpenings=ChamberOpenings };
+                var copy = new LocalPart { Faces = existing ?? new List<Surface>(Faces.Count),
+                    ChamberOpenings=ChamberOpenings, PlungerProfile=PlungerProfile };
                 var local = new Dictionary<Surface,Surface>();
                 for (int i=0;i<Faces.Count;++i)
                 {
@@ -78,6 +83,7 @@ namespace FixtureChecker
                             throw new InvalidOperationException("Part faces changed. Reload the assembly.");
                         instance.InferredCircuit=face.InferredCircuit;
                         instance.ClearanceTapId=face.ClearanceTapId;
+                    instance.AccessWallId=face.AccessWallId;
                     }
                     local.Add(face,instance);
                 }
@@ -292,6 +298,8 @@ namespace FixtureChecker
             // Do not measure until color validation or explicit confirmation.
             var entrances=snapshot.Integrity.Where(r=>r.ChamberOpenings!=null).GroupBy(r=>r.First.Selection)
                 .ToDictionary(g=>g.Key,g=>new HashSet<long>(g.SelectMany(r=>r.ChamberOpenings)));
+            var plungers=snapshot.Integrity.Where(r=>r.PlungerProfile!=null).GroupBy(r=>r.First.Selection)
+                .ToDictionary(g=>g.Key,g=>new HashSet<int>(g.SelectMany(r=>r.PlungerProfile)));
             // The same stop file can be fed by different circuits or have
             // no mate. Inferred clearance colors belong to this instance only.
             var sensing=snapshot.Integrity.Where(r=>r.SensingFeedColor!=null).ToLookup(r=>r.First.Selection);
@@ -303,15 +311,17 @@ namespace FixtureChecker
                 var key = Tuple.Create(where.Part,where.Generation);
                 HashSet<long> openings;
                 entrances.TryGetValue(pair.Key,out openings);
+                HashSet<int> profile;
+                plungers.TryGetValue(pair.Key,out profile);
                 LocalPart local;
                 bool reusable=!sensing.Contains(pair.Key) && !String.IsNullOrWhiteSpace(where.Part);
-                if (reusable && cache.TryGetValue(key,out local) && local.SameOpenings(openings))
+                if (reusable && cache.TryGetValue(key,out local) && local.SameOpenings(openings,profile))
                     local = local.CopyFor(pair.Key,cancel,pair.Value);
                 else
                 using (var source = new SolidEdgeSource(pair.Key,session,allVisible))
                 {
                     where.Verify(source.Location(pair.Key));
-                    local = new LocalPart { Faces=pair.Value, ChamberOpenings=openings };
+                    local = new LocalPart { Faces=pair.Value, ChamberOpenings=openings, PlungerProfile=profile };
                     local.Measure(snapshot.Envelope,source.Distance,cancel,p => {
                             p.Part=pair.Key;
                             if (progress!=null) progress(p);

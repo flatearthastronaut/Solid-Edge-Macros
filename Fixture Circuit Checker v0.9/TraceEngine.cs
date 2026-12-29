@@ -17,6 +17,7 @@ namespace FixtureChecker
         string circuit;
 
         readonly HashSet<Surface> exterior = new HashSet<Surface>();
+        readonly Dictionary<Surface,Surface> accessRims=new Dictionary<Surface,Surface>();
 
         bool Boundary(Surface s)
         {
@@ -69,6 +70,25 @@ namespace FixtureChecker
             foreach (var skin in part.Where(s => s.Kind == Surface.Cylinder && s.Circuit == "" &&
                 adjacent[s].Count(p => p.Kind == Surface.Plane && Boundary(p)) >= 3))
                 exterior.Add(skin);
+            // Stop the network at a verified outside mouth just as at a flat
+            // deck. Keep the skin available to check other drills against it.
+            foreach (var seat in part.Where(f=>f.Inside && f.Counterdrill && f.ClosedEdges!=null && Koenig(f)))
+            {
+                var skins=adjacent[seat].Where(f=>f.Kind==Surface.Cylinder && !f.Inside &&
+                    f.Radius>seat.Radius && !seat.Coaxial(f)).ToArray();
+                if (skins.Length!=1 || adjacent[seat].Any(f=>f.Kind==Surface.Plane)) continue;
+                var skin=skins[0];
+                var rim=seat.Edges.Intersect(skin.Edges).ToArray();
+                if (rim.Length!=1 || !seat.ClosedEdges.Contains(rim[0])) continue;
+                // The inward end of the counterdrill must lead into the
+                // body. A side or far-end breakout must stay in review.
+                var shoulder=SeatShoulder(seat);
+                if ((shoulder-skin.Point).Radial(skin.Normal)+seat.Radius>=skin.Radius ||
+                    !adjacent[seat].Any(c=>c.Kind==Surface.Cone && (c.Mid-shoulder).Dot(seat.Normal)>0 &&
+                        adjacent[c].Any(p=>p.Inside && p.Radius<seat.Radius && seat.Coaxial(p)))) continue;
+                accessRims.Add(seat,skin);
+            }
+            foreach (var skin in accessRims.Values) exterior.Add(skin);
             foreach (var lip in part.Where(SharedSaeCollar)) relief.Add(lip);
 
             // An oversize access cut OUTSIDE a counterdrill can meet a screw
@@ -86,7 +106,9 @@ namespace FixtureChecker
         static string SizeOfSeat(Surface f)
         {
             if (f.Diameter(.199)) return "Koenig 5 mm";
-            if (f.Diameter(.238)) return "Koenig 6 mm";
+            // A 6.05 mm native seat is .238189 in, outside the rounding
+            // allowance for the inch preset. Keep other size limits intact.
+            if (f.Diameter(.238) || (f.Counterdrill && f.Diameter(6.05/25.4))) return "Koenig 6 mm";
             if (f.Diameter(.278)) return "Koenig 7 mm";
             if (f.Diameter(.317)) return "Koenig 8 mm";
             if (f.Diameter(.396)) return "Koenig 10 mm";
@@ -109,8 +131,14 @@ namespace FixtureChecker
             {
                 face.InferredCircuit=null;
                 face.ClearanceTapId=null;
+                face.AccessWallId=null;
             }
             var graph = new TraceEngine(faces,null) { placement=new Pose() };
+            foreach (var access in graph.accessRims)
+            {
+                access.Key.AccessWallId=access.Value.Id;
+                graph.exterior.Remove(access.Value);
+            }
             var skip = graph.SaeEntrances(cancel);
             graph.FaceSealRecesses(skip,cancel);
             // Always retain the previous exclusions for exterior rounds and
@@ -188,12 +216,19 @@ namespace FixtureChecker
         // On an angled or interrupted entrance the bounding-box midpoint is
         // not the seat midpoint. Recover the complete inner circular end from
         // the extreme along the best-conditioned coordinate of the drill.
-        static V SeatDatum(Surface f)
+        static V SeatShoulder(Surface f)
         {
             int j = Enumerable.Range(0,3).OrderByDescending(i => Math.Abs(f.Axis[i])).First();
             double a = f.Axis[j], edge = a > 0 ? f.High[j] : f.Low[j];
             double center = edge - Math.Sign(a)*f.Radius*Math.Sqrt(Math.Max(0,1-a*a));
-            return f.Point + f.Normal*((center-f.Origin[j])/a + .3/25.4);
+            return f.Point + f.Normal*((center-f.Origin[j])/a);
+        }
+
+        static V SeatDatum(Surface f)
+        {
+            // The existing Koenig library reference lies .3 mm inboard
+            // of the end of the counterdrill, independent of the OD shape.
+            return SeatShoulder(f)+f.Normal*(.3/25.4);
         }
 
         // Identify the access geometry without requiring, or making any
@@ -214,7 +249,8 @@ namespace FixtureChecker
             // A mirror or part copy may lose its native hole definition. A
             // diameter by itself cannot distinguish a plug from a dowel seat.
             if (!seat.Counterdrill && (seat.NativeHole || assembly == null || !assembly.Parts.Any(p =>
-                p.Family.StartsWith("Koenig ") && (p.Pose.Offset-assembly.Plate.World(datum)).Length <= Position)))
+                p.Pose!=null && p.Family!=null && p.Family.StartsWith("Koenig ") &&
+                (p.Pose.Offset-assembly.Plate.World(datum)).Length <= Position)))
             {
                 Add("Review","Open end",seat,"Possible " + family + " seat. Verify the counterdrill and required closure.");
                 return true;

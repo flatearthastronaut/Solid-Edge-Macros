@@ -35,7 +35,16 @@ namespace FixtureChecker
             else if (!part.Valid) reason = part.Problem + ".";
             else if (family != (part.Family == Hardware.Hp5on ? "SAE #2" : part.Family))
                 reason = "Wrong plug family or size.";
-            else if (atSeat == 0) reason = "Plug is off center or at the wrong depth.";
+            else if (atSeat == 0)
+            {
+                V delta=PlugShoulder(part)-point;
+                double depth=delta.Dot(axis);
+                reason = delta.Radial(axis)<=Position && Math.Abs(depth)>Position &&
+                    PlugOutward(part).Dot(axis)<=-Parallel ?
+                    String.Format("Plug is {0:0.000} in {1} from the expected seat. Check depth.",
+                        Math.Abs(depth),depth<0 ? "outward" : "inward") :
+                    "Plug is off center or at the wrong depth.";
+            }
             else if (PlugOutward(part).Dot(axis) > -Parallel)
                 reason = "Plug is tilted or reversed.";
             else if (!claimed.Add(part)) reason = "Plug already belongs to a different opening.";

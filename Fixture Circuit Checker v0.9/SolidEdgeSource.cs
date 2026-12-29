@@ -502,8 +502,18 @@ namespace FixtureChecker
             // shared topological edge survives even where full circles do not.
             var edges = (G.Edges)Keep(item, face.Edges);
             surface.Edges = new int[edges.Count];
+            // Limit the extra native query to possible counterdrill rims.
+            // An unreadable or interrupted edge cannot establish an opening.
+            var closed=surface.Inside && surface.Counterdrill ? new List<int>() : null;
             for (int j = 0; j < surface.Edges.Length; j++)
-                surface.Edges[j] = ((G.Edge)Keep(item, edges.Item(j + 1))).ID;
+            {
+                var edge=(G.Edge)Keep(item,edges.Item(j+1));
+                surface.Edges[j]=edge.ID;
+                if (closed!=null)
+                    try { if (edge.IsClosed) closed.Add(surface.Edges[j]); }
+                    catch (COMException) { }
+            }
+            if (closed!=null) surface.ClosedEdges=closed.ToArray();
         }
 
         // A rectangular range includes open space beside an L-shaped

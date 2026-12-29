@@ -16,6 +16,8 @@ namespace FixtureChecker
                 RuleTests.Run();
                 StageTests.Run();
                 PistonTests.Run();
+                TurnedAccessTests.Run();
+                PlungerBoreTests.Run();
                 GuidanceTests.Run();
                 IssueArtTests.Run();
                 CheckProgress();
@@ -49,6 +51,8 @@ namespace FixtureChecker
                     using (new OleMessageFilter()) CheckLive();
                 if (args.Contains("-Network17729", StringComparer.OrdinalIgnoreCase))
                     using (new OleMessageFilter()) Network17729Tests.Run();
+                if (args.Contains("-Network18895", StringComparer.OrdinalIgnoreCase))
+                    using (new OleMessageFilter()) Network18895Tests.Run();
                 if (args.Contains("-Network17732", StringComparer.OrdinalIgnoreCase))
                 {
                     Application.EnableVisualStyles();

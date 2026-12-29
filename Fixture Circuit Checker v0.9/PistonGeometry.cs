@@ -111,6 +111,7 @@ namespace FixtureChecker
             if (!faces.Any(f=>f.Kind==Surface.Cylinder && f.Circuit!="")) yield break;
             var engine=new TraceEngine(faces,null);
             foreach (var chamber in engine.Chambers(cancel)) yield return chamber.Wall;
+            foreach (var plunger in engine.PlungerCandidates(cancel)) yield return plunger.Wall;
         }
 
         // A drill tip can break into a chamber without its cylindrical wall

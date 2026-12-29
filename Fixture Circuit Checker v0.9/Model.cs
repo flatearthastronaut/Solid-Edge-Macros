@@ -23,6 +23,10 @@ namespace FixtureChecker
         // An interrupted SAE spotface may have several walls sharing a
         // floor with other ports. Keep only the verified local tap ID.
         public int? ClearanceTapId;
+        // A closed edge on a native counterdrill can be the complete rim
+        // of a drilled access opening through a curved outer surface.
+        public int[] ClosedEdges;
+        public int? AccessWallId;
         public bool Counterdrill, NativeHole, Inside;
         public double[] Low, High, Axis, Origin;
         public double Radius;
@@ -243,6 +247,7 @@ namespace FixtureChecker
         // Local face pairs for this occurrence only, populated when the
         // piston trace confirms the intended entrances to a chamber.
         public long[] ChamberOpenings;
+        public int[] PlungerProfile;
         public V Focus;
         public Hardware Mate;
         public int MateFace;

@@ -130,6 +130,7 @@ namespace FixtureChecker
         // a single pattern feature may own ports on opposite sides of a plate.
         private sealed class Bore
         {
+            public Bore PlungerFeed;
             public readonly List<Surface> Faces = new List<Surface>();
             public string Circuit = "";
             public readonly HashSet<int> Edges = new HashSet<int>();
@@ -174,7 +175,7 @@ namespace FixtureChecker
             return a == "" || b == "" || a == b;
         }
 
-        private static List<Bore> BuildBores(List<Surface> faces)
+        private static List<Bore> BuildBores(List<Surface> faces,HashSet<int> plungerProfile)
         {
             var adjacent = new Dictionary<int, List<Surface>>();
             foreach (var f in faces)
@@ -264,7 +265,18 @@ namespace FixtureChecker
                         if (Compatible(bore.Circuit, end.ClearanceCircuit)) bore.Add(end);
                     foreach (var neighbor in joins[c]) if (!seen.Contains(neighbor)) queue.Enqueue(neighbor);
                 }
-                bores.Add(bore);
+                // Preserve the mechanical bore as a clearance target for
+                // unrelated passages. Only its own feed opens into it.
+                if (plungerProfile!=null && bore.Circuit!="" && bore.Faces.Any(f=>plungerProfile.Contains(f.Id)))
+                {
+                    var feed=new Bore();
+                    var mechanical=new Bore { PlungerFeed=feed };
+                    foreach (var f in bore.Faces)
+                        (plungerProfile.Contains(f.Id) ? mechanical : feed).Add(f);
+                    bores.Add(feed);
+                    bores.Add(mechanical);
+                }
+                else bores.Add(bore);
             }
             return bores;
         }
@@ -282,12 +294,12 @@ namespace FixtureChecker
         // the undercut drill in that case, and could still highlight the lip.
         public static List<Finding> Run(List<Surface> drilled, List<Surface> complete, Targets targets,
             Func<int,int,double> distanceInches, Func<bool> cancelled, Action<ScanProgress> progress,
-            out List<Finding> withCounterbores, HashSet<long> chamberOpenings=null)
+            out List<Finding> withCounterbores, HashSet<long> chamberOpenings=null,HashSet<int> plungerProfile=null)
         {
             if (cancelled()) throw new OperationCanceledException();
             bool distinct=drilled.Count!=complete.Count;
-            var bores=BuildBores(drilled);
-            var full=distinct ? BuildBores(complete) : bores;
+            var bores=BuildBores(drilled,plungerProfile);
+            var full=distinct ? BuildBores(complete,plungerProfile) : bores;
             int total=bores.Count(b=>b.Circuit!="")+(distinct ? full.Count(b=>b.Circuit!="") : 0);
             // An isolated painted block-off can legitimately leave zero
             // eligible drilled bores when counterbores are excluded.
@@ -336,7 +348,7 @@ namespace FixtureChecker
                     // Each source has a recognized circuit. Skip every pair on
                     // that circuit, including separate branches without a shared
                     // edge. An unclassified bore still uses the other-hole limit.
-                    if (visited.Contains(other) || first.Circuit == other.Circuit) continue;
+                    if (visited.Contains(other) || first.Circuit == other.Circuit || other.PlungerFeed==first) continue;
                     double target = other.Circuit.Length == 0 ? targets.Holes : targets.Passages;
                     bool shared = first.Edges.Overlaps(other.Edges);
                     Finding minimum = null, unreadable = null;
@@ -345,6 +357,7 @@ namespace FixtureChecker
                         foreach (var b in other.Faces)
                         {
                             if (shared && !a.Edges.Intersect(b.Edges).Any()) continue;
+                            if (shared && (a.AccessWallId==b.Id || b.AccessWallId==a.Id)) continue;
                             // Keep looking for other contacts on this pair of
                             // stepped bores. A measured gap is never exempt.
                             if (shared && chamberOpenings!=null && chamberOpenings.Contains(FacePair(a.Id,b.Id))) continue;

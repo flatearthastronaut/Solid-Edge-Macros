@@ -25,7 +25,7 @@ namespace FixtureChecker
         sealed class HelpWindow : Form
         {
             readonly CheckerWindow owner;
-            static readonly string[] names={"Starting a check","Reviewing findings","Clearance rules","Circuit tracing","Connections","Plugs and seals","Piston chambers","External lines","Fitting threads","Air sensing"};
+            static readonly string[] names={"Starting a check","Reviewing findings","Clearance rules","Circuit tracing","Connections","Plugs and seals","Pistons and plungers","External lines","Fitting threads","Air sensing"};
             static readonly string[] icons={"assembly","overview","clearance","trace","integrity","seal","seal","external","threads","inlet"};
             static readonly string[] diagrams={"picker","findings","counterbores","path","joint","plug","piston","external","threads","sensing"};
             readonly ToolTip hints=new ToolTip {InitialDelay=350,ReshowDelay=100,AutoPopDelay=12000,ShowAlways=true};
@@ -139,22 +139,22 @@ namespace FixtureChecker
 
                 sections[5]=Topic("Verify plugs and seals",
                     "scan","Start a full assembly check",
-                    "Open Sealing & Plugging and choose Run full check to scan again with hardware. You can also select Include seals and plugs before Run checks. A seated plug can turn a possible flow path into a dead end.",
-                    "seal","Check the seat and alignment",
-                    "Check plug size, axis and depth at SAE and Koenig (CV) seats. Each face seal needs its own correctly seated ring. A .250 in recess must be .052 in deep with a smaller concentric feed.",
+                    "Choose Run full check in Sealing & Plugging or select Include seals and plugs before Run checks. Each face seal needs a seated ring. A .250 in recess needs .052 in depth and a smaller concentric feed.",
+                    "seal","Check plug access and seating",
+                    "At the outside diameter, a recognized Koenig (CV) counterdrill provides plug access. Only its own rim is exempt from contact warnings. The full check verifies plug size, orientation and seating position at SAE and Koenig seats.",
                     "error","Investigate file and solid errors",
                     "A broken link can leave a name and placement. Resolve the file before concluding a part is missing. An imported plug may match its seat even when Solid Edge reports an invalid solid.",
                     "info","Know what the results establish",
                     "The list shows only items to fix or review. Verify purchased internals, banjo seals, seal material and compression separately. This geometry review cannot certify flow, pressure capability or leak tightness.");
-                sections[6]=Topic("Check the seal between piston chambers",
+                sections[6]=Topic("Check piston chambers and plunger feeds",
                     "assembly","Show the body, piston and O-ring",
                     "Choose All Visible Parts to include each chuck. Run a check with Include seals and plugs on to verify the ring. A circuits-only check leaves the seal check pending.",
                     "integrity","Check where the passages open",
                     "Recognized chamber feeds can open into the piston bore without a contact warning. Check where each feed opens relative to the piston seal. Ports on the same side can still share a chamber.",
                     "error","Locate a missing piston O-ring",
-                    "In Sealing & Plugging, expand the issue and click its location. Check the groove, show or install the matching ring and run again.",
-                    "review","Verify the rest of the stroke separately",
-                    "The checker uses the modeled piston position. Verify sealing throughout the stroke and check ring compression separately.");
+                    "In Sealing & Plugging, click the location. Check the groove, show or install the matching ring and run again. Verify sealing and ring compression throughout the stroke separately.",
+                    "review","Recognize a plunger delivery point",
+                    "In a stepped bore fed from the end, one aligned, close-fitting plunger stops the trace before the running bore and covered retainer or vent holes. Missing, shifted or ambiguous plungers keep the usual checks.");
                 sections[7]=Topic("Trace external lines in an assembly",
                     "assembly","Show the plumbing in Solid Edge",
                     "Select the drilled parts and clamps. Show both ends of each tube and its fittings. A matching side line on the same clamp can explain an unused mounting inlet.",

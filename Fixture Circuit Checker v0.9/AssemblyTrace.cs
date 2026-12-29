@@ -177,11 +177,12 @@ namespace FixtureChecker
                 ++inconsistencies;
             }
             int chambers=paths.Sum(p=>p.Chambers.Count);
+            int plungers=paths.Sum(p=>p.Faces.Count(p.Body.plungerFeeds.Contains));
             // An alternate feed explains a branch ending at one component.
             // Never use it as a supply for another component or a mixed path.
             bool alternateInlet=tubes==0 && chambers==0 && paths.Count(p=>p.ClampPort)==1 &&
                 paths.Any(p=>p.ExternallyPlumbed && p.Feed.Circuit==label);
-            int crossings=0, terminals=chambers, supplies=0, plugs=0, unknown=0, exposed=0, stops=0, aligned=0;
+            int crossings=0, terminals=chambers+plungers, supplies=0, plugs=0, unknown=0, exposed=0, stops=0, aligned=0;
             foreach (var m in paths.SelectMany(p => p.Ends))
             {
                 // The fixture side owns the joint and any associated ring.
@@ -274,7 +275,7 @@ namespace FixtureChecker
             // Count only external flow ports. A joint continues a path, a plug
             // stops it and an exposed gland cannot deliver to another part.
             // A single known inlet or outlet cannot form a through path.
-            bool closed = chambers==0 && paths.All(p => !p.ClampPort && p.Ends.All(m => m.OpenJoin));
+            bool closed = chambers+plungers==0 && paths.All(p => !p.ClampPort && p.Ends.All(m => m.OpenJoin));
             bool externalStop=alternateInlet && terminals==1 && supplies==0;
             bool dead = !externalStop && (!includeHardware || root.assembly != null) && unknown == 0 && (terminals == 0 || terminals+supplies < 2)
                 && (!paths.All(p => p.Cap) || exposed != 0);
@@ -292,9 +293,10 @@ namespace FixtureChecker
             if (aligned!=0) issues.Add(Quantity(aligned,"aligned port")+" with unverified flow and sealing.");
             if (unknown>aligned) issues.Add(Quantity(unknown-aligned,"unresolved end")+".");
             var summary = String.Join(", ",Quantity(paths.Select(p => p.Body).Distinct().Count(),"part"),
-                Quantity(crossings/2,"joint"),Quantity(terminals+supplies-chambers,includeHardware ? "external port" : "possible flow opening"),
+                Quantity(crossings/2,"joint"),Quantity(terminals+supplies-chambers-plungers,includeHardware ? "external port" : "possible flow opening"),
                 Quantity(plugs,includeHardware ? "matched plug" : "access seat"))+".";
             if (chambers>0) summary+=" "+Quantity(chambers,"piston chamber")+".";
+            if (plungers>0) summary+=" "+Quantity(plungers,"plunger")+".";
             if (sensing>0) summary+=" "+Quantity(sensing,"air sensing outlet")+".";
             if (externalStop) summary="Externally plumbed component. Alternate inlet. "+summary;
             if (tubes>0) summary+=" "+Quantity(tubes,"external line")+", "+Quantity(paths.Count(p=>p.Fitting),"fitting")+".";

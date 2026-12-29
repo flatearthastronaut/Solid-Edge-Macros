@@ -14,7 +14,6 @@ namespace FixtureChecker
         {
             var candidates=selected.Where(b=>b.adjacent.Keys.Any(s=>s.Circuit!=""))
                 .SelectMany(b=>b.Chambers(cancel).Select(c=>new { Body=b, Chamber=c })).ToList();
-            if (candidates.Count==0) return;
             var equipment=new List<TraceEngine>(selected);
             if (seals)
                 foreach (var part in inventory.SupportParts.Where(p=>p.Count>0))
@@ -23,6 +22,9 @@ namespace FixtureChecker
                     equipment.Add(new TraceEngine(part,null) {
                         selection=name, placement=inventory.SupportLocations[name].Placement });
                 }
+            foreach (var body in selected.Where(b=>b.adjacent.Keys.Any(f=>f.Circuit!="")))
+                body.IdentifyPlungers(equipment,cancel);
+            if (candidates.Count==0) return;
             var grooves=new List<Groove>();
             var rings=new List<PistonRing>();
             foreach (var b in equipment)
