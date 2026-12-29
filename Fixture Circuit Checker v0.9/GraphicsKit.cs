@@ -70,8 +70,96 @@ namespace FixtureChecker
             return points;
         }
 
+        static HatchBrush SectionHatch()
+        {
+            return new HatchBrush(HatchStyle.ForwardDiagonal,Color.FromArgb(167,197,206),
+                Color.FromArgb(219,234,240));
+        }
+
+        // A small section through the plate, using the same water, steel and
+        // amber wall as the expanded gap diagram. The right drill is shown
+        // from the side when its axis is perpendicular to the left one.
+        static void BoreGap(Graphics g,bool perpendicular)
+        {
+            using(var plate=SectionHatch())
+            using(var border=new Pen(Steel,1))
+            using(var wall=new SolidBrush(Orange))
+            using(var passage=new SolidBrush(Water))
+            using(var edge=new Pen(Ink,1.25f))
+            using(var arrow=new SolidBrush(Ink))
+            {
+                g.FillRectangle(plate,1,2,32,18);
+                g.DrawRectangle(border,1,2,32,18);
+                g.FillEllipse(passage,3,5,12,12);
+                g.DrawEllipse(edge,3,5,12,12);
+                if(perpendicular)
+                {
+                    var drill=Points(19,3, 30,3, 30,16, 24.5f,19, 19,16);
+                    g.FillPolygon(Brushes.White,drill);
+                    g.DrawPolygon(edge,drill);
+                    g.FillEllipse(Brushes.LightSteelBlue,19,1,11,4);
+                    g.DrawEllipse(edge,19,1,11,4);
+                }
+                else
+                {
+                    g.FillEllipse(Brushes.White,19,5,12,12);
+                    g.DrawEllipse(edge,19,5,12,12);
+                }
+                g.FillRectangle(wall,15.7f,4,2.6f,14);
+                g.DrawLine(edge,6,11,14,11);
+                g.DrawLine(edge,20,11,28,11);
+                g.FillPolygon(arrow,Points(15,11,10,8.5f,10,13.5f));
+                g.FillPolygon(arrow,Points(19,11,24,8.5f,24,13.5f));
+            }
+        }
+
+        // Section through a small open sensing tip. The three short strokes
+        // fan out above the face so the air outlet stays visibly open.
+        static void SensingOrifice(Graphics g)
+        {
+            using(var metal=SectionHatch())
+            using(var cut=new Pen(Ink,1.2f))
+            using(var air=new SolidBrush(Water))
+            using(var jet=Stroke(Teal,1.8f))
+            {
+                g.FillRectangle(air,10,8,14,13);
+                foreach(var side in new[]{Points(1,8,15,8,15,13,10,16,10,21,1,21),
+                    Points(33,8,19,8,19,13,24,16,24,21,33,21)})
+                {
+                    g.FillPolygon(metal,side);
+                    g.DrawPolygon(cut,side);
+                }
+                g.DrawLine(jet,17,5,17,1);
+                g.DrawLine(jet,13,5.5f,9.5f,2.5f);
+                g.DrawLine(jet,21,5.5f,24.5f,2.5f);
+            }
+        }
+
+        // A round cord has a soft highlight along the top of its curved
+        // surface. Layer progressively narrower strokes toward the light,
+        // leaving the center transparent on both tab backgrounds.
+        static void ORing(Graphics g,Color ink)
+        {
+            bool light=ink.GetBrightness()>.8f;
+            Color shade=light ? Color.FromArgb(46,136,141) : Color.FromArgb(6,32,40);
+            Color middle=light ? Color.FromArgb(158,218,220) : Color.FromArgb(13,82,90);
+            Color glint=light ? Color.White : Color.FromArgb(156,232,229);
+            using(var outside=new Pen(shade,5.2f))
+            using(var body=new Pen(middle,3.9f))
+            using(var gleam=new LinearGradientBrush(new PointF(3,4),new PointF(20,18),glint,middle))
+            using(var shine=new Pen(gleam,1.65f))
+            {
+                g.DrawEllipse(outside,3.25f,6.3f,17.5f,11.4f);
+                g.DrawEllipse(body,3.05f,5.95f,17.5f,11.4f);
+                g.DrawEllipse(shine,2.9f,5.4f,17.5f,11.4f);
+            }
+        }
+
         public static Bitmap Icon(string key, int size, Color ink)
         {
+            if(key=="betweenCircuits" || key=="otherHoles" || key=="outlet")
+                return Paint((int)Math.Round(size*34.0/22),size,34,22,Color.Transparent,
+                    g=>{ if(key=="outlet") SensingOrifice(g); else BoreGap(g,key=="otherHoles"); });
             return Paint(size,size,24,24,Color.Transparent,delegate(Graphics g)
             {
                 using (Pen p = Stroke(ink,size <= 16 ? 2.3f : 2.05f))
@@ -172,18 +260,11 @@ namespace FixtureChecker
                             }
                             break;
                         case "seal":
-                            g.DrawEllipse(p,2,5,20,12);
-                            g.DrawEllipse(p,6.5f,8.5f,11,5);
-                            g.DrawArc(p,2,8,20,12,0,180);
+                            ORing(g,ink);
                             break;
                         case "recess":
                             g.DrawLines(p,Points(1,4, 5,4, 5,11, 9,11, 9,21, 1,21));
                             g.DrawLines(p,Points(23,4, 19,4, 19,11, 15,11, 15,21, 23,21));
-                            break;
-                        case "outlet":
-                            g.DrawLines(p,Points(3,14, 3,20, 21,20, 21,14));
-                            g.DrawLine(p,12,2,12,15);
-                            g.DrawLines(p,Points(7,7, 12,2, 17,7));
                             break;
                         case "threads":
                             g.DrawRectangle(p,4,2,16,5);

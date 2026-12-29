@@ -563,6 +563,29 @@ namespace FixtureChecker
                 options.PointToScreen(new Point(0,options.Height)).Y<=Find<Button>(form,"CircuitTab").PointToScreen(Point.Empty).Y,
                 "The options or circuit tabs are out of order.");
             Require(exclude.Right<=exclude.Parent.ClientSize.Width,"The counterbore option was clipped.");
+            var between=Find<TextBox>(options,"Passages").Parent.Controls.OfType<PictureBox>().Single();
+            var other=Find<TextBox>(options,"Holes").Parent.Controls.OfType<PictureBox>().Single();
+            var tip=Find<TextBox>(options,"MaxSensingDiameter").Parent.Controls.OfType<PictureBox>().Single();
+            var seal=hardware.Parent.Controls.OfType<PictureBox>().Single();
+            foreach(var picture in new[]{between,other,tip,seal})
+                Require(picture.Visible && picture.Width>=picture.Image.Width && picture.Height>=picture.Image.Height &&
+                    !String.IsNullOrWhiteSpace(form.TestToolTip(picture)),"An option diagram is clipped or missing its tooltip.");
+            Require(between.Image.Width>between.Image.Height && between.Image.Size==other.Image.Size &&
+                !Object.ReferenceEquals(between.Image,other.Image),"Parallel and perpendicular holes need distinct diagrams.");
+            Require(tip.Image.Size==between.Image.Size && !Object.ReferenceEquals(tip.Image,other.Image),
+                "The open sensing orifice needs its own cutaway.");
+            foreach(var label in new[]{between,other,tip}.Select(p=>p.Parent.Controls.OfType<Label>().First()))
+                Require(label.Width>=label.PreferredWidth,"The bore diagram left too little space for the option label.");
+            foreach(var ring in new[]{seal.Image,Find<Button>(form,"HardwareTab").Image}.Cast<Bitmap>())
+            {
+                // Both tab states and the checkbox should show an open center
+                // surrounded by a rounded cord with a visible shading range.
+                int x=ring.Width/2;
+                var cord=Enumerable.Range(0,ring.Height/2).Select(y=>ring.GetPixel(x,y)).Where(c=>c.A>180).ToArray();
+                Require(ring.GetPixel(x,ring.Height/2).A==0 && cord.Length>=3 &&
+                    cord.Max(c=>c.GetBrightness())-cord.Min(c=>c.GetBrightness())>.1f,
+                    "The O-ring must have a transparent center and a shaded cross section.");
+            }
             foreach (var key in new[]{"IncludeHardware","IncludeExternal","ExcludeCounterbores","Passages","Holes",
                 "MaxSensingDiameter","Cutoff","HighlightAll","Reset","CircuitTab","HardwareTab","QuickGuide","HowTo"})
             {

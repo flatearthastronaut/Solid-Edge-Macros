@@ -145,8 +145,8 @@ namespace FixtureChecker
             var mismatch=Check("Thread mismatch","Thread mismatch. Port and fitting pitches differ.","Error");
             var unknown=Check("Fitting","Thread unverified. No thread on fitting.");
             var conflict=Check("Fitting","Plug and fitting occupy the same port.","Error");
-            var first=Check("Fitting seal","Threads match. Check seating and seal.");
-            var second=Check("Fitting seal","Threads match. Check seating and seal.");
+            var first=Check("Fitting","Threads match 7/16-20 UNF RH.","Matched");
+            var second=Check("Fitting","Threads match M12x1.5 RH.","Matched");
             var joint=Check("Connection","Fitting reaches the drilled port.","Matched");
             var rows=new[] {unknown,first,second,mismatch,conflict,joint};
             foreach (var row in rows) row.External=true;
@@ -155,18 +155,15 @@ namespace FixtureChecker
             var placement=Check("Fitting","Fitting is tilted or reversed.","Error");
             var all=Advice.Groups(rows.Concat(new[]{placement}),new Finding[0]);
             var hardware=all.Where(g=>g.Tab==1).ToList();
-            Require(hardware.Count==4 && hardware.Take(2).All(g=>g.Error) &&
+            Require(hardware.Count==3 && hardware.Take(2).All(g=>g.Error) &&
                 hardware.Skip(2).All(g=>!g.Error) && all.Single(g=>g.Tab==0).Items.Single()==placement,
                 "Separate external fitting reviews and fixes from ordinary fitting placement.");
             Require(hardware.Single(g=>g.Icon=="threadMismatch").Items.Single()==mismatch &&
                 hardware.Single(g=>g.Icon=="threadUnknown").Items.Single()==unknown &&
                 hardware.Single(g=>g.Title.Contains("plug and a fitting")).Items.Single()==conflict,
                 "Thread mismatch, uncertain evidence and a competing plug require different actions.");
-            var seals=hardware.Single(g=>g.Icon=="fittingSeal");
-            Require(seals.Items.SequenceEqual(new object[]{first,second}) &&
-                seals.Title.StartsWith("2 fitting seals") && seals.Hint.Contains("Threads match") &&
-                seals.Action.Contains("Threads match"),
-                "Each matched thread retains its seat and seal review even when the group is expanded.");
+            Require(!Advice.Groups(new[]{first,second,joint},new Finding[0]).Any(),
+                "A scan containing only matched fittings and joints must show no issues.");
         }
 
         static void PistonSeals()

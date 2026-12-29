@@ -24,7 +24,7 @@ namespace FixtureChecker
             if (row.Check=="Fitting" && row.External) return 1;
             switch (row.Check)
             {
-                case "Thread mismatch": case "Fitting seal":
+                case "Thread mismatch":
                 case "O-ring": case "Piston O-ring": case "Transfer": case "Block-off":
                 case "Unfed recess": case "Banjo feed": case "Air outlet":
                     return 1;
@@ -87,7 +87,6 @@ namespace FixtureChecker
                 case "Hydraulic inlet": case "Air inlet":
                     return Starts(row,"Coupler has a missing file link") ? "inletFile" : "inlet";
                 case "Thread mismatch": return "threadMismatch";
-                case "Fitting seal": return "fittingSeal";
                 case "Fitting":
                     // An ordinary SAE fitting placement and a plug occupying
                     // the same port as a stem need different corrective actions.
@@ -263,11 +262,6 @@ namespace FixtureChecker
                     Set("threadUnknown",Count(n,"fitting thread needs","fitting threads need")+" verification",
                         "The checker could not confirm both thread callouts.",
                         "Check the port and fitting specifications. Add missing Thread features and run again.");
-                    break;
-                case "fittingSeal":
-                    Set("fittingSeal",Count(n,"fitting seal needs","fitting seals need")+" review",
-                        "Threads match. Check the seating surface and seal.",
-                        "Threads match. Confirm the fitting seats correctly and has the required seal.");
                     break;
                 case "fittingConflict":
                     Set("inlet",Count(n,"port has","ports have")+" both a plug and a fitting",

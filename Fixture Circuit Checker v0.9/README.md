@@ -49,9 +49,8 @@ Use a Solid Edge **Thread** feature on the fitting end that enters the port. Use
 
 - **Fix — Fitting thread mismatch.** Compare the fitting and port callouts with the intended size, pitch, series and hand. Correct the fitting or the tapped port and run the checks again.
 - **Review — Fitting thread needs verification.** The checker could not establish a unique match from the available thread data. Check both specifications and add any missing features.
-- **Review — Threads match.** Check that the fitting seats correctly and has the required seal. A thread match alone cannot verify seating, seal compression or leak tightness.
 
-An open or ambiguous connection remains under **Circuit Clearance & Connections**. A plug and a fitting occupying the same port need correction even if their threads agree.
+Matching threads produce no finding. Seal and plug checks run independently. A plug and a fitting occupying the same port still require correction. Verify fitting seating, seal compression and leak tightness separately. Open or ambiguous connections stay under **Circuit Clearance & Connections**.
 
 ## Review results
 
@@ -179,7 +178,7 @@ Run `Test.cmd -Network17734` with Assembly 17734.asm active and both clamps visi
 
 Run `Test.cmd -Network18722` with ASSEMBLY_18722.asm active. This opt-in UI test checks all six blue Hole_70 connections and O-rings with **Select circuit parts** and the **All Visible Parts** default. Both runs check the two Hole_54 and two Hole_56 ports against the four matching gripper openings and individual .250 OD rings. The gripper bodies stay outside both clearance lists. The test verifies the six .040 in Hole_19 outlets at the .0625 in limit, then lowers the limit to .039 in and checks that the same tips require color again. It also checks the 15 tubes, 30 socket matches, 22 fitting outlets, two possible cross-feeds between dull and plastic styles, both component labels, the gap slider, closest points, joint and full-path previews, view reset and activation cleanup.
 
-The full 18722 run also checks 22 distinct 7/16-20 UNF right-hand thread pairs, including 12 plate taps and 10 clamp inlets. It verifies that selecting a fitting highlights the engaged walls and that the seating and seal checks remain under review. The offline tests cover wrong sizes, pitches, series and hands, conflicting evidence, unthreaded parts and unrelated threads at the other end of a fitting.
+The full 18722 run also checks 22 distinct 7/16-20 UNF right-hand thread pairs, including 12 plate taps and 10 clamp inlets. Matching pairs stay out of the findings. The offline tests cover wrong sizes, pitches, series and hands, conflicting evidence, unthreaded parts and unrelated threads at the other end of a fitting.
 
 Run `Test.cmd -Piston17733` on that same assembly to test each missing ring separately. The test omits one occurrence at a time from the in-memory copy, verifies the failing groove and the five remaining matches, previews the empty middle groove on both chucks and checks a manual selection of the two bodies. It never changes component visibility or removes a CAD part.
 

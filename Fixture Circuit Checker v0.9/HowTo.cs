@@ -171,8 +171,8 @@ namespace FixtureChecker
                     "Apply a Thread feature to the fitting end that enters the port. Use a tapped Hole or internal Thread feature on the port. The Thread face style alone gives no pitch.",
                     "error","Fix a thread mismatch",
                     "Click the row to locate the joint. Compare both callouts with the design. Check the thread size, pitch, series and hand before changing either part.",
-                    "review","Review the remaining checks",
-                    "If a thread is unverified, check both specifications and add any missing features. When threads match, confirm the fitting seats correctly and has the required seal.");
+                    "review","Review unverified threads",
+                    "Check both specifications and add any missing features. Matching threads produce no warning. Seal and plug checks run independently. Verify fitting seating separately.");
                 sections[9]=Topic("Recognize open air sensing holes",
                     "inlet","Check the tip and the fixture side",
                     "An air sensing hole opens at the part stop and has a face seal at the fixture. The passage can step down to a smaller tip or run straight through a short stop.",
@@ -328,9 +328,9 @@ namespace FixtureChecker
                     {
                         g.DrawString("Fitting and port",bold,ink,64,2);
                         IssueArt.Draw(g,new Rectangle(0,26,112,74),"threadMismatch");
-                        IssueArt.Draw(g,new Rectangle(114,26,112,74),"fittingSeal");
+                        IssueArt.Draw(g,new Rectangle(114,26,112,74),"threadUnknown");
                         g.DrawString("Wrong pitch",bold,ink,18,104);
-                        g.DrawString("Check seal",bold,ink,136,104);
+                        g.DrawString("Unverified",bold,ink,137,104);
                     }
                     else if(diagrams[page]=="sensing") DrawSensing(g,bold,ink);
                     else if(diagrams[page]=="piston")

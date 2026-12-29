@@ -35,7 +35,7 @@ namespace FixtureChecker
             Func<bool,List<IntegrityFinding>> scan=full=>TraceEngine.CheckAssembly(
                 bodies,locations,full?new Inventory():null,null,null,requireColors:true,includeHardware:full,external:data);
             Func<IntegrityFinding,bool> joint=r=>r.External &&
-                (r.Check=="Fitting" || r.Check=="Fitting seal" || r.Check=="Thread mismatch");
+                (r.Check=="Fitting" || r.Check=="Thread mismatch");
             Func<IntegrityFinding> check=()=>scan(true).Single(joint);
             Action<string> unverified=reason=>{
                 var r=check();
@@ -46,9 +46,10 @@ namespace FixtureChecker
             Require(!scan(false).Any(joint),"Circuits only must not check fitting threads.");
             var rows=scan(true);
             var row=rows.Single(joint);
-            Require(row.Check=="Fitting seal" && row.Status=="Review" && row.Detail.StartsWith("Threads match") &&
-                row.First==tap && row.Against==male && CombinedScan.TraceFor(rows,row)!=null,
-                "Highlight the seated OD and tap, preserve trace lookup and leave sealing for review.");
+            Require(row.Check=="Fitting" && row.Status=="Matched" && row.Detail.StartsWith("Threads match") &&
+                row.First==tap && row.Against==male && CombinedScan.TraceFor(rows,row)!=null &&
+                !Advice.Groups(rows,new Finding[0]).Any(g=>g.Items.Contains(row)),
+                "Retain both matching walls and trace lookup without a routine fitting warning.");
             foreach (var wrong in new[]{"9/16-20 UNF","7/16-18 UNF","7/16-20 UNS"})
             {
                 male.Thread=wrong;
@@ -77,7 +78,7 @@ namespace FixtureChecker
             unverified("Different tags on a split cylinder resolved by enumeration order.");
             second.Low=new[]{-second.Radius,-second.Radius,-.48};
             second.High=new[]{second.Radius,second.Radius,-.25};
-            Require(check().Check=="Fitting seal","The tube-end thread interfered with a port-end match.");
+            Require(check().Status=="Matched","The tube-end thread interfered with a port-end match.");
             male.Thread=null;
             unverified("A remote thread was accepted in place of a missing stem thread.");
             data.Extra["adapter"]=original;
@@ -96,14 +97,15 @@ namespace FixtureChecker
             male.ThreadStandard="Metric";
             male.ThreadLeft=wall.ThreadLeft=false;
             var rows=scan(data,true);
-            Require(rows.Any(r=>r.First==wall && r.Against==male && r.Check=="Fitting seal") &&
+            Require(rows.Any(r=>r.First==wall && r.Against==male && r.Check=="Fitting" && r.Status=="Matched") &&
                 rows.Any(r=>r.Check=="O-ring" && r.Status=="Error") &&
                 rows.Any(r=>r.Check=="Fitting" && r.First!=null && r.First.Selection=="remote" && r.Status=="Review"),
                 "A rotated metric joint must not certify another occurrence or suppress a missing ring.");
             male.Thread="M12X1.25";
             Require(scan(data,true).Any(r=>r.First==wall && r.Check=="Thread mismatch"),"Different metric pitches matched.");
             male.Thread="M12";
-            Require(scan(data,true).Any(r=>r.First==wall && r.Check=="Fitting"),"An implicit metric pitch passed.");
+            Require(scan(data,true).Any(r=>r.First==wall && r.Check=="Fitting" && r.Status=="Review"),
+                "An implicit metric pitch passed.");
             male.Thread=wall.Thread=male.ThreadStandard=wall.ThreadStandard=null;
             male.ThreadLeft=wall.ThreadLeft=null;
         }

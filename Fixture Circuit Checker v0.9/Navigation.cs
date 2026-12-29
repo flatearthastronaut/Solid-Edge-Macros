@@ -113,7 +113,7 @@ namespace FixtureChecker
                     TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding).Width;
                 int caption=Math.Min(Math.Max(1,room),measured+pad);
                 int x=(Width-caption-icon-pad-(badge>0?badge+pad:0))/2;
-                if(Image!=null) g.DrawImage(Image,x,mid-icon/2,icon,icon);
+                if(Image!=null) g.DrawImageUnscaled(Image,x,mid-icon/2);
                 x+=icon+pad;
                 TextRenderer.DrawText(g,Heading,Font,new Rectangle(x,0,caption,h),ForeColor,flags);
                 if(badge>0)
@@ -151,7 +151,9 @@ namespace FixtureChecker
                 button.Text=button.Heading+(suffix==""?"":"   /   "+suffix);
                 button.AccessibleName=button.Text+(button.Active?" (selected)":"");
                 button.ForeColor=button.Active?Color.White:Teal;
-                button.Image=Glyph(i==0?"integrity":"seal",button.ForeColor,26);
+                // Render once at the tab's actual icon size. Rescaling a small
+                // shaded ring a second time washes out its curved highlight.
+                button.Image=Glyph(i==0?"integrity":"seal",button.ForeColor,button.Font.Height+2);
                 button.Invalidate();
             }
             if(moved) sectionButtons[section].Parent.Invalidate();

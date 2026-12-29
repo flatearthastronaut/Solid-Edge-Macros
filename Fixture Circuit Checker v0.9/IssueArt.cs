@@ -120,7 +120,7 @@ namespace FixtureChecker
                     case "ring": case "mate": case "stop": case "transfer": Joint(key); break;
                     case "piston": case "pistonReview": case "pistonMissing": Piston(key); break;
                     case "dead": case "open": case "plug": case "inlet": Access(key); break;
-                    case "threadMismatch": case "threadUnknown": case "fittingSeal": Fitting(key); break;
+                    case "threadMismatch": case "threadUnknown": Fitting(key=="threadMismatch"); break;
                     case "color": case "cross": Intersection(key=="cross"); break;
                     case "connection":
                         // Show a lateral offset between two opposing openings.
@@ -286,11 +286,8 @@ namespace FixtureChecker
                 }
             }
 
-            void Fitting(string key)
+            void Fitting(bool mismatch)
             {
-                // Put the question at the threaded wall for missing data and
-                // at the shoulder when only seating and sealing need review.
-                bool seal=key=="fittingSeal", mismatch=key=="threadMismatch";
                 Fill(Water,8,29,112,45);
                 Metal(8,29,42,29,42,56,54,62,54,74,8,74);
                 Metal(120,29,86,29,86,56,74,62,74,74,120,74);
@@ -299,23 +296,16 @@ namespace FixtureChecker
                 Fill(Water,58,4,12,52);
                 foreach (int side in new[]{-1,1})
                 {
-                    int shoulder=64+side*22;
-                    if (seal)
-                    {
-                        Disk(Sand,shoulder,26,5);
-                        g.DrawEllipse(Line(Amber,2),shoulder-5,21,10,10);
-                    }
-                    // The short angled strokes meet at the same pitch on a
-                    // matched pair. Leave the unknown side unmarked.
+                    // Draw different pitches for a conflict. Leave the fitting
+                    // wall unmarked when the thread cannot be identified.
                     int wall=64+side*17;
                     for (int y=32;y<55;y+=6)
                         g.DrawLine(Line(Edge,2),wall,y,wall+side*10,y+3);
-                    if (seal || mismatch)
-                        for (int y=32;y<55;y+=(mismatch?10:6))
-                            g.DrawLine(Line(mismatch?Red:Steel,2),wall-side*10,y-3,wall,y);
+                    if (mismatch)
+                        for (int y=32;y<55;y+=10)
+                            g.DrawLine(Line(Red,2),wall-side*10,y-3,wall,y);
                 }
                 if (mismatch) Mismatch(100,44);
-                else if (seal) Question(105,17);
                 else Question(99,44);
             }
 

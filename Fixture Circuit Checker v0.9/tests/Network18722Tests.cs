@@ -198,16 +198,16 @@ namespace FixtureChecker
             F.HighlightSets sets,int before,F.View view,Camera start)
         {
             var rows=scan.Integrity.Where(r=>r.External &&
-                (r.Check=="Fitting seal" || r.Check=="Thread mismatch" || r.Check=="Fitting")).ToArray();
+                (r.Check=="Thread mismatch" || r.Check=="Fitting")).ToArray();
             foreach(var r in rows)
                 Console.WriteLine("{0} {1} [{2}] / {3} [{4}] {5}",r.Check,r.First.Selection,
                     r.First.Id,r.Against.Selection,r.Against.Id,r.Detail);
             Require(rows.Length==22 && rows.Select(r=>r.Against.Selection).Distinct().Count()==22 &&
-                rows.All(r=>r.Check=="Fitting seal" && r.Status=="Review" && r.First.Inside && !r.Against.Inside &&
+                rows.All(r=>r.Check=="Fitting" && r.Status=="Matched" && r.First.Inside && !r.Against.Inside &&
                     r.First.Thread=="7/16-20 UNF" && r.Against.Thread==r.First.Thread &&
                     r.First.ThreadLeft==false && r.Against.ThreadLeft==false && r.Against.Diameter(.4375) &&
-                    Advice.TabFor(r)==1 && r.Detail.StartsWith("Threads match") && r.Detail.Contains("seal")),
-                "All 22 threads should match while seating and sealing remain under review.");
+                    !CombinedScan.Issue(r) && r.Detail.StartsWith("Threads match")),
+                "All 22 fitting threads should match without creating warnings.");
             var clamp=rows.Where(r=>r.First.Selection.Contains("14-6209-01")).ToArray();
             Require(clamp.Length==10 && clamp.All(r=>r.First.Diameter(.392) &&
                     (r.First.Color=="Green" || r.First.Color=="Red")) &&
@@ -223,7 +223,7 @@ namespace FixtureChecker
                 Press(form,"RestoreView");
                 Require(sets.Count==before && start.Matches(new Camera(view)),"Thread preview cleanup failed.");
             }
-            Console.WriteLine("PASS 18722 matching threads on 12 plate and 10 clamp ports, separate seal reviews and paired previews.");
+            Console.WriteLine("PASS 18722 silent thread matches on 12 plate and 10 clamp ports with paired previews.");
         }
 
         // Run only against the open example, never as part of offline tests.
@@ -267,8 +267,11 @@ namespace FixtureChecker
                         "Expected four resolved gripper openings and unchanged gap and cross-feed counts on 156 parts.");
                     Press(form,"HardwareTab");
                     var second=ExpandedList(form);
-                    Require(Findings<IntegrityFinding>(second).Length==39 && !Findings<Finding>(second).Any(),
-                        "Expected 39 sealing and plugging findings on their own tab.");
+                    var hardware=Findings<IntegrityFinding>(second);
+                    Require(hardware.Length==17 && !Findings<Finding>(second).Any() &&
+                        hardware.Count(r=>r.Status=="Error" && CombinedScan.IsPlug(r) && r.Detail.StartsWith("No matching plug"))==5 &&
+                        hardware.Count(r=>r.Status=="Review" && r.ClampSealReview)==12,
+                        "Expected only five missing plugs and twelve independent clamp seal reviews.");
                     Capture(form,"18722-hardware");
                     CheckFittingThreads18722((CheckerWindow)form,scan,sets,before,view,start);
                     Press(form,"CircuitTab");

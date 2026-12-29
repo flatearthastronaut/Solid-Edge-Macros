@@ -15,7 +15,9 @@ namespace FixtureChecker
         // Clicking an option icon has the same effect as clicking its caption.
         Control CheckOption(CheckBox box,string icon,string hint)
         {
-            var picture=Picture(Glyph(icon,Teal,18));
+            var picture=Picture(Glyph(icon,Teal,icon=="seal"?24:18));
+            picture.Width=24;
+            picture.Margin=new Padding(1);
             picture.Cursor=Cursors.Hand;
             picture.Click+=delegate { if(box.Enabled) box.Checked=!box.Checked; };
             box.AccessibleDescription=hint;
@@ -31,6 +33,8 @@ namespace FixtureChecker
         Control LimitOption(TextBox input,string label,Image image,string hint)
         {
             var picture=Picture(image);
+            // All three cutaways have the same aspect ratio and displayed size.
+            picture.Margin=new Padding(1);
             var title=Caption(label);
             var unit=Caption("in",false,Muted,9);
             title.Margin=new Padding(3,0,0,0);
@@ -111,12 +115,12 @@ namespace FixtureChecker
                 if(previewCutoff && cache!=null) HighlightBelow();
             };
 
-            settings.Controls.Add(LimitOption(passages,"Between circuits",Glyph("clearance",Teal,18),
+            settings.Controls.Add(LimitOption(passages,"Between circuits",Glyph("betweenCircuits",Teal,22),
                 "Minimum wall between different circuits. Holes on the same circuit are skipped."),1,0);
-            settings.Controls.Add(LimitOption(holes,"To other holes",Glyph("clearance",Teal,18),
+            settings.Controls.Add(LimitOption(holes,"To other holes",Glyph("otherHoles",Teal,22),
                 "Minimum wall between a circuit and another feature, such as a screw hole."),1,1);
-            settings.Controls.Add(LimitOption(sensing,"Max air sensing \u00D8",Glyph("outlet",Teal,18),
-                "Largest straight or stepped sensing outlet with a fixture-side face seal. Run checks again to apply."),1,2);
+            settings.Controls.Add(LimitOption(sensing,"Max air sensing \u00D8",Glyph("outlet",Teal,22),
+                "Maximum diameter at the open tip of a straight or stepped sensing hole with a fixture-side seal. Run checks again to apply."),1,2);
             for(int i=0;i<3;i++) settings.GetControlFromPosition(1,i).Margin=new Padding(9,0,8,0);
 
             var label=Caption("Highlight gaps below",true);
