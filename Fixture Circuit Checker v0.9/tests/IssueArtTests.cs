@@ -1,11 +1,51 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
 
 namespace FixtureChecker
 {
     internal static class IssueArtTests
     {
+        static void CheckBoreColors(Bitmap image)
+        {
+            // Sample the lower walls, clear of the dark centers and white highlights.
+            Color left=image.GetPixel(61*image.Width/256,137*image.Height/256);
+            Color right=image.GetPixel(147*image.Width/256,137*image.Height/256);
+            if (left.G<=Math.Max(left.R,left.B) || right.R<=Math.Max(right.G,right.B))
+                throw new Exception("The checker icon needs a green left bore and a red right bore.");
+        }
+
+        static void CheckerIcon()
+        {
+            var assembly=typeof(CheckerWindow).Assembly;
+            using (var stream=assembly.GetManifestResourceStream("FixtureChecker.Logo"))
+            using (var logo=new Bitmap(stream))
+                CheckBoreColors(logo);
+            // Read the PNG frames directly. Framework Icon.ToBitmap can interpret
+            // compressed ICO bytes as raw pixels or choose a different size.
+            using (var stream=assembly.GetManifestResourceStream("FixtureChecker.Icon"))
+            using (var reader=new BinaryReader(stream))
+            {
+                int[] sizes={16,20,24,32,40,48,64,96,128,256};
+                stream.Position=4;
+                if (reader.ReadUInt16()!=sizes.Length) throw new Exception("Missing checker icon sizes.");
+                for (int i=0;i<sizes.Length;++i)
+                {
+                    stream.Position=6+16*i+8; // Byte length and offset in the ICO directory.
+                    int length=reader.ReadInt32();
+                    stream.Position=reader.ReadUInt32();
+                    using (var frame=new MemoryStream(reader.ReadBytes(length)))
+                    using (var image=new Bitmap(frame))
+                    {
+                        if (image.Width!=sizes[i] || image.Height!=sizes[i])
+                            throw new Exception("Unexpected checker icon size.");
+                        CheckBoreColors(image);
+                    }
+                }
+            }
+        }
+
         static void GapLabels()
         {
             var plate=new Surface { Selection="Mounting plate.par:1",Feature="Hole_96",Id=6599 };
@@ -51,6 +91,8 @@ namespace FixtureChecker
 
         public static void Run()
         {
+            CheckerIcon();
+            Console.WriteLine("PASS green and red bores in the header and window icons.");
             GapLabels();
             Console.WriteLine("PASS gap rows identify both component occurrences, full paths and feature faces.");
             string[] keys={"gap","contact","ring","mate","plug","dead","inlet",

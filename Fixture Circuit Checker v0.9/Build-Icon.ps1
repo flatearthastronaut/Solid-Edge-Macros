@@ -38,7 +38,7 @@ function Write-PlateIcon([Drawing.Graphics]$g, [int]$size) {
     $steel = New-IconGradient 61 201 'F7FCFF' '9CB6CB'
     $side = New-IconGradient 14 198 '96AFC7' '486784'
     $green = New-IconGradient 126 255 '22D479' '008646'
-    $blue = New-IconGradient 75 153 '006EF0' '00DDFF'
+    $greenBore = New-IconGradient 75 153 '00833C' '49E956'
     $red = New-IconGradient 75 153 'D51A46' 'FF693B'
     $bore = [Drawing.SolidBrush]::new((Get-IconColor $ink))
     try {
@@ -58,7 +58,7 @@ function Write-PlateIcon([Drawing.Graphics]$g, [int]$size) {
 
         # Two contrasting annular walls remain legible even at 16 px.
         foreach ($x in @(61, 147)) {
-            $paint = if ($x -eq 61) { $blue } else { $red }
+            $paint = if ($x -eq 61) { $greenBore } else { $red }
             if (!$small) {
                 $g.DrawArc($glint, $x-35,81,70,70,25,130)
                 $g.DrawArc($glint, $x+4,30,36,19,10,160)
@@ -77,7 +77,7 @@ function Write-PlateIcon([Drawing.Graphics]$g, [int]$size) {
         $g.DrawLines($tick, [Drawing.Point[]](Get-IconPoints @(159,190, 181,211, 222,167)))
     }
     finally {
-        foreach ($tool in @($outline,$rim,$tick,$glint,$cap,$steel,$side,$green,$blue,$red,$bore)) {
+        foreach ($tool in @($outline,$rim,$tick,$glint,$cap,$steel,$side,$green,$greenBore,$red,$bore)) {
             $tool.Dispose()
         }
     }
