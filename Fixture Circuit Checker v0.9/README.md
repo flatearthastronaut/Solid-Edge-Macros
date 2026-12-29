@@ -92,7 +92,7 @@ The checker temporarily activates components when it needs their geometry and re
 
 Apply a distinct Solid Edge face or feature style to the drilled cylindrical walls of each circuit. Use the same style along that circuit. Custom styles appear by name with swatches from Solid Edge. Styles are matched by name without regard to case. Assembly overrides, outside cylindrical surfaces and styles matching the body, part or thread defaults do not identify a passage.
 
-Individual face paint takes priority over the feature color. For an inherited feature color, the checker reads the part's displayed style ID for each face, including mirrored copies. This keeps **Green** and **Green (dull)** distinct. If Solid Edge returns no usable style or conflicting IDs for a face, the feature color remains in use. Display data supplies names only. The original solid supplies the geometry for all connections and distances.
+Individual face paint takes priority over the feature color. The checker reads the displayed style ID for faces with inherited paint and for mirrored bore walls even when the mirror has no color. Each wall needs its own consistent style ID. This keeps **Green** and **Green (dull)** distinct. If display data is missing or ambiguous, the checker retains the original feature color or leaves the wall unclassified. Body, part and thread finishes remain excluded. The original solid supplies the geometry for all connections and distances.
 
 The exact style name **Thread** is reserved for the Solid Edge thread finish, even when a library part has no default thread style. An isolated nut with that finish cannot start a circuit. A threaded port connected to a passage still participates in tracing, clearance and applicable hardware checks. A nearby threaded hole can still limit clearance to a passage. Other style names such as **Thread feed** remain available for circuits.
 
@@ -184,6 +184,8 @@ Run `Test.cmd -Network17732` on the original assembly 17732 to exercise the resu
 Run `Test.cmd -Network17733` with the original Assembly 17733.asm active, both chucks visible and changeover E displayed. The test checks 125 solid occurrences, the four plate-to-body connections, four joint rings, four nested plugs, six piston rings and **Reset view**. It requires separate green and red traces through both chucks without an uncolored-drill override.
 
 With the original Assembly 17863.asm active, run `Test.cmd -Parts17863` to toggle the four mirrored risers together and individually in a test picker. Run `Test.cmd -Network17863` for both mirrored tombstone feeds and four stepped piston chambers. This test allows uncolored drills for one full scan and omits each OD ring separately in memory. It verifies the missing-ring error is attributed to the correct occurrence without modifying the assembly.
+
+With just the original tombstone 17863.par active, run `Test.cmd -Tombstone17863`. The test checks all five intersecting violet walls, allows the nine remaining uncolored drills for this run and compares all thirteen gap measurements with the original results.
 
 Run `Test.cmd -Network17734` with Assembly 17734.asm active and both clamps visible. The test checks the red and green alignment reviews, the invalid-solid warning, the existing valid clamp connections, separate circuit traces and plate-only zoom and reset.
 

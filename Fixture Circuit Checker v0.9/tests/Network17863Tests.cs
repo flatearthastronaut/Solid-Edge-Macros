@@ -94,6 +94,44 @@ namespace FixtureChecker
             return risers;
         }
 
+        // Scan just the original tombstone. The four side drills have no
+        // direct face or feature style. The intersecting vertical bore has
+        // a different inherited style. All five walls display Violet.
+        public static void Tombstone()
+        {
+            const string part="tombstone 17863.par";
+            var limits=new Targets();
+            var expectedPlain=new[]{29626,52396,52622,52848,53074,53300,53526,53752,53978};
+            var scan=CombinedScan.Read(new[]{part},limits,()=>false,null,allowUncolored:error=>{
+                Require(error.Missing.Select(f=>f.Id).OrderBy(id=>id).SequenceEqual(expectedPlain),
+                    "Unexpected uncolored drills: "+String.Join(", ",error.Missing.Select(f=>f.Id)));
+                return true;
+            },includeHardware:false);
+            Require(!scan.Assembly && scan.AllowedUncoloredDrills==expectedPlain.Length,
+                "Activate the original 17863 tombstone part with its nine unpainted drills.");
+            CheckVioletWalls(scan.Integrity,part);
+            int[] first={46257,46833,46641,43965,44406,46449,44259,44112,50721,49614,50401,50809,50898};
+            int[] second={26760,26946,26884,21161,21356,26822,21291,21226,29696,29696,29696,29696,29696};
+            var gaps=scan.At(limits,true).Configured();
+            Require(gaps.Count==first.Length && gaps.All(g=>g.Gap>0),
+                "Expected thirteen positive gaps and no contacts in the default view.");
+            for (int i=0;i<first.Length;i++)
+            {
+                var gap=gaps.Single(g=>g.First.Id==first[i] && g.Second.Id==second[i]);
+                double baseline=i<8 ? .2270038 : .2335630;
+                Require(Math.Abs(gap.Gap.Value-baseline)<.0000001,"Changed gap at "+first[i]);
+            }
+            Console.WriteLine("PASS 17863 tombstone: five Violet walls, zero contacts, thirteen unchanged gaps and nine unpainted drills.");
+        }
+
+        static void CheckVioletWalls(List<IntegrityFinding> rows,string part)
+        {
+            var trace=rows.Single(r=>r.Check=="Trace" && r.Members.Any(f=>f.Selection==part && f.Id==45906));
+            foreach (int id in new[]{45906,41458,41562,41666,41770})
+                Require(trace.Circuit=="Violet" && trace.Members.Any(f=>f.Selection==part && f.Id==id &&
+                    f.Color=="Violet"),"Missing per-face Violet paint at "+id);
+        }
+
         public static void Run()
         {
             var risers=MirroredRisers(FixtureChoices());
@@ -112,6 +150,7 @@ namespace FixtureChecker
             foreach (var trace in rows.Where(r=>r.Check=="Trace" && r.Circuit.Contains("+")))
                 Console.WriteLine("Mixed "+trace.Circuit+" "+trace.First.Selection+" "+trace.Detail);
             CheckInstalled(rows,prefixes);
+            CheckVioletWalls(rows,Plate);
             foreach (var pair in new[]{new{Id=45709,Drill=49413,Color="Green"},new{Id=45906,Drill=49222,Color="Violet"}})
             {
                 var trace=rows.Single(r=>r.Check=="Trace" && r.Members.Any(f=>f.Selection==Plate && f.Id==pair.Id));

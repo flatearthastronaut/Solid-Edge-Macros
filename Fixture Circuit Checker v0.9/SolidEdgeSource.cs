@@ -158,7 +158,7 @@ namespace FixtureChecker
             public string Name, Color, Thread, Standard;
             public bool? Left;
             public bool ThreadConflict;
-            public bool Counterdrill, NativeHole;
+            public bool Counterdrill, NativeHole, Mirrored;
 
             // A pattern with different inputs cannot identify which tap
             // belongs to a particular copy. An overlapping cut, in contrast,
@@ -258,6 +258,9 @@ namespace FixtureChecker
             Owner prior;
             if (owners.TryGetValue(id,out prior))
             {
+                // A thread or later cut can share a mirrored face ID. Keep
+                // its provenance regardless of which feature supplies paint.
+                bool mirrored=prior.Mirrored || owner.Mirrored;
                 // Preserve the geometry feature and its original paint when
                 // a cosmetic thread also claims the same cylinder. Explicit
                 // face paint still takes precedence in Owner.Apply.
@@ -268,6 +271,7 @@ namespace FixtureChecker
                     owner=prior;
                 }
                 else owner.MergeThread(prior,false);
+                owner.Mirrored=mirrored;
             }
             owners[id]=owner;
         }
@@ -366,6 +370,7 @@ namespace FixtureChecker
                     var owned = Keep(item, Member(feature, "Faces", BindingFlags.GetProperty, (int)G.FeatureTopologyQueryTypeConstants.igQueryAll)) as G.Faces;
                     if (owned == null) continue;
                     var owner=HoleGroup(feature,item);
+                    owner.Mirrored=IsMirror(feature);
                     owner.Name=Convert.ToString(Member(feature,"Name",BindingFlags.GetProperty));
                     owner.Color=styles.Read(item,Member(feature,"GetStyle",BindingFlags.InvokeMethod));
                     RecordFaces(owners,owned,owner,false,cancelled);
@@ -445,17 +450,16 @@ namespace FixtureChecker
                 int id = face.ID;
                 faces.Add(id, face);
                 Owner owner;
-                var surface = new Surface { Id = id, Color = styles.Read(item, face.Style),
-                    Feature = "Face " + id };
-                if (owners.TryGetValue(id, out owner))
-                {
-                    // Resolve a copied face before falling back to its feature.
-                    // Apply still supplies thread and machining metadata.
-                    if (surface.Color.Length==0)
-                        surface.Color=styles.DisplayedPaint(id,owner.Color,cancelled);
-                    owner.Apply(surface);
-                }
+                string direct=styles.Read(item,face.Style);
+                var surface = new Surface { Id = id, Color = direct, Feature = "Face " + id };
+                bool owned=owners.TryGetValue(id,out owner);
+                if (owned) owner.Apply(surface);
                 ReadShape(face,surface,item,false);
+                // ReadShape establishes which cylinders are internal and
+                // clears painted shafts. Only then consider display-only paint.
+                if (owned && direct.Length==0 && NeedsDisplayPaint(surface.Color,owner.Mirrored,
+                    surface.Kind==Surface.Cylinder && surface.Inside))
+                    surface.Color=styles.DisplayedPaint(id,surface.Color,cancelled);
                 result.Add(surface);
             }
             Report(cancelled, progress, ScanStage.Faces, count, count);

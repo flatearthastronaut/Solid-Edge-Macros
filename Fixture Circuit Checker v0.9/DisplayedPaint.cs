@@ -31,6 +31,20 @@ namespace FixtureChecker
             return result;
         }
 
+        // Test the native feature type, never a localized or user-edited name.
+        static bool IsMirror(object feature)
+        {
+            return feature is P.MirrorCopy || feature is P.MirrorPart;
+        }
+
+        internal static bool NeedsDisplayPaint(string inherited,bool mirrored,bool insideCylinder)
+        {
+            // SE can store the only paint on the mirrored wall's display
+            // facets. Do not start reading the material on plain hardware
+            // or turn a painted outer shaft into a passage.
+            return !String.IsNullOrEmpty(inherited) || (mirrored && insideCylinder);
+        }
+
         sealed partial class PartStyles
         {
             // Borrowed for one read, on the scanner's STA. No COM objects
@@ -55,13 +69,11 @@ namespace FixtureChecker
                 return DisplayedStyles((int)args[1],args[6] as int[],args[5] as int[],cancel);
             }
 
-            // On a mirrored feature Face.Style may be null even when a
-            // particular wall is painted differently from GetStyle(). Only
-            // refine inherited paint. A material finish on an unpainted part
-            // must not turn a nut or an ordinary fastener into a circuit.
+            // Face.Style and feature.GetStyle() can both be null. Every
+            // mirrored wall must supply its own unambiguous display ID.
+            // Neither the seed's paint nor a neighbor proves its color.
             public string DisplayedPaint(int face,string inherited,Func<bool> cancel)
             {
-                if (String.IsNullOrEmpty(inherited)) return "";
                 if (displayed==null)
                 {
                     if (cancel!=null && cancel()) throw new OperationCanceledException();

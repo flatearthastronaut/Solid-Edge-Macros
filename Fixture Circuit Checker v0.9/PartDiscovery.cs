@@ -272,10 +272,11 @@ namespace FixtureChecker
                     try
                     {
                         sample.Color = styles.Read(item, Member(feature, "GetStyle", BindingFlags.InvokeMethod));
-                        if (sample.Circuit.Length == 0) continue;
+                        bool mirrored=sample.Circuit.Length==0 && IsMirror(feature);
+                        if (sample.Circuit.Length==0 && !mirrored) continue;
                         var faces = Keep(item, Member(feature, "Faces", BindingFlags.GetProperty,
                             (int)G.FeatureTopologyQueryTypeConstants.igQueryCylinder)) as G.Faces;
-                        string color = ProbeCylinders(faces, sample.Color, styles, cancelled);
+                        string color = ProbeCylinders(faces, sample.Color, styles, cancelled,mirrored);
                         if (color != null) return color;
                     }
                     catch (COMException) { } // Some suppressed features have no topology.
@@ -288,7 +289,8 @@ namespace FixtureChecker
             return null;
         }
 
-        static string ProbeCylinders(G.Faces faces, string inherited, PartStyles styles, Func<bool> cancelled)
+        static string ProbeCylinders(G.Faces faces, string inherited, PartStyles styles, Func<bool> cancelled,
+            bool mirrored=false)
         {
             if (faces == null) return null;
             int count = faces.Count;
@@ -299,9 +301,13 @@ namespace FixtureChecker
                 if (cancelled != null && cancelled()) throw new OperationCanceledException();
                 var face = (G.Face)Keep(item, faces.Item(i));
                 sample.Color = styles.Read(item, face.Style);
-                if (sample.Color.Length == 0 && !String.IsNullOrEmpty(inherited))
-                    sample.Color = styles.DisplayedPaint(face.ID,inherited,cancelled);
-                if (sample.Circuit.Length > 0 && face.IsParamReversed) return sample.Circuit;
+                if (sample.Color.Length==0)
+                {
+                    if (!NeedsDisplayPaint(inherited,mirrored,true) || !face.IsParamReversed) continue;
+                    sample.Color=styles.DisplayedPaint(face.ID,inherited,cancelled);
+                    if (sample.Circuit.Length>0) return sample.Circuit;
+                }
+                else if (face.IsParamReversed) return sample.Circuit;
             }
             return null;
         }

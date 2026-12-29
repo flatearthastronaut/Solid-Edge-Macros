@@ -56,6 +56,8 @@ namespace FixtureChecker
                     using (new OleMessageFilter()) Network18895Tests.Run();
                 if (args.Contains("-Network17863", StringComparer.OrdinalIgnoreCase))
                     using (new OleMessageFilter()) Network17863Tests.Run();
+                if (args.Contains("-Tombstone17863", StringComparer.OrdinalIgnoreCase))
+                    using (new OleMessageFilter()) Network17863Tests.Tombstone();
                 if (args.Contains("-Parts17863", StringComparer.OrdinalIgnoreCase))
                 {
                     Application.EnableVisualStyles();
@@ -100,6 +102,20 @@ namespace FixtureChecker
 
         static void CheckDisplayIds()
         {
+            Require(SolidEdgeSource.NeedsDisplayPaint("",true,true) &&
+                SolidEdgeSource.NeedsDisplayPaint("Red",false,true) &&
+                !SolidEdgeSource.NeedsDisplayPaint(null,true,false) &&
+                !SolidEdgeSource.NeedsDisplayPaint("",false,true),
+                "Display-only paint needs a mirrored internal wall or an inherited style.");
+            var owners=new Dictionary<int,SolidEdgeSource.Owner>();
+            var mirror=new SolidEdgeSource.Owner { Mirrored=true, Name="Renamed mirror" };
+            var thread=new SolidEdgeSource.Owner { Thread="7/16-20 UNF" };
+            SolidEdgeSource.RecordOwner(owners,1,mirror,false);
+            SolidEdgeSource.RecordOwner(owners,1,thread,true);
+            SolidEdgeSource.RecordOwner(owners,2,thread,false);
+            SolidEdgeSource.RecordOwner(owners,2,mirror,false);
+            Require(owners.Values.All(o=>o.Mirrored && o.Thread==thread.Thread),
+                "An overlapping feature hid mirrored geometry or thread evidence.");
             // Native signed style IDs are local to one document. Conflicting
             // triangles on a face must not hide an inherited color warning.
             const int green=-2147483612, dull=-2147483610, red=-2147483604, violet=-2147483588;
